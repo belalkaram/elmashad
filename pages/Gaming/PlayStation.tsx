@@ -1,0 +1,426 @@
+
+import React, { useState, useEffect } from 'react';
+import { useData } from '../../context/DataContext';
+import { useLanguage } from '../../context/LanguageContext';
+import { useToastStore } from '../../store/toastStore';
+import { GamingDevice, GamingSession } from '../../types';
+import {
+  Gamepad2, Plus, Play, Square, Clock, DollarSign,
+  Settings, Trash2, CheckCircle2, User, CreditCard, Banknote, Edit3
+} from 'lucide-react';
+import { Modal } from '../../components/ui/Modal';
+import { Button } from '../../components/ui/Atoms';
+
+const STORAGE_KEY_DEVICES = 'ps_devices';
+const STORAGE_KEY_SESSIONS = 'ps_sessions';
+
+const PlayStation: React.FC = () => {
+  const { customers, settings } = useData();
+  const { language } = useLanguage();
+  const { addToast } = useToastStore();
+  const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
+
+  const [devices, setDevices] = useState<GamingDevice[]>(() => {
+    const saved = localStorage.getItem(STORAGE_KEY_DEVICES);
+    if (saved) return JSON.parse(saved);
+    return [
+      { id: 'ps1', name: 'PlayStation 1', type: 'playstation', hourlyRate: 20, status: 'available' },
+      { id: 'ps2', name: 'PlayStation 2', type: 'playstation', hourlyRate: 20, status: 'available' },
+      { id: 'ps3', name: 'PlayStation 3', type: 'playstation', hourlyRate: 25, status: 'available' },
+    ];
+  });
+
+  const [sessions, setSessions] = useState<GamingSession[]>(() => {
+    const saved = localStorage.getItem(STORAGE_KEY_SESSIONS);
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY_DEVICES, JSON.stringify(devices));
+  }, [devices]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY_SESSIONS, JSON.stringify(sessions));
+  }, [sessions]);
+
+  useEffect(() => {
+    const interval = setInterval(() => setTick(t => t + 1), 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const [showDeviceModal, setShowDeviceModal] = useState(false);
+  const [editDevice, setEditDevice] = useState<GamingDevice | null>(null);
+  const [deviceForm, setDeviceForm] = useState({ name: '', hourlyRate: 20 });
+
+  const [showStartModal, setShowStartModal] = useState(false);
+  const [startDevice, setStartDevice] = useState<GamingDevice | null>(null);
+  const [startCustomerId, setStartCustomerId] = useState('');
+  const [startCustomerName, setStartCustomerName] = useState('');
+  const [startNotes, setStartNotes] = useState('');
+
+  const [showEndModal, setShowEndModal] = useState(false);
+  const [endSession, setEndSession] = useState<GamingSession | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card'>('cash');
+
+  const getActiveSession = (deviceId: string) =>
+    sessions.find(s => s.deviceId === deviceId && s.status === 'active');
+
+  const getElapsedMinutes = (startTime: string) => {
+    return Math.floor((Date.now() - new Date(startTime).getTime()) / 60000);
+  };
+
+  const calcAmount = (minutes: number, rate: number) => {
+    return ((minutes / 60) * rate);
+  };
+
+  const formatDuration = (minutes: number) => {
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    if (h === 0) return `${m} دقيقة`;
+    return `${h} س ${m} د`;
+  };
+
+  const handleOpenDeviceModal = (device?: GamingDevice) => {
+    if (device) {
+      setEditDevice(device);
+      setDeviceForm({ name: device.name, hourlyRate: device.hourlyRate });
+    } else {
+      setEditDevice(null);
+      setDeviceForm({ name: '', hourlyRate: 20 });
+    }
+    setShowDeviceModal(true);
+  };
+
+  const handleSaveDevice = () => {
+    if (!deviceForm.name.trim()) {
+      addToast('يرجى إدخال اسم الجهاز', 'error');
+      return;
+    }
+    if (editDevice) {
+      setDevices(prev => prev.map(d => d.id === editDevice.id
+        ? { ...d, name: deviceForm.name, hourlyRate: deviceForm.hourlyRate }
+        : d
+      ));
+      addToast('تم تحديث الجهاز', 'success');
+    } else {
+      const newDevice: GamingDevice = {
+        id: `ps_${Date.now()}`,
+        name: deviceForm.name,
+        type: 'playstation',
+        hourlyRate: deviceForm.hourlyRate,
+        status: 'available'
+      };
+      setDevices(prev => [...prev, newDevice]);
+      addToast('تم إضافة الجهاز', 'success');
+    }
+    setShowDeviceModal(false);
+  };
+
+  const handleDeleteDevice = (deviceId: string) => {
+    if (devices.find(d => d.id === deviceId)?.status === 'in_session') {
+      addToast('لا يمكن حذف جهاز في جلسة نشطة', 'error');
+      return;
+    }
+    setDevices(prev => prev.filter(d => d.id !== deviceId));
+    addToast('تم حذف الجهاز', 'info');
+  };
+
+  const handleStartSession = () => {
+    if (!startDevice) return;
+    const session: GamingSession = {
+      id: `pss_${Date.now()}`,
+      deviceId: startDevice.id,
+      deviceName: startDevice.name,
+      deviceType: 'playstation',
+      hourlyRate: startDevice.hourlyRate,
+      startTime: new Date().toISOString(),
+      status: 'active',
+      customerId: startCustomerId || undefined,
+      customerName: startCustomerName || undefined,
+      notes: startNotes || undefined,
+    };
+    setSessions(prev => [...prev, session]);
+    setDevices(prev => prev.map(d => d.id === startDevice.id ? { ...d, status: 'in_session' } : d));
+    addToast(`بدأت جلسة ${startDevice.name}`, 'success');
+    setShowStartModal(false);
+    setStartCustomerId('');
+    setStartCustomerName('');
+    setStartNotes('');
+  };
+
+  const handleOpenEndModal = (session: GamingSession) => {
+    setEndSession(session);
+    setPaymentMethod('cash');
+    setShowEndModal(true);
+  };
+
+  const handleEndSession = () => {
+    if (!endSession) return;
+    const endTime = new Date().toISOString();
+    const minutes = getElapsedMinutes(endSession.startTime);
+    const amount = calcAmount(minutes, endSession.hourlyRate);
+    setSessions(prev => prev.map(s => s.id === endSession.id
+      ? { ...s, endTime, durationMinutes: minutes, totalAmount: parseFloat(amount.toFixed(2)), status: 'paid', paymentMethod }
+      : s
+    ));
+    setDevices(prev => prev.map(d => d.id === endSession.deviceId ? { ...d, status: 'available' } : d));
+    addToast(`انتهت جلسة ${endSession.deviceName} — ${amount.toFixed(2)} ${currency}`, 'success');
+    setShowEndModal(false);
+    setEndSession(null);
+  };
+
+  const completedSessions = sessions.filter(s => s.status !== 'active').sort((a, b) => (b.endTime || '').localeCompare(a.endTime || ''));
+  const totalRevenue = completedSessions.reduce((sum, s) => sum + (s.totalAmount || 0), 0);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="p-3 bg-primary/10 rounded-2xl text-primary"><Gamepad2 size={24} /></div>
+          <div>
+            <h1 className="text-xl font-black text-textPrimary">جلسات البلايستيشن</h1>
+            <p className="text-secondary text-xs font-bold">إدارة أجهزة البلايستيشن والجلسات الزمنية</p>
+          </div>
+        </div>
+        <Button onClick={() => handleOpenDeviceModal()}>
+          <Plus size={16} /> إضافة جهاز
+        </Button>
+      </div>
+
+      {/* Stats */}
+      <div className="grid grid-cols-3 gap-4">
+        <div className="bg-surface p-4 rounded-2xl border border-cardAccent text-center">
+          <p className="text-2xl font-black text-primary">{devices.filter(d => d.status === 'in_session').length}</p>
+          <p className="text-xs text-secondary font-bold mt-1">أجهزة نشطة</p>
+        </div>
+        <div className="bg-surface p-4 rounded-2xl border border-cardAccent text-center">
+          <p className="text-2xl font-black text-accentGreen">{devices.filter(d => d.status === 'available').length}</p>
+          <p className="text-xs text-secondary font-bold mt-1">أجهزة متاحة</p>
+        </div>
+        <div className="bg-surface p-4 rounded-2xl border border-cardAccent text-center">
+          <p className="text-2xl font-black text-accentBlue">{totalRevenue.toFixed(0)} {currency}</p>
+          <p className="text-xs text-secondary font-bold mt-1">إجمالي الإيرادات</p>
+        </div>
+      </div>
+
+      {/* Devices Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        {devices.map(device => {
+          const activeSession = getActiveSession(device.id);
+          const elapsed = activeSession ? getElapsedMinutes(activeSession.startTime) : 0;
+          const currentAmount = activeSession ? calcAmount(elapsed, device.hourlyRate) : 0;
+          const isActive = device.status === 'in_session';
+
+          return (
+            <div key={device.id} className={`bg-surface rounded-[28px] border-2 p-5 transition-all ${isActive ? 'border-primary shadow-lg' : 'border-cardAccent'}`}>
+              <div className="flex justify-between items-start mb-4">
+                <div className="flex items-center gap-2">
+                  <div className={`p-2 rounded-xl ${isActive ? 'bg-primary/15 text-primary' : 'bg-cardAccent text-secondary'}`}>
+                    <Gamepad2 size={20} />
+                  </div>
+                  <div>
+                    <h3 className="font-black text-textPrimary text-sm">{device.name}</h3>
+                    <p className="text-[10px] text-secondary font-bold">{device.hourlyRate} {currency}/ساعة</p>
+                  </div>
+                </div>
+                <div className="flex gap-1">
+                  <button onClick={() => handleOpenDeviceModal(device)} className="p-1.5 text-secondary hover:text-primary rounded-lg"><Edit3 size={14} /></button>
+                  <button onClick={() => handleDeleteDevice(device.id)} className="p-1.5 text-secondary hover:text-red-500 rounded-lg"><Trash2 size={14} /></button>
+                </div>
+              </div>
+
+              {isActive && activeSession ? (
+                <div className="space-y-3">
+                  <div className="bg-primary/5 rounded-2xl p-3 border border-primary/10 text-center">
+                    <div className="flex items-center justify-center gap-1 text-primary mb-1">
+                      <Clock size={14} />
+                      <span className="font-black text-lg">{formatDuration(elapsed)}</span>
+                    </div>
+                    <p className="text-primary font-black text-xl">{currentAmount.toFixed(2)} {currency}</p>
+                    {activeSession.customerName && (
+                      <div className="flex items-center justify-center gap-1 mt-1 text-secondary text-[10px] font-bold">
+                        <User size={10} />
+                        <span>{activeSession.customerName}</span>
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => handleOpenEndModal(activeSession)}
+                    className="w-full flex items-center justify-center gap-2 py-2.5 bg-red-500/10 text-red-500 border border-red-500/20 rounded-2xl font-black text-sm hover:bg-red-500 hover:text-white transition-all"
+                  >
+                    <Square size={14} /> إنهاء الجلسة
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => { setStartDevice(device); setShowStartModal(true); }}
+                  className="w-full flex items-center justify-center gap-2 py-3 bg-primary text-background rounded-2xl font-black text-sm hover:opacity-90 transition-all"
+                >
+                  <Play size={16} /> بدء جلسة
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Completed Sessions */}
+      {completedSessions.length > 0 && (
+        <div className="bg-surface rounded-[28px] border border-cardAccent p-5">
+          <h2 className="font-black text-textPrimary mb-4 flex items-center gap-2">
+            <CheckCircle2 size={18} className="text-accentGreen" /> الجلسات المكتملة ({completedSessions.length})
+          </h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-right">
+              <thead>
+                <tr className="text-secondary text-[10px] font-black uppercase border-b border-cardAccent">
+                  <th className="pb-2 pr-2">الجهاز</th>
+                  <th className="pb-2">العميل</th>
+                  <th className="pb-2">المدة</th>
+                  <th className="pb-2">الإجمالي</th>
+                  <th className="pb-2">الدفع</th>
+                  <th className="pb-2">التاريخ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {completedSessions.slice(0, 20).map(s => (
+                  <tr key={s.id} className="border-b border-cardAccent/30 hover:bg-background/40 transition-colors">
+                    <td className="py-2.5 pr-2 font-bold text-sm text-textPrimary">{s.deviceName}</td>
+                    <td className="py-2.5 text-secondary text-sm">{s.customerName || '—'}</td>
+                    <td className="py-2.5 text-sm font-bold">{s.durationMinutes ? formatDuration(s.durationMinutes) : '—'}</td>
+                    <td className="py-2.5 font-black text-primary">{s.totalAmount?.toFixed(2)} {currency}</td>
+                    <td className="py-2.5 text-sm">{s.paymentMethod === 'cash' ? 'نقدي' : 'بطاقة'}</td>
+                    <td className="py-2.5 text-secondary text-[10px]">{s.endTime ? new Date(s.endTime).toLocaleString('ar-EG') : ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Device Modal */}
+      <Modal isOpen={showDeviceModal} onClose={() => setShowDeviceModal(false)}>
+        <Modal.Header title={editDevice ? 'تعديل الجهاز' : 'إضافة جهاز جديد'} />
+        <Modal.Body>
+          <div className="space-y-4">
+            <div>
+              <label className="text-xs font-black text-secondary uppercase block mb-1.5">اسم الجهاز</label>
+              <input
+                autoFocus
+                className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
+                placeholder="مثلاً: PlayStation 4"
+                value={deviceForm.name}
+                onChange={e => setDeviceForm({ ...deviceForm, name: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-black text-secondary uppercase block mb-1.5">سعر الساعة ({currency})</label>
+              <input
+                type="number"
+                className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
+                value={deviceForm.hourlyRate}
+                onChange={e => setDeviceForm({ ...deviceForm, hourlyRate: parseFloat(e.target.value) || 0 })}
+              />
+            </div>
+          </div>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button fullWidth onClick={handleSaveDevice}>{editDevice ? 'حفظ التعديلات' : 'إضافة الجهاز'}</Button>
+        </Modal.Footer>
+      </Modal>
+
+      {/* Start Session Modal */}
+      <Modal isOpen={showStartModal} onClose={() => setShowStartModal(false)}>
+        <Modal.Header title={`بدء جلسة — ${startDevice?.name}`} subtitle={`${startDevice?.hourlyRate} ${currency}/ساعة`} />
+        <Modal.Body>
+          <div className="space-y-4">
+            <div>
+              <label className="text-xs font-black text-secondary uppercase block mb-1.5">العميل (اختياري)</label>
+              <select
+                className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
+                value={startCustomerId}
+                onChange={e => {
+                  setStartCustomerId(e.target.value);
+                  const c = customers.find(c => c.id === e.target.value);
+                  setStartCustomerName(c ? c.name : '');
+                }}
+              >
+                <option value="">بدون عميل محدد</option>
+                {customers.map(c => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-black text-secondary uppercase block mb-1.5">أو أدخل اسم العميل مباشرة</label>
+              <input
+                className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
+                placeholder="اسم العميل..."
+                value={startCustomerName}
+                onChange={e => { setStartCustomerName(e.target.value); if (e.target.value) setStartCustomerId(''); }}
+              />
+            </div>
+            <div>
+              <label className="text-xs font-black text-secondary uppercase block mb-1.5">ملاحظات</label>
+              <input
+                className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
+                placeholder="ملاحظات اختيارية..."
+                value={startNotes}
+                onChange={e => setStartNotes(e.target.value)}
+              />
+            </div>
+          </div>
+        </Modal.Body>
+        <Modal.Footer>
+          <Button fullWidth onClick={handleStartSession}><Play size={16} /> بدء الجلسة الآن</Button>
+        </Modal.Footer>
+      </Modal>
+
+      {/* End Session Modal */}
+      <Modal isOpen={showEndModal} onClose={() => setShowEndModal(false)}>
+        <Modal.Header title="إنهاء الجلسة وتحصيل المبلغ" />
+        <Modal.Body>
+          {endSession && (
+            <div className="space-y-4">
+              <div className="bg-primary/5 border border-primary/10 rounded-2xl p-5 text-center">
+                <p className="text-secondary text-xs font-bold mb-1">{endSession.deviceName}</p>
+                <p className="text-4xl font-black text-primary">
+                  {calcAmount(getElapsedMinutes(endSession.startTime), endSession.hourlyRate).toFixed(2)} {currency}
+                </p>
+                <p className="text-secondary text-xs font-bold mt-1">
+                  <Clock size={10} className="inline ml-1" />
+                  {formatDuration(getElapsedMinutes(endSession.startTime))}
+                </p>
+              </div>
+              <div>
+                <label className="text-xs font-black text-secondary uppercase block mb-2">طريقة الدفع</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => setPaymentMethod('cash')}
+                    className={`flex items-center justify-center gap-2 py-3 rounded-xl font-black text-sm border-2 transition-all ${paymentMethod === 'cash' ? 'border-accentGreen bg-accentGreen/10 text-accentGreen' : 'border-cardAccent text-secondary'}`}
+                  >
+                    <Banknote size={16} /> نقدي
+                  </button>
+                  <button
+                    onClick={() => setPaymentMethod('card')}
+                    className={`flex items-center justify-center gap-2 py-3 rounded-xl font-black text-sm border-2 transition-all ${paymentMethod === 'card' ? 'border-accentBlue bg-accentBlue/10 text-accentBlue' : 'border-cardAccent text-secondary'}`}
+                  >
+                    <CreditCard size={16} /> بطاقة
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button fullWidth onClick={handleEndSession}><CheckCircle2 size={16} /> تأكيد الإنهاء والتحصيل</Button>
+        </Modal.Footer>
+      </Modal>
+    </div>
+  );
+};
+
+export default PlayStation;
