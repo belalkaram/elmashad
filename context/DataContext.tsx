@@ -1,12 +1,35 @@
-
-import React, { createContext, useContext, useState, useEffect, ReactNode, useMemo } from 'react';
-import { MenuItem, Order, InventoryItem, Employee, AppSettings, AttendanceRecord, Loan, Purchase, Warehouse, Customer, Supplier, TreasuryTransaction, StockMovement, Notification, Category, CartItem, Shift, Table } from '../types';
+import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
 import {
-  INITIAL_MENU, INITIAL_INVENTORY, INITIAL_EMPLOYEES, INITIAL_SETTINGS,
-  INITIAL_ATTENDANCE, INITIAL_WAREHOUSES, INITIAL_CUSTOMERS, INITIAL_SUPPLIERS,
-  INITIAL_CATEGORIES, INITIAL_TREASURY
-} from '../constants';
-import { SEED_ORDERS, SEED_PURCHASES, SEED_TABLES, SEED_STOCK_MOVEMENTS } from '../seedData';
+  MenuItem, Order, InventoryItem, Employee, AppSettings, AttendanceRecord,
+  Loan, Purchase, Warehouse, Customer, Supplier, TreasuryTransaction,
+  StockMovement, Notification, Category, Shift, Table, GamingDevice, GamingSession
+} from '../types';
+import { api, isOnline } from '../services/api';
+import {
+  getAllOfflineData, saveAllToOfflineDB,
+  idbPut, idbDelete, idbGetAll, idbClear, idbGetMeta, idbSetMeta
+} from '../services/offlineDB';
+import { queueOperation, initSyncService, onSyncStatusChange, SyncStatus } from '../services/syncService';
+
+const DEFAULT_SETTINGS: AppSettings = {
+  restaurantNameEn: "Smart Gourmet",
+  restaurantNameAr: "سمارت جورميه",
+  branchNameAr: "الفرع الرئيسي",
+  taxId: "123-456-789",
+  addressAr: "15 شارع الجمهورية، القاهرة",
+  phone: "02-12345678",
+  taxRate: 0.14,
+  serviceRate: 0.12,
+  currencyEn: "EGP",
+  currencyAr: "ج.م",
+  printerName: "Default",
+  printFormat: "thermal",
+  autoBackup: true,
+  defaultAutoPrint: true,
+  defaultCompactView: false,
+  adminUsername: "admin",
+  adminPassword: "123456"
+};
 
 interface DataContextType {
   categories: Category[];
@@ -39,7 +62,7 @@ interface DataContextType {
   addInventoryItem: (item: InventoryItem) => void;
   editInventoryItem: (item: InventoryItem) => void;
   deleteInventoryItem: (id: string) => void;
-  transferStock: (itemId: string, fromWarehouseId: string, toWarehouseId: string, quantity: number, notes?: string) => void;
+  transferStock: (itemId: string, from: string, to: string, qty: number, notes?: string) => void;
 
   warehouses: Warehouse[];
   addWarehouse: (w: Warehouse) => void;
@@ -64,13 +87,13 @@ interface DataContextType {
   deleteTransaction: (id: string) => void;
 
   purchases: Purchase[];
-  addPurchase: (purchase: Purchase) => void;
+  addPurchase: (p: Purchase) => void;
   deletePurchase: (id: string) => void;
 
   employees: Employee[];
   setEmployees: React.Dispatch<React.SetStateAction<Employee[]>>;
-  addEmployee: (employee: Employee) => void;
-  updateEmployee: (employee: Employee) => void;
+  addEmployee: (e: Employee) => void;
+  updateEmployee: (e: Employee) => void;
   deleteEmployee: (id: string) => void;
 
   attendance: AttendanceRecord[];
@@ -85,370 +108,338 @@ interface DataContextType {
 
   settings: AppSettings;
   setSettings: React.Dispatch<React.SetStateAction<AppSettings>>;
-  updateSettings: (settings: AppSettings) => void;
+  updateSettings: (s: AppSettings) => void;
 
   notifications: Notification[];
   addNotification: (n: Omit<Notification, 'id' | 'createdAt' | 'isRead'>) => void;
   markAsRead: (id: string) => void;
   clearNotifications: () => void;
 
-  // Shift Management
   activeShift: Shift | null;
   shiftHistory: Shift[];
   openShift: (userId: string, userName: string, startBalance: number) => void;
   closeShift: (endBalance: number) => void;
 
-  restoreData: (data: any) => void;
+  gamingDevices: GamingDevice[];
+  setGamingDevices: React.Dispatch<React.SetStateAction<GamingDevice[]>>;
+  gamingSessions: GamingSession[];
+  setGamingSessions: React.Dispatch<React.SetStateAction<GamingSession[]>>;
+
+  syncStatus: SyncStatus;
+  isLoading: boolean;
+
+  restoreData: (data: unknown) => void;
 }
 
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
+// ── Helper: write + queue ──────────────────────────────────────────────────────
+async function writeAndSync<T extends { id: string }>(
+  store: Parameters<typeof idbPut>[0],
+  entity: string,
+  operation: 'create' | 'update' | 'delete',
+  item: T | { id: string }
+): Promise<void> {
+  if (operation === 'delete') {
+    await idbDelete(store, (item as { id: string }).id);
+  } else {
+    await idbPut(store, item as T);
+  }
+
+  if (isOnline()) {
+    try {
+      if (entity === 'orders' && operation === 'update') {
+        await api.orders.update((item as { id: string }).id, item as Partial<Order>);
+      } else if (entity === 'categories') {
+        if (operation === 'create') await api.categories.create(item as Category);
+        else if (operation === 'update') await api.categories.update(item as Category);
+        else await api.categories.remove((item as { id: string }).id);
+      } else if (entity === 'menuItems') {
+        if (operation === 'create') await api.menu.create(item as MenuItem);
+        else if (operation === 'update') await api.menu.update(item as MenuItem);
+        else await api.menu.remove((item as { id: string }).id);
+      } else if (entity === 'orders') {
+        if (operation === 'create') await api.orders.create(item as Order);
+        else await api.orders.remove((item as { id: string }).id);
+      } else if (entity === 'warehouses') {
+        if (operation === 'create') await api.warehouses.create(item as Warehouse);
+        else if (operation === 'update') await api.warehouses.update(item as Warehouse);
+        else await api.warehouses.remove((item as { id: string }).id);
+      } else if (entity === 'inventory') {
+        if (operation === 'create') await api.inventory.create(item as InventoryItem);
+        else if (operation === 'update') await api.inventory.update(item as InventoryItem);
+        else await api.inventory.remove((item as { id: string }).id);
+      } else if (entity === 'stockMovements') {
+        if (operation === 'create') await api.stockMovements.create(item as StockMovement);
+        else await api.stockMovements.remove((item as { id: string }).id);
+      } else if (entity === 'customers') {
+        if (operation === 'create') await api.customers.create(item as Customer);
+        else if (operation === 'update') await api.customers.update(item as Customer);
+        else await api.customers.remove((item as { id: string }).id);
+      } else if (entity === 'suppliers') {
+        if (operation === 'create') await api.suppliers.create(item as Supplier);
+        else if (operation === 'update') await api.suppliers.update(item as Supplier);
+        else await api.suppliers.remove((item as { id: string }).id);
+      } else if (entity === 'purchases') {
+        if (operation === 'create') await api.purchases.create(item as Purchase);
+        else await api.purchases.remove((item as { id: string }).id);
+      } else if (entity === 'treasury') {
+        if (operation === 'create') await api.treasury.create(item as TreasuryTransaction);
+        else if (operation === 'update') await api.treasury.update(item as TreasuryTransaction);
+        else await api.treasury.remove((item as { id: string }).id);
+      } else if (entity === 'employees') {
+        if (operation === 'create') await api.employees.create(item as Employee);
+        else if (operation === 'update') await api.employees.update(item as Employee);
+        else await api.employees.remove((item as { id: string }).id);
+      } else if (entity === 'attendance') {
+        if (operation === 'create') await api.attendance.create(item as AttendanceRecord);
+        else if (operation === 'update') await api.attendance.update(item as AttendanceRecord);
+        else await api.attendance.remove((item as { id: string }).id);
+      } else if (entity === 'loans') {
+        if (operation === 'create') await api.loans.create(item as Loan);
+        else await api.loans.remove((item as { id: string }).id);
+      } else if (entity === 'shifts') {
+        if (operation === 'create') await api.shifts.create(item as Shift);
+        else if (operation === 'update') await api.shifts.update(item as Shift);
+      } else if (entity === 'tables') {
+        if (operation === 'create') await api.tables.create(item as Table);
+        else if (operation === 'update') await api.tables.update(item as Table);
+        else await api.tables.remove((item as { id: string }).id);
+      } else if (entity === 'notifications') {
+        if (operation === 'create') await api.notifications.create(item as Notification);
+        else if (operation === 'update') await api.notifications.update(item as Notification);
+      } else if (entity === 'gamingDevices') {
+        if (operation === 'create') await api.gaming.createDevice(item as GamingDevice);
+        else if (operation === 'update') await api.gaming.updateDevice(item as GamingDevice);
+        else await api.gaming.removeDevice((item as { id: string }).id);
+      } else if (entity === 'gamingSessions') {
+        if (operation === 'create') await api.gaming.createSession(item as GamingSession);
+        else if (operation === 'update') await api.gaming.updateSession(item as GamingSession);
+      } else if (entity === 'settings') {
+        await api.settings.update(item as unknown as AppSettings);
+      }
+    } catch {
+      await queueOperation(entity, operation, item);
+    }
+  } else {
+    await queueOperation(entity, operation, item);
+  }
+}
+
+// ── Provider ───────────────────────────────────────────────────────────────────
 export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [categories, setCategories] = useState<Category[]>(() => {
-    const saved = localStorage.getItem('categories');
-    return saved ? JSON.parse(saved) : INITIAL_CATEGORIES;
+  const [isLoading, setIsLoading] = useState(true);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>({
+    online: navigator.onLine, syncing: false, pendingCount: 0, lastSyncAt: null, error: null
   });
 
-  const [menuItems, setMenuItems] = useState<MenuItem[]>(() => {
-    const saved = localStorage.getItem('menuItems');
-    return saved ? JSON.parse(saved) : INITIAL_MENU;
-  });
-
-  const [orders, setOrders] = useState<Order[]>(() => {
-    const saved = localStorage.getItem('orders');
-    return saved ? JSON.parse(saved) : SEED_ORDERS;
-  });
-
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [tables, setTables] = useState<Table[]>([]);
+  const [nextOrderNumber, setNextOrderNumber] = useState(1);
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [treasury, setTreasury] = useState<TreasuryTransaction[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [loans, setLoans] = useState<Loan[]>([]);
+  const [purchases, setPurchases] = useState<Purchase[]>([]);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [activeShift, setActiveShift] = useState<Shift | null>(null);
+  const [shiftHistory, setShiftHistory] = useState<Shift[]>([]);
+  const [gamingDevices, setGamingDevices] = useState<GamingDevice[]>([]);
+  const [gamingSessions, setGamingSessions] = useState<GamingSession[]>([]);
   const [lastCompletedOrderId, setLastCompletedOrderId] = useState<string | null>(null);
 
-  const [tables, setTables] = useState<Table[]>(() => {
-    const saved = localStorage.getItem('tables');
-    return saved ? JSON.parse(saved) : SEED_TABLES;
-  });
-
-  const [nextOrderNumber, setNextOrderNumber] = useState<number>(() => {
-    const saved = localStorage.getItem('nextOrderNumber');
-    if (saved) return parseInt(saved);
-    return 1;
-  });
-
-  const [inventory, setInventory] = useState<InventoryItem[]>(() => {
-    const saved = localStorage.getItem('inventory');
-    return saved ? JSON.parse(saved) : INITIAL_INVENTORY;
-  });
-
-  const [warehouses, setWarehouses] = useState<Warehouse[]>(() => {
-    const saved = localStorage.getItem('warehouses');
-    return saved ? JSON.parse(saved) : INITIAL_WAREHOUSES;
-  });
-
-  const [stockMovements, setStockMovements] = useState<StockMovement[]>(() => {
-    const saved = localStorage.getItem('stockMovements');
-    return saved ? JSON.parse(saved) : SEED_STOCK_MOVEMENTS;
-  });
-
-  const [customers, setCustomers] = useState<Customer[]>(() => {
-    const saved = localStorage.getItem('customers');
-    return saved ? JSON.parse(saved) : INITIAL_CUSTOMERS;
-  });
-
-  const [suppliers, setSuppliers] = useState<Supplier[]>(() => {
-    const saved = localStorage.getItem('suppliers');
-    return saved ? JSON.parse(saved) : INITIAL_SUPPLIERS;
-  });
-
-  const [treasury, setTreasury] = useState<TreasuryTransaction[]>(() => {
-    const saved = localStorage.getItem('treasury');
-    return saved ? JSON.parse(saved) : INITIAL_TREASURY;
-  });
-
-  const [employees, setEmployees] = useState<Employee[]>(() => {
-    const saved = localStorage.getItem('employees');
-    return saved ? JSON.parse(saved) : INITIAL_EMPLOYEES;
-  });
-
-  const [attendance, setAttendance] = useState<AttendanceRecord[]>(() => {
-    const saved = localStorage.getItem('attendance');
-    return saved ? JSON.parse(saved) : INITIAL_ATTENDANCE;
-  });
-
-  const [loans, setLoans] = useState<Loan[]>(() => {
-    const saved = localStorage.getItem('loans');
-    return saved ? JSON.parse(saved) : [];
-  });
-
-  const [purchases, setPurchases] = useState<Purchase[]>(() => {
-    const saved = localStorage.getItem('purchases');
-    if (saved) return JSON.parse(saved);
-    return SEED_PURCHASES;
-  });
-
-  const [settings, setSettings] = useState<AppSettings>(() => {
-    const saved = localStorage.getItem('settings');
-    return saved ? JSON.parse(saved) : INITIAL_SETTINGS;
-  });
-
-  // Shift Logic
-  const [activeShift, setActiveShift] = useState<Shift | null>(() => {
-    const saved = localStorage.getItem('activeShift');
-    return saved ? JSON.parse(saved) : null;
-  });
-
-  const [shiftHistory, setShiftHistory] = useState<Shift[]>(() => {
-    const saved = localStorage.getItem('shiftHistory');
-    return saved ? JSON.parse(saved) : [];
-  });
-
-  const [notifications, setNotifications] = useState<Notification[]>(() => {
-    const saved = localStorage.getItem('notifications');
-    return saved ? JSON.parse(saved) : [
-      { id: '1', titleAr: 'مرحباً بك', titleEn: 'Welcome', messageAr: 'تم تفعيل نظام سمارت جورميه بنجاح', messageEn: 'Smart Gourmet activated', type: 'success', createdAt: new Date().toISOString(), isRead: false }
-    ];
-  });
-
-  // ==================== CRITICAL: حفظ الموظفين والإعدادات فوراً في localStorage ====================
-  // هذا ضروري لأن AuthContext يقرأ منه عند تسجيل الدخول
+  // ── Init sync service ──────────────────────────────────────────────────────
   useEffect(() => {
-    localStorage.setItem('employees', JSON.stringify(employees));
-    console.log('✅ Employees synced to localStorage:', employees.length);
-  }, [employees]);
+    initSyncService();
+    const unsub = onSyncStatusChange(setSyncStatus);
+    return unsub;
+  }, []);
 
+  // ── Keep employees + settings in localStorage for AuthContext ─────────────
+  useEffect(() => {
+    if (employees.length > 0) localStorage.setItem('employees', JSON.stringify(employees));
+  }, [employees]);
   useEffect(() => {
     localStorage.setItem('settings', JSON.stringify(settings));
-    console.log('✅ Settings synced to localStorage');
   }, [settings]);
 
-  // ==================== PERSISTENCE LAYER (HYBRID) ====================
-  // 1. Load authoritative data from Local File DB on startup
+  // ── Load data on mount ─────────────────────────────────────────────────────
   useEffect(() => {
-    const loadFromDb = async () => {
+    const loadData = async () => {
+      setIsLoading(true);
       try {
-        // @ts-ignore - ipcRenderer is exposed by preload.js
-        if ((window as any).ipcRenderer) {
-          const dbData = await (window as any).ipcRenderer.invoke('db-read');
+        if (isOnline()) {
+          // Load from API (source of truth)
+          const [
+            cats, menu, ords, whs, inv, smov, custs, sups, purs, treas,
+            emps, att, lns, shfts, tbls, notifs, gDevices, gSessions,
+            settingsData, orderNum
+          ] = await Promise.all([
+            api.categories.list(),
+            api.menu.list(),
+            api.orders.list(),
+            api.warehouses.list(),
+            api.inventory.list(),
+            api.stockMovements.list(),
+            api.customers.list(),
+            api.suppliers.list(),
+            api.purchases.list(),
+            api.treasury.list(),
+            api.employees.list(),
+            api.attendance.list(),
+            api.loans.list(),
+            api.shifts.list(),
+            api.tables.list(),
+            api.notifications.list(),
+            api.gaming.listDevices(),
+            api.gaming.listSessions(),
+            api.settings.get(),
+            api.counters.getOrderNumber(),
+          ]);
 
-          if (dbData) {
-            console.log('✅ Loaded data from Local SQLite DB');
-            if (dbData.categories) setCategories(dbData.categories);
-            if (dbData.menuItems) setMenuItems(dbData.menuItems);
-            if (dbData.orders) setOrders(dbData.orders);
-            if (dbData.tables) setTables(dbData.tables);
-            if (dbData.nextOrderNumber) setNextOrderNumber(dbData.nextOrderNumber);
-            if (dbData.inventory) setInventory(dbData.inventory);
-            if (dbData.warehouses) setWarehouses(dbData.warehouses);
-            if (dbData.stockMovements) setStockMovements(dbData.stockMovements);
-            if (dbData.customers) setCustomers(dbData.customers);
-            if (dbData.suppliers) setSuppliers(dbData.suppliers);
-            if (dbData.treasury) setTreasury(dbData.treasury);
-            if (dbData.employees) setEmployees(dbData.employees);
-            if (dbData.attendance) setAttendance(dbData.attendance);
-            if (dbData.loans) setLoans(dbData.loans);
-            if (dbData.purchases) setPurchases(dbData.purchases);
-            if (dbData.settings) setSettings(dbData.settings);
-            if (dbData.notifications) setNotifications(dbData.notifications);
-            if (dbData.activeShift) setActiveShift(dbData.activeShift);
-            if (dbData.shiftHistory) setShiftHistory(dbData.shiftHistory);
+          setCategories(cats);
+          setMenuItems(menu);
+          setOrders(ords);
+          setWarehouses(whs);
+          setInventory(inv);
+          setStockMovements(smov);
+          setCustomers(custs);
+          setSuppliers(sups);
+          setPurchases(purs);
+          setTreasury(treas);
+          setEmployees(emps);
+          setAttendance(att);
+          setLoans(lns);
+          setTables(tbls);
+          setNotifications(notifs);
+          setGamingDevices(gDevices);
+          setGamingSessions(gSessions);
+          if (settingsData && Object.keys(settingsData).length > 0) {
+            setSettings({ ...DEFAULT_SETTINGS, ...settingsData });
           }
+          setNextOrderNumber(orderNum.value);
+
+          const openShiftData = shfts.find(s => s.status === 'open') || null;
+          const closedShifts = shfts.filter(s => s.status === 'closed');
+          setActiveShift(openShiftData);
+          setShiftHistory(closedShifts);
+
+          // Persist to IndexedDB for offline use
+          await saveAllToOfflineDB({
+            categories: cats as unknown[],
+            menuItems: menu as unknown[],
+            orders: ords as unknown[],
+            warehouses: whs as unknown[],
+            inventory: inv as unknown[],
+            stockMovements: smov as unknown[],
+            customers: custs as unknown[],
+            suppliers: sups as unknown[],
+            purchases: purs as unknown[],
+            treasury: treas as unknown[],
+            employees: emps as unknown[],
+            attendance: att as unknown[],
+            loans: lns as unknown[],
+            shifts: shfts as unknown[],
+            tables: tbls as unknown[],
+            notifications: notifs as unknown[],
+            gamingDevices: gDevices as unknown[],
+            gamingSessions: gSessions as unknown[],
+            settings: settingsData,
+            nextOrderNumber: orderNum.value,
+          });
         } else {
-          console.log('ℹ️ Running in Browser Mode (no ipcRenderer)');
+          throw new Error('offline');
         }
-      } catch (error) {
-        console.error('Failed to load from DB:', error);
+      } catch {
+        // Fallback to IndexedDB
+        console.log('ℹ️ Loading from IndexedDB (offline mode)');
+        const data = await getAllOfflineData();
+        setCategories(data.categories as Category[]);
+        setMenuItems(data.menuItems as MenuItem[]);
+        setOrders(data.orders as Order[]);
+        setWarehouses(data.warehouses as Warehouse[]);
+        setInventory(data.inventory as InventoryItem[]);
+        setStockMovements(data.stockMovements as StockMovement[]);
+        setCustomers(data.customers as Customer[]);
+        setSuppliers(data.suppliers as Supplier[]);
+        setPurchases(data.purchases as Purchase[]);
+        setTreasury(data.treasury as TreasuryTransaction[]);
+        setEmployees(data.employees as Employee[]);
+        setAttendance(data.attendance as AttendanceRecord[]);
+        setLoans(data.loans as Loan[]);
+        setTables(data.tables as Table[]);
+        setNotifications(data.notifications as Notification[]);
+        setGamingDevices(data.gamingDevices as GamingDevice[]);
+        setGamingSessions(data.gamingSessions as GamingSession[]);
+        setNextOrderNumber(data.nextOrderNumber || 1);
+
+        const shifts = data.shifts as Shift[];
+        setActiveShift(shifts.find(s => s.status === 'open') || null);
+        setShiftHistory(shifts.filter(s => s.status === 'closed'));
+
+        if (data.settings && Object.keys(data.settings as object).length > 0) {
+          setSettings({ ...DEFAULT_SETTINGS, ...(data.settings as unknown as AppSettings) });
+        }
+      } finally {
+        setIsLoading(false);
       }
     };
-    loadFromDb();
+
+    loadData();
   }, []);
 
-  // 2. Save to Local File DB on any change (Debounced to prevent lag)
-  useEffect(() => {
-    const saveData = async () => {
-      const fullData = {
-        categories, menuItems, orders, tables, nextOrderNumber, inventory,
-        warehouses, stockMovements, customers, suppliers, treasury, employees,
-        attendance, loans, purchases, settings, notifications, activeShift, shiftHistory
-      };
-
-      try {
-        // @ts-ignore - ipcRenderer is exposed by preload.js
-        const ipc = (window as any).ipcRenderer;
-        if (ipc) {
-          console.log('📤 Attemping to save to SQLite via ipcRenderer...');
-          console.log('📊 Data to save - Employees count:', fullData.employees?.length || 0);
-
-          const success = await ipc.invoke('db-write', fullData);
-          console.log('📥 db-write result:', success);
-
-          if (success) {
-            console.log('✅ Successfully saved to SQLite Database');
-            return; // Stop here, don't save to localStorage
-          } else {
-            console.warn('⚠️ db-write returned false - check db-service logs');
-          }
-        } else {
-          console.log('ℹ️ No ipcRenderer found - running in browser mode');
-        }
-      } catch (error) {
-        console.error('❌ Failed to save to SQLite:', error);
-      }
-
-      // Fallback to LocalStorage only if SQLite failed or running in browser
-      console.warn('⚠️ Saving to LocalStorage (Fallback)');
-      localStorage.setItem('pos_cache', JSON.stringify(fullData));
-    };
-
-    const handler = setTimeout(saveData, 2000); // Save every 2 seconds of inactivity
-    return () => clearTimeout(handler);
-  }, [
-    categories, menuItems, orders, tables, nextOrderNumber, inventory,
-    warehouses, stockMovements, customers, suppliers, treasury, employees,
-    attendance, loans, purchases, settings, notifications, activeShift, shiftHistory
-  ]);
-
-  // تزامن بين الـ tabs - لما tab تانية تعدل في البيانات، الـ tab دي هتتحدث تلقائياً
-  useEffect(() => {
-    const handleStorageChange = (e: StorageEvent) => {
-      if (!e.key || !e.newValue) return;
-
-      try {
-        const newData = JSON.parse(e.newValue);
-
-        switch (e.key) {
-          case 'orders':
-            setOrders(newData);
-            break;
-          case 'categories':
-            setCategories(newData);
-            break;
-          case 'menuItems':
-            setMenuItems(newData);
-            break;
-          case 'tables':
-            setTables(newData);
-            break;
-          case 'inventory':
-            setInventory(newData);
-            break;
-          case 'warehouses':
-            setWarehouses(newData);
-            break;
-          case 'customers':
-            setCustomers(newData);
-            break;
-          case 'suppliers':
-            setSuppliers(newData);
-            break;
-          case 'treasury':
-            setTreasury(newData);
-            break;
-          case 'employees':
-            setEmployees(newData);
-            break;
-          case 'attendance':
-            setAttendance(newData);
-            break;
-          case 'purchases':
-            setPurchases(newData);
-            break;
-          case 'settings':
-            setSettings(newData);
-            break;
-          case 'notifications':
-            setNotifications(newData);
-            break;
-          case 'activeShift':
-            setActiveShift(newData);
-            break;
-          case 'shiftHistory':
-            setShiftHistory(newData);
-            break;
-          case 'nextOrderNumber':
-            setNextOrderNumber(parseInt(e.newValue) || 1);
-            break;
-        }
-      } catch (error) {
-        console.error('Error syncing data from other tab:', error);
-      }
-    };
-
-    // الاستماع لتغييرات localStorage من tabs أخرى
-    window.addEventListener('storage', handleStorageChange);
-
-    return () => {
-      window.removeEventListener('storage', handleStorageChange);
-    };
+  // ── Categories ─────────────────────────────────────────────────────────────
+  const addCategory = useCallback((c: Category) => {
+    setCategories(prev => [...prev, c]);
+    void writeAndSync('categories', 'categories', 'create', c);
+  }, []);
+  const updateCategory = useCallback((c: Category) => {
+    setCategories(prev => prev.map(x => x.id === c.id ? c : x));
+    void writeAndSync('categories', 'categories', 'update', c);
+  }, []);
+  const deleteCategory = useCallback((id: string) => {
+    setCategories(prev => prev.filter(x => x.id !== id));
+    void writeAndSync('categories', 'categories', 'delete', { id });
   }, []);
 
-  const addNotification = (n: Omit<Notification, 'id' | 'createdAt' | 'isRead'>) => {
-    const newNotif: Notification = { ...n, id: Date.now().toString(), createdAt: new Date().toISOString(), isRead: false };
-    setNotifications(prev => [newNotif, ...prev].slice(0, 50));
-  };
-
-  const markAsRead = (id: string) => setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
-  const clearNotifications = () => setNotifications([]);
-
-  const addCategory = (c: Category) => setCategories(prev => [...prev, c]);
-  const updateCategory = (c: Category) => setCategories(prev => prev.map(cat => cat.id === c.id ? c : cat));
-  const deleteCategory = (id: string) => setCategories(prev => prev.filter(c => c.id !== id));
-
-  const addMenuItem = (item: MenuItem) => {
+  // ── Menu ───────────────────────────────────────────────────────────────────
+  const addMenuItem = useCallback((item: MenuItem) => {
     setMenuItems(prev => [...prev, item]);
-    addNotification({ titleAr: 'صنف جديد', titleEn: 'New Item', messageAr: `تم إضافة الصنف: ${item.nameAr}`, messageEn: `Added item: ${item.nameEn}`, type: 'success' });
-  };
-  const updateMenuItem = (item: MenuItem) => setMenuItems(prev => prev.map(i => i.id === item.id ? item : i));
-  const deleteMenuItem = (id: string) => setMenuItems(prev => prev.filter(i => i.id !== id));
+    void writeAndSync('menuItems', 'menuItems', 'create', item);
+  }, []);
+  const updateMenuItem = useCallback((item: MenuItem) => {
+    setMenuItems(prev => prev.map(x => x.id === item.id ? item : x));
+    void writeAndSync('menuItems', 'menuItems', 'update', item);
+  }, []);
+  const deleteMenuItem = useCallback((id: string) => {
+    setMenuItems(prev => prev.filter(x => x.id !== id));
+    void writeAndSync('menuItems', 'menuItems', 'delete', { id });
+  }, []);
 
-  const addTable = (t: Table) => setTables(prev => [...prev, t]);
-  const updateTable = (t: Table) => setTables(prev => prev.map(tbl => tbl.id === t.id ? t : tbl));
-  const deleteTable = (id: string) => setTables(prev => prev.filter(t => t.id !== id));
-
-  const addWarehouse = (w: Warehouse) => setWarehouses(prev => [...prev, w]);
-  const updateWarehouse = (w: Warehouse) => setWarehouses(prev => prev.map(wh => wh.id === w.id ? w : wh));
-  const deleteWarehouse = (id: string) => setWarehouses(prev => prev.filter(w => w.id !== id));
-
-  const addCustomer = (c: Customer) => setCustomers(prev => [...prev, c]);
-  const updateCustomer = (c: Customer) => setCustomers(prev => prev.map(cust => cust.id === c.id ? c : cust));
-  const deleteCustomer = (id: string) => setCustomers(prev => prev.filter(c => c.id !== id));
-
-  const addSupplier = (s: Supplier) => setSuppliers(prev => [...prev, s]);
-  const updateSupplier = (s: Supplier) => setSuppliers(prev => prev.map(sup => sup.id === s.id ? s : sup));
-  const deleteSupplier = (id: string) => setSuppliers(prev => prev.filter(s => s.id !== id));
-
-  const addTransaction = (t: TreasuryTransaction) => setTreasury(prev => [t, ...prev]);
-  const updateTransaction = (t: TreasuryTransaction) => setTreasury(prev => prev.map(old => old.id === t.id ? t : old));
-  const deleteTransaction = (id: string) => setTreasury(prev => prev.filter(t => t.id !== id));
-
-  const addInventoryItem = (item: InventoryItem) => setInventory(prev => [...prev, item]);
-  const editInventoryItem = (item: InventoryItem) => setInventory(prev => prev.map(i => i.id === item.id ? item : i));
-  const deleteInventoryItem = (id: string) => setInventory(prev => prev.filter(i => i.id !== id));
-
-  const transferStock = (itemId: string, fromWarehouseId: string, toWarehouseId: string, quantity: number, notes?: string) => {
-    setInventory(prev => prev.map(item => {
-      if (item.id === itemId) {
-        const fromQty = item.warehouseQuantities[fromWarehouseId] || 0;
-        const toQty = item.warehouseQuantities[toWarehouseId] || 0;
-        if (fromQty < quantity) return item;
-        return { ...item, warehouseQuantities: { ...item.warehouseQuantities, [fromWarehouseId]: fromQty - quantity, [toWarehouseId]: toQty + quantity } };
-      }
-      return item;
-    }));
-  };
-
-  const addOrder = (order: Order) => {
-    // تعيين معرف الوردية إذا كانت موجودة، أو تسجيله كطلب مباشر (للأدمن)
+  // ── Orders ────────────────────────────────────────────────────────────────
+  const addOrder = useCallback((order: Order) => {
     const finalOrder = { ...order, shiftId: activeShift ? activeShift.id : undefined };
     setOrders(prev => [finalOrder, ...prev]);
-    setNextOrderNumber(prev => prev + 1);
-
-    // تحديث مبيعات الوردية النشطة فقط إذا كانت موجودة
+    setNextOrderNumber(prev => {
+      const next = prev + 1;
+      void idbSetMeta('nextOrderNumber', next);
+      if (isOnline()) void api.counters.incrementOrderNumber();
+      return next;
+    });
     if (activeShift) {
-      setActiveShift({
-        ...activeShift,
-        totalSales: activeShift.totalSales + order.total
-      });
+      const updatedShift = { ...activeShift, totalSales: activeShift.totalSales + order.total };
+      setActiveShift(updatedShift);
+      void writeAndSync('shifts', 'shifts', 'update', updatedShift);
     }
-
-    // تسجيل في الخزينة بشكل طبيعي كإيراد مبيعات
-    addTransaction({
+    const txn: TreasuryTransaction = {
       id: Date.now().toString(),
       type: 'income',
       category: 'sales',
@@ -456,40 +447,152 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       date: new Date().toISOString(),
       description: `Order #${order.id}`,
       referenceId: order.id,
-      performedBy: order.performedBy
-    });
-  };
+      performedBy: order.performedBy,
+    };
+    setTreasury(prev => [txn, ...prev]);
+    void writeAndSync('treasury', 'treasury', 'create', txn);
+    void writeAndSync('orders', 'orders', 'create', finalOrder);
+  }, [activeShift]);
 
-  const updateOrder = (id: string, updates: Partial<Order>) => {
+  const updateOrder = useCallback((id: string, updates: Partial<Order>) => {
     setOrders(prev => prev.map(o => o.id === id ? { ...o, ...updates } : o));
-  };
+    void writeAndSync('orders', 'orders', 'update', { id, ...updates });
+  }, []);
 
-  const updateOrderStatus = (id: string, status: Order['status']) => {
+  const updateOrderStatus = useCallback((id: string, status: Order['status']) => {
     if (status === 'completed') setLastCompletedOrderId(id);
-    setOrders(prev => prev.map(o => o.id === id ? { ...o, status } : o));
-    if (status === 'completed' || status === 'cancelled') {
-      // Status updated for completed/cancelled orders
-    }
-  };
+    setOrders(prev => prev.map(o => o.id === id ? { ...o, status, completedAt: status === 'completed' ? new Date().toISOString() : o.completedAt } : o));
+    void writeAndSync('orders', 'orders', 'update', { id, status });
+  }, []);
 
-  const recallLastOrder = () => {
+  const recallLastOrder = useCallback(() => {
     if (!lastCompletedOrderId) return;
     setOrders(prev => prev.map(o => o.id === lastCompletedOrderId ? { ...o, status: 'ready' } : o));
+    void writeAndSync('orders', 'orders', 'update', { id: lastCompletedOrderId, status: 'ready' });
     setLastCompletedOrderId(null);
-  };
+  }, [lastCompletedOrderId]);
 
-  const addPurchase = (purchase: Purchase) => {
+  // ── Tables ────────────────────────────────────────────────────────────────
+  const addTable = useCallback((t: Table) => {
+    setTables(prev => [...prev, t]);
+    void writeAndSync('tables', 'tables', 'create', t);
+  }, []);
+  const updateTable = useCallback((t: Table) => {
+    setTables(prev => prev.map(x => x.id === t.id ? t : x));
+    void writeAndSync('tables', 'tables', 'update', t);
+  }, []);
+  const deleteTable = useCallback((id: string) => {
+    setTables(prev => prev.filter(x => x.id !== id));
+    void writeAndSync('tables', 'tables', 'delete', { id });
+  }, []);
+
+  // ── Inventory ─────────────────────────────────────────────────────────────
+  const addInventoryItem = useCallback((item: InventoryItem) => {
+    setInventory(prev => [...prev, item]);
+    void writeAndSync('inventory', 'inventory', 'create', item);
+  }, []);
+  const editInventoryItem = useCallback((item: InventoryItem) => {
+    setInventory(prev => prev.map(x => x.id === item.id ? item : x));
+    void writeAndSync('inventory', 'inventory', 'update', item);
+  }, []);
+  const deleteInventoryItem = useCallback((id: string) => {
+    setInventory(prev => prev.filter(x => x.id !== id));
+    void writeAndSync('inventory', 'inventory', 'delete', { id });
+  }, []);
+
+  const transferStock = useCallback((itemId: string, fromWarehouseId: string, toWarehouseId: string, quantity: number, notes?: string) => {
+    setInventory(prev => prev.map(item => {
+      if (item.id !== itemId) return item;
+      const fromQty = item.warehouseQuantities[fromWarehouseId] || 0;
+      const toQty = item.warehouseQuantities[toWarehouseId] || 0;
+      if (fromQty < quantity) return item;
+      const updated = {
+        ...item,
+        warehouseQuantities: {
+          ...item.warehouseQuantities,
+          [fromWarehouseId]: fromQty - quantity,
+          [toWarehouseId]: toQty + quantity,
+        }
+      };
+      void writeAndSync('inventory', 'inventory', 'update', updated);
+      return updated;
+    }));
+    const movOut: StockMovement = { id: `mov-out-${Date.now()}`, itemId, warehouseId: fromWarehouseId, type: 'transfer_out', quantity, date: new Date().toISOString().split('T')[0], notes };
+    const movIn: StockMovement = { id: `mov-in-${Date.now()}`, itemId, warehouseId: toWarehouseId, type: 'transfer_in', quantity, date: new Date().toISOString().split('T')[0], notes };
+    setStockMovements(prev => [movOut, movIn, ...prev]);
+    void writeAndSync('stockMovements', 'stockMovements', 'create', movOut);
+    void writeAndSync('stockMovements', 'stockMovements', 'create', movIn);
+  }, []);
+
+  // ── Warehouses ────────────────────────────────────────────────────────────
+  const addWarehouse = useCallback((w: Warehouse) => {
+    setWarehouses(prev => [...prev, w]);
+    void writeAndSync('warehouses', 'warehouses', 'create', w);
+  }, []);
+  const updateWarehouse = useCallback((w: Warehouse) => {
+    setWarehouses(prev => prev.map(x => x.id === w.id ? w : x));
+    void writeAndSync('warehouses', 'warehouses', 'update', w);
+  }, []);
+  const deleteWarehouse = useCallback((id: string) => {
+    setWarehouses(prev => prev.filter(x => x.id !== id));
+    void writeAndSync('warehouses', 'warehouses', 'delete', { id });
+  }, []);
+
+  // ── Customers ─────────────────────────────────────────────────────────────
+  const addCustomer = useCallback((c: Customer) => {
+    setCustomers(prev => [...prev, c]);
+    void writeAndSync('customers', 'customers', 'create', c);
+  }, []);
+  const updateCustomer = useCallback((c: Customer) => {
+    setCustomers(prev => prev.map(x => x.id === c.id ? c : x));
+    void writeAndSync('customers', 'customers', 'update', c);
+  }, []);
+  const deleteCustomer = useCallback((id: string) => {
+    setCustomers(prev => prev.filter(x => x.id !== id));
+    void writeAndSync('customers', 'customers', 'delete', { id });
+  }, []);
+
+  // ── Suppliers ─────────────────────────────────────────────────────────────
+  const addSupplier = useCallback((s: Supplier) => {
+    setSuppliers(prev => [...prev, s]);
+    void writeAndSync('suppliers', 'suppliers', 'create', s);
+  }, []);
+  const updateSupplier = useCallback((s: Supplier) => {
+    setSuppliers(prev => prev.map(x => x.id === s.id ? s : x));
+    void writeAndSync('suppliers', 'suppliers', 'update', s);
+  }, []);
+  const deleteSupplier = useCallback((id: string) => {
+    setSuppliers(prev => prev.filter(x => x.id !== id));
+    void writeAndSync('suppliers', 'suppliers', 'delete', { id });
+  }, []);
+
+  // ── Treasury ──────────────────────────────────────────────────────────────
+  const addTransaction = useCallback((t: TreasuryTransaction) => {
+    setTreasury(prev => [t, ...prev]);
+    void writeAndSync('treasury', 'treasury', 'create', t);
+  }, []);
+  const updateTransaction = useCallback((t: TreasuryTransaction) => {
+    setTreasury(prev => prev.map(x => x.id === t.id ? t : x));
+    void writeAndSync('treasury', 'treasury', 'update', t);
+  }, []);
+  const deleteTransaction = useCallback((id: string) => {
+    setTreasury(prev => prev.filter(x => x.id !== id));
+    void writeAndSync('treasury', 'treasury', 'delete', { id });
+  }, []);
+
+  // ── Purchases ─────────────────────────────────────────────────────────────
+  const addPurchase = useCallback((purchase: Purchase) => {
     setPurchases(prev => [purchase, ...prev]);
     purchase.items.forEach(pItem => {
       setInventory(prev => prev.map(inv => {
-        if (inv.id === pItem.inventoryItemId) {
-          const currentQty = inv.warehouseQuantities[purchase.warehouseId] || 0;
-          return { ...inv, warehouseQuantities: { ...inv.warehouseQuantities, [purchase.warehouseId]: currentQty + pItem.quantity } };
-        }
-        return inv;
+        if (inv.id !== pItem.inventoryItemId) return inv;
+        const currentQty = inv.warehouseQuantities[purchase.warehouseId] || 0;
+        const updated = { ...inv, warehouseQuantities: { ...inv.warehouseQuantities, [purchase.warehouseId]: currentQty + pItem.quantity } };
+        void writeAndSync('inventory', 'inventory', 'update', updated);
+        return updated;
       }));
     });
-    addTransaction({
+    const txn: TreasuryTransaction = {
       id: Date.now().toString(),
       type: 'expense',
       category: 'purchases',
@@ -497,40 +600,110 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       date: new Date().toISOString(),
       description: `Purchase Inv #${purchase.invoiceNumber}`,
       referenceId: purchase.id,
-      performedBy: purchase.performedBy
-    });
-  };
+      performedBy: purchase.performedBy,
+    };
+    setTreasury(prev => [txn, ...prev]);
+    void writeAndSync('treasury', 'treasury', 'create', txn);
+    void writeAndSync('purchases', 'purchases', 'create', purchase);
+  }, []);
 
-  const deletePurchase = (id: string) => setPurchases(prev => prev.filter(p => p.id !== id));
+  const deletePurchase = useCallback((id: string) => {
+    setPurchases(prev => prev.filter(x => x.id !== id));
+    void writeAndSync('purchases', 'purchases', 'delete', { id });
+  }, []);
 
-  const addEmployee = (e: Employee) => setEmployees(prev => [...prev, e]);
-  const updateEmployee = (e: Employee) => setEmployees(prev => prev.map(emp => emp.id === e.id ? e : emp));
-  const deleteEmployee = (id: string) => setEmployees(prev => prev.filter(emp => emp.id !== id));
+  // ── Employees ─────────────────────────────────────────────────────────────
+  const addEmployee = useCallback((e: Employee) => {
+    setEmployees(prev => [...prev, e]);
+    void writeAndSync('employees', 'employees', 'create', e);
+  }, []);
+  const updateEmployee = useCallback((e: Employee) => {
+    setEmployees(prev => prev.map(x => x.id === e.id ? e : x));
+    void writeAndSync('employees', 'employees', 'update', e);
+  }, []);
+  const deleteEmployee = useCallback((id: string) => {
+    setEmployees(prev => prev.filter(x => x.id !== id));
+    void writeAndSync('employees', 'employees', 'delete', { id });
+  }, []);
 
-  const checkIn = (employeeId: string) => {
+  // ── Attendance ────────────────────────────────────────────────────────────
+  const checkIn = useCallback((employeeId: string) => {
     const today = new Date().toISOString().split('T')[0];
-    setAttendance(prev => [{ id: Date.now().toString(), employeeId, date: today, checkIn: new Date().toISOString(), hoursWorked: 0, status: 'present' }, ...prev]);
-  };
+    const rec: AttendanceRecord = {
+      id: Date.now().toString(),
+      employeeId,
+      date: today,
+      checkIn: new Date().toISOString(),
+      hoursWorked: 0,
+      status: 'present'
+    };
+    setAttendance(prev => [rec, ...prev]);
+    void writeAndSync('attendance', 'attendance', 'create', rec);
+  }, []);
 
-  const checkOut = (employeeId: string) => {
-    const today = new Date().toISOString().split('T')[0];
+  const checkOut = useCallback((employeeId: string) => {
     setAttendance(prev => prev.map(record => {
+      const today = new Date().toISOString().split('T')[0];
       if (record.employeeId === employeeId && record.date === today && !record.checkOut) {
         const checkOutTime = new Date();
         const checkInTime = new Date(record.checkIn);
         const hours = (checkOutTime.getTime() - checkInTime.getTime()) / (1000 * 60 * 60);
-        return { ...record, checkOut: checkOutTime.toISOString(), hoursWorked: parseFloat(hours.toFixed(2)) };
+        const updated = { ...record, checkOut: checkOutTime.toISOString(), hoursWorked: parseFloat(hours.toFixed(2)) };
+        void writeAndSync('attendance', 'attendance', 'update', updated);
+        return updated;
       }
       return record;
     }));
-  };
+  }, []);
 
-  const addManualAttendance = (record: AttendanceRecord) => setAttendance(prev => [record, ...prev]);
-  const addLoan = (loan: Loan) => setLoans(prev => [loan, ...prev]);
-  const deleteLoan = (id: string) => setLoans(prev => prev.filter(l => l.id !== id));
-  const updateSettings = (newSettings: AppSettings) => setSettings(newSettings);
+  const addManualAttendance = useCallback((record: AttendanceRecord) => {
+    setAttendance(prev => [record, ...prev]);
+    void writeAndSync('attendance', 'attendance', 'create', record);
+  }, []);
 
-  const openShift = (userId: string, userName: string, startBalance: number) => {
+  // ── Loans ─────────────────────────────────────────────────────────────────
+  const addLoan = useCallback((loan: Loan) => {
+    setLoans(prev => [loan, ...prev]);
+    void writeAndSync('loans', 'loans', 'create', loan);
+  }, []);
+  const deleteLoan = useCallback((id: string) => {
+    setLoans(prev => prev.filter(x => x.id !== id));
+    void writeAndSync('loans', 'loans', 'delete', { id });
+  }, []);
+
+  // ── Settings ──────────────────────────────────────────────────────────────
+  const updateSettings = useCallback((newSettings: AppSettings) => {
+    setSettings(newSettings);
+    void idbPut('settings', { ...(newSettings as object), id: 'main' } as { id: string });
+    if (isOnline()) {
+      void api.settings.update(newSettings).catch(() => {
+        void queueOperation('settings', 'update', newSettings);
+      });
+    } else {
+      void queueOperation('settings', 'update', newSettings);
+    }
+  }, []);
+
+  // ── Notifications ─────────────────────────────────────────────────────────
+  const addNotification = useCallback((n: Omit<Notification, 'id' | 'createdAt' | 'isRead'>) => {
+    const newNotif: Notification = { ...n, id: Date.now().toString(), createdAt: new Date().toISOString(), isRead: false };
+    setNotifications(prev => [newNotif, ...prev].slice(0, 50));
+    void writeAndSync('notifications', 'notifications', 'create', newNotif);
+  }, []);
+
+  const markAsRead = useCallback((id: string) => {
+    setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
+    void writeAndSync('notifications', 'notifications', 'update', { id, isRead: true });
+  }, []);
+
+  const clearNotifications = useCallback(() => {
+    setNotifications([]);
+    void idbClear('notifications');
+    if (isOnline()) void api.notifications.clear().catch(() => {});
+  }, []);
+
+  // ── Shifts ────────────────────────────────────────────────────────────────
+  const openShift = useCallback((userId: string, userName: string, startBalance: number) => {
     const newShift: Shift = {
       id: `SH-${Date.now()}`,
       userId,
@@ -541,14 +714,11 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       status: 'open'
     };
     setActiveShift(newShift);
-    addNotification({
-      titleAr: 'تم فتح الوردية', titleEn: 'Shift Opened',
-      messageAr: `تم بدء وردية جديدة للمستخدم: ${userName}`, messageEn: `New shift started by: ${userName}`,
-      type: 'info'
-    });
-  };
+    void writeAndSync('shifts', 'shifts', 'create', newShift);
+    addNotification({ titleAr: 'تم فتح الوردية', titleEn: 'Shift Opened', messageAr: `تم بدء وردية جديدة للمستخدم: ${userName}`, messageEn: `New shift started by: ${userName}`, type: 'info' });
+  }, [addNotification]);
 
-  const closeShift = (endBalance: number) => {
+  const closeShift = useCallback((endBalance: number) => {
     if (!activeShift) return;
     const closedShift: Shift = {
       ...activeShift,
@@ -559,25 +729,36 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     };
     setShiftHistory(prev => [closedShift, ...prev]);
     setActiveShift(null);
-    addNotification({
-      titleAr: 'تم إغلاق الوردية', titleEn: 'Shift Closed',
-      messageAr: `تم إغلاق وردية المستخدم: ${closedShift.userName}`, messageEn: `Shift closed for: ${closedShift.userName}`,
-      type: 'success'
-    });
-  };
+    void writeAndSync('shifts', 'shifts', 'update', closedShift);
+    addNotification({ titleAr: 'تم إغلاق الوردية', titleEn: 'Shift Closed', messageAr: `تم إغلاق وردية المستخدم: ${closedShift.userName}`, messageEn: `Shift closed for: ${closedShift.userName}`, type: 'success' });
+  }, [activeShift, addNotification]);
 
-  const restoreData = (data: any) => {
-    if (data.categories) setCategories(data.categories);
-    if (data.menuItems) setMenuItems(data.menuItems);
-    if (data.orders) setOrders(data.orders);
-    if (data.settings) setSettings(data.settings);
-  };
+  // ── Restore ───────────────────────────────────────────────────────────────
+  const restoreData = useCallback((data: unknown) => {
+    const d = data as Record<string, unknown>;
+    if (d.categories) setCategories(d.categories as Category[]);
+    if (d.menuItems) setMenuItems(d.menuItems as MenuItem[]);
+    if (d.orders) setOrders(d.orders as Order[]);
+    if (d.inventory) setInventory(d.inventory as InventoryItem[]);
+    if (d.warehouses) setWarehouses(d.warehouses as Warehouse[]);
+    if (d.stockMovements) setStockMovements(d.stockMovements as StockMovement[]);
+    if (d.customers) setCustomers(d.customers as Customer[]);
+    if (d.suppliers) setSuppliers(d.suppliers as Supplier[]);
+    if (d.treasury) setTreasury(d.treasury as TreasuryTransaction[]);
+    if (d.employees) setEmployees(d.employees as Employee[]);
+    if (d.attendance) setAttendance(d.attendance as AttendanceRecord[]);
+    if (d.loans) setLoans(d.loans as Loan[]);
+    if (d.purchases) setPurchases(d.purchases as Purchase[]);
+    if (d.settings) setSettings(d.settings as AppSettings);
+    if (d.notifications) setNotifications(d.notifications as Notification[]);
+  }, []);
 
   return (
     <DataContext.Provider value={{
       categories, addCategory, updateCategory, deleteCategory,
       menuItems, setMenuItems, addMenuItem, updateMenuItem, deleteMenuItem,
-      orders, setOrders, addOrder, updateOrder, updateOrderStatus, recallLastOrder, lastCompletedOrderId, nextOrderNumber,
+      orders, setOrders, addOrder, updateOrder, updateOrderStatus, recallLastOrder,
+      lastCompletedOrderId, nextOrderNumber,
       tables, addTable, updateTable, deleteTable,
       inventory, setInventory, addInventoryItem, editInventoryItem, deleteInventoryItem, transferStock,
       warehouses, addWarehouse, updateWarehouse, deleteWarehouse,
@@ -592,7 +773,9 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       settings, setSettings, updateSettings,
       notifications, addNotification, markAsRead, clearNotifications,
       activeShift, shiftHistory, openShift, closeShift,
-      restoreData
+      gamingDevices, setGamingDevices, gamingSessions, setGamingSessions,
+      syncStatus, isLoading,
+      restoreData,
     }}>
       {children}
     </DataContext.Provider>
@@ -600,7 +783,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 };
 
 export const useData = () => {
-  const context = useContext(DataContext);
-  if (context === undefined) throw new Error('useData must be used within a DataProvider');
-  return context;
+  const ctx = useContext(DataContext);
+  if (!ctx) throw new Error('useData must be used within DataProvider');
+  return ctx;
 };

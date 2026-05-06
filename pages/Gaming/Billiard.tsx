@@ -1,49 +1,28 @@
-
 import React, { useState, useEffect } from 'react';
 import { useData } from '../../context/DataContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToastStore } from '../../store/toastStore';
 import { GamingDevice, GamingSession } from '../../types';
 import {
-  CircleDot, Plus, Play, Square, Clock, DollarSign,
+  CircleDot, Plus, Play, Square, Clock,
   Trash2, CheckCircle2, User, CreditCard, Banknote, Edit3
 } from 'lucide-react';
 import { Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Atoms';
-
-const STORAGE_KEY_DEVICES = 'billiard_devices';
-const STORAGE_KEY_SESSIONS = 'billiard_sessions';
+import { api, isOnline } from '../../services/api';
+import { idbPut, idbDelete } from '../../services/offlineDB';
+import { queueOperation } from '../../services/syncService';
 
 const Billiard: React.FC = () => {
-  const { customers, settings } = useData();
+  const { customers, settings, gamingDevices, setGamingDevices, gamingSessions, setGamingSessions } = useData();
   const { language } = useLanguage();
   const { addToast } = useToastStore();
   const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
 
-  const [devices, setDevices] = useState<GamingDevice[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY_DEVICES);
-    if (saved) return JSON.parse(saved);
-    return [
-      { id: 'bil1', name: 'طاولة البلياردو 1', type: 'billiard', hourlyRate: 30, status: 'available' },
-      { id: 'bil2', name: 'طاولة البلياردو 2', type: 'billiard', hourlyRate: 30, status: 'available' },
-    ];
-  });
-
-  const [sessions, setSessions] = useState<GamingSession[]>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY_SESSIONS);
-    return saved ? JSON.parse(saved) : [];
-  });
+  const devices = gamingDevices.filter(d => d.type === 'billiard');
+  const sessions = gamingSessions.filter(s => s.deviceType === 'billiard');
 
   const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY_DEVICES, JSON.stringify(devices));
-  }, [devices]);
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY_SESSIONS, JSON.stringify(sessions));
-  }, [sessions]);
-
   useEffect(() => {
     const interval = setInterval(() => setTick(t => t + 1), 30000);
     return () => clearInterval(interval);
@@ -78,6 +57,35 @@ const Billiard: React.FC = () => {
     return `${h} س ${m} د`;
   };
 
+  const syncDevice = async (op: 'create' | 'update' | 'delete', device: GamingDevice) => {
+    if (op === 'delete') {
+      await idbDelete('gamingDevices', device.id);
+    } else {
+      await idbPut('gamingDevices', device);
+    }
+    if (isOnline()) {
+      try {
+        if (op === 'create') await api.gaming.createDevice(device);
+        else if (op === 'update') await api.gaming.updateDevice(device);
+        else await api.gaming.removeDevice(device.id);
+      } catch { await queueOperation('gamingDevices', op, device); }
+    } else {
+      await queueOperation('gamingDevices', op, device);
+    }
+  };
+
+  const syncSession = async (op: 'create' | 'update', session: GamingSession) => {
+    await idbPut('gamingSessions', session);
+    if (isOnline()) {
+      try {
+        if (op === 'create') await api.gaming.createSession(session);
+        else await api.gaming.updateSession(session);
+      } catch { await queueOperation('gamingSessions', op, session); }
+    } else {
+      await queueOperation('gamingSessions', op, session);
+    }
+  };
+
   const handleOpenDeviceModal = (device?: GamingDevice) => {
     if (device) {
       setEditDevice(device);
@@ -90,36 +98,30 @@ const Billiard: React.FC = () => {
   };
 
   const handleSaveDevice = () => {
-    if (!deviceForm.name.trim()) {
-      addToast('يرجى إدخال اسم الطاولة', 'error');
-      return;
-    }
+    if (!deviceForm.name.trim()) { addToast('يرجى إدخال اسم الطاولة', 'error'); return; }
     if (editDevice) {
-      setDevices(prev => prev.map(d => d.id === editDevice.id
-        ? { ...d, name: deviceForm.name, hourlyRate: deviceForm.hourlyRate }
-        : d
-      ));
+      const updated: GamingDevice = { ...editDevice, name: deviceForm.name, hourlyRate: deviceForm.hourlyRate };
+      setGamingDevices(prev => prev.map(d => d.id === editDevice.id ? updated : d));
+      void syncDevice('update', updated);
       addToast('تم تحديث الطاولة', 'success');
     } else {
-      const newDevice: GamingDevice = {
-        id: `bil_${Date.now()}`,
-        name: deviceForm.name,
-        type: 'billiard',
-        hourlyRate: deviceForm.hourlyRate,
-        status: 'available'
-      };
-      setDevices(prev => [...prev, newDevice]);
+      const newDevice: GamingDevice = { id: `bil_${Date.now()}`, name: deviceForm.name, type: 'billiard', hourlyRate: deviceForm.hourlyRate, status: 'available' };
+      setGamingDevices(prev => [...prev, newDevice]);
+      void syncDevice('create', newDevice);
       addToast('تم إضافة الطاولة', 'success');
     }
     setShowDeviceModal(false);
   };
 
   const handleDeleteDevice = (deviceId: string) => {
-    if (devices.find(d => d.id === deviceId)?.status === 'in_session') {
-      addToast('لا يمكن حذف طاولة في جلسة نشطة', 'error');
-      return;
+    if (gamingDevices.find(d => d.id === deviceId)?.status === 'in_session') {
+      addToast('لا يمكن حذف طاولة في جلسة نشطة', 'error'); return;
     }
-    setDevices(prev => prev.filter(d => d.id !== deviceId));
+    const device = gamingDevices.find(d => d.id === deviceId);
+    if (device) {
+      setGamingDevices(prev => prev.filter(d => d.id !== deviceId));
+      void syncDevice('delete', device);
+    }
     addToast('تم حذف الطاولة', 'info');
   };
 
@@ -137,13 +139,14 @@ const Billiard: React.FC = () => {
       customerName: startCustomerName || undefined,
       notes: startNotes || undefined,
     };
-    setSessions(prev => [...prev, session]);
-    setDevices(prev => prev.map(d => d.id === startDevice.id ? { ...d, status: 'in_session' } : d));
+    const updatedDevice: GamingDevice = { ...startDevice, status: 'in_session' };
+    setGamingSessions(prev => [...prev, session]);
+    setGamingDevices(prev => prev.map(d => d.id === startDevice.id ? updatedDevice : d));
+    void syncSession('create', session);
+    void syncDevice('update', updatedDevice);
     addToast(`بدأت جلسة ${startDevice.name}`, 'success');
     setShowStartModal(false);
-    setStartCustomerId('');
-    setStartCustomerName('');
-    setStartNotes('');
+    setStartCustomerId(''); setStartCustomerName(''); setStartNotes('');
   };
 
   const handleOpenEndModal = (session: GamingSession) => {
@@ -156,12 +159,16 @@ const Billiard: React.FC = () => {
     if (!endSession) return;
     const endTime = new Date().toISOString();
     const minutes = getElapsedMinutes(endSession.startTime);
-    const amount = calcAmount(minutes, endSession.hourlyRate);
-    setSessions(prev => prev.map(s => s.id === endSession.id
-      ? { ...s, endTime, durationMinutes: minutes, totalAmount: parseFloat(amount.toFixed(2)), status: 'paid', paymentMethod }
-      : s
-    ));
-    setDevices(prev => prev.map(d => d.id === endSession.deviceId ? { ...d, status: 'available' } : d));
+    const amount = parseFloat(calcAmount(minutes, endSession.hourlyRate).toFixed(2));
+    const updatedSession: GamingSession = { ...endSession, endTime, durationMinutes: minutes, totalAmount: amount, status: 'paid', paymentMethod };
+    const dev = gamingDevices.find(d => d.id === endSession.deviceId);
+    if (dev) {
+      const freed: GamingDevice = { ...dev, status: 'available' };
+      setGamingDevices(prev => prev.map(d => d.id === endSession.deviceId ? freed : d));
+      void syncDevice('update', freed);
+    }
+    setGamingSessions(prev => prev.map(s => s.id === endSession.id ? updatedSession : s));
+    void syncSession('update', updatedSession);
     addToast(`انتهت جلسة ${endSession.deviceName} — ${amount.toFixed(2)} ${currency}`, 'success');
     setShowEndModal(false);
     setEndSession(null);
@@ -180,12 +187,9 @@ const Billiard: React.FC = () => {
             <p className="text-secondary text-xs font-bold">إدارة طاولات البلياردو والجلسات الزمنية</p>
           </div>
         </div>
-        <Button onClick={() => handleOpenDeviceModal()}>
-          <Plus size={16} /> إضافة طاولة
-        </Button>
+        <Button onClick={() => handleOpenDeviceModal()}><Plus size={16} /> إضافة طاولة</Button>
       </div>
 
-      {/* Stats */}
       <div className="grid grid-cols-3 gap-4">
         <div className="bg-surface p-4 rounded-2xl border border-cardAccent text-center">
           <p className="text-2xl font-black text-accentBlue">{devices.filter(d => d.status === 'in_session').length}</p>
@@ -201,21 +205,17 @@ const Billiard: React.FC = () => {
         </div>
       </div>
 
-      {/* Devices Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
         {devices.map(device => {
           const activeSession = getActiveSession(device.id);
           const elapsed = activeSession ? getElapsedMinutes(activeSession.startTime) : 0;
           const currentAmount = activeSession ? calcAmount(elapsed, device.hourlyRate) : 0;
           const isActive = device.status === 'in_session';
-
           return (
             <div key={device.id} className={`bg-surface rounded-[28px] border-2 p-5 transition-all ${isActive ? 'border-accentBlue shadow-lg' : 'border-cardAccent'}`}>
               <div className="flex justify-between items-start mb-4">
                 <div className="flex items-center gap-2">
-                  <div className={`p-2 rounded-xl ${isActive ? 'bg-accentBlue/15 text-accentBlue' : 'bg-cardAccent text-secondary'}`}>
-                    <CircleDot size={20} />
-                  </div>
+                  <div className={`p-2 rounded-xl ${isActive ? 'bg-accentBlue/15 text-accentBlue' : 'bg-cardAccent text-secondary'}`}><CircleDot size={20} /></div>
                   <div>
                     <h3 className="font-black text-textPrimary text-sm">{device.name}</h3>
                     <p className="text-[10px] text-secondary font-bold">{device.hourlyRate} {currency}/ساعة</p>
@@ -226,34 +226,25 @@ const Billiard: React.FC = () => {
                   <button onClick={() => handleDeleteDevice(device.id)} className="p-1.5 text-secondary hover:text-red-500 rounded-lg"><Trash2 size={14} /></button>
                 </div>
               </div>
-
               {isActive && activeSession ? (
                 <div className="space-y-3">
                   <div className="bg-accentBlue/5 rounded-2xl p-3 border border-accentBlue/10 text-center">
                     <div className="flex items-center justify-center gap-1 text-accentBlue mb-1">
-                      <Clock size={14} />
-                      <span className="font-black text-lg">{formatDuration(elapsed)}</span>
+                      <Clock size={14} /><span className="font-black text-lg">{formatDuration(elapsed)}</span>
                     </div>
                     <p className="text-accentBlue font-black text-xl">{currentAmount.toFixed(2)} {currency}</p>
                     {activeSession.customerName && (
                       <div className="flex items-center justify-center gap-1 mt-1 text-secondary text-[10px] font-bold">
-                        <User size={10} />
-                        <span>{activeSession.customerName}</span>
+                        <User size={10} /><span>{activeSession.customerName}</span>
                       </div>
                     )}
                   </div>
-                  <button
-                    onClick={() => handleOpenEndModal(activeSession)}
-                    className="w-full flex items-center justify-center gap-2 py-2.5 bg-red-500/10 text-red-500 border border-red-500/20 rounded-2xl font-black text-sm hover:bg-red-500 hover:text-white transition-all"
-                  >
+                  <button onClick={() => handleOpenEndModal(activeSession)} className="w-full flex items-center justify-center gap-2 py-2.5 bg-red-500/10 text-red-500 border border-red-500/20 rounded-2xl font-black text-sm hover:bg-red-500 hover:text-white transition-all">
                     <Square size={14} /> إنهاء الجلسة
                   </button>
                 </div>
               ) : (
-                <button
-                  onClick={() => { setStartDevice(device); setShowStartModal(true); }}
-                  className="w-full flex items-center justify-center gap-2 py-3 bg-accentBlue text-background rounded-2xl font-black text-sm hover:opacity-90 transition-all"
-                >
+                <button onClick={() => { setStartDevice(device); setShowStartModal(true); }} className="w-full flex items-center justify-center gap-2 py-3 bg-accentBlue text-background rounded-2xl font-black text-sm hover:opacity-90 transition-all">
                   <Play size={16} /> بدء جلسة
                 </button>
               )}
@@ -262,7 +253,6 @@ const Billiard: React.FC = () => {
         })}
       </div>
 
-      {/* Completed Sessions */}
       {completedSessions.length > 0 && (
         <div className="bg-surface rounded-[28px] border border-cardAccent p-5">
           <h2 className="font-black text-textPrimary mb-4 flex items-center gap-2">
@@ -272,12 +262,8 @@ const Billiard: React.FC = () => {
             <table className="w-full text-right">
               <thead>
                 <tr className="text-secondary text-[10px] font-black uppercase border-b border-cardAccent">
-                  <th className="pb-2 pr-2">الطاولة</th>
-                  <th className="pb-2">العميل</th>
-                  <th className="pb-2">المدة</th>
-                  <th className="pb-2">الإجمالي</th>
-                  <th className="pb-2">الدفع</th>
-                  <th className="pb-2">التاريخ</th>
+                  <th className="pb-2 pr-2">الطاولة</th><th className="pb-2">العميل</th><th className="pb-2">المدة</th>
+                  <th className="pb-2">الإجمالي</th><th className="pb-2">الدفع</th><th className="pb-2">التاريخ</th>
                 </tr>
               </thead>
               <tbody>
@@ -297,29 +283,19 @@ const Billiard: React.FC = () => {
         </div>
       )}
 
-      {/* Device Modal */}
       <Modal isOpen={showDeviceModal} onClose={() => setShowDeviceModal(false)}>
         <Modal.Header title={editDevice ? 'تعديل الطاولة' : 'إضافة طاولة جديدة'} />
         <Modal.Body>
           <div className="space-y-4">
             <div>
               <label className="text-xs font-black text-secondary uppercase block mb-1.5">اسم الطاولة</label>
-              <input
-                autoFocus
-                className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
-                placeholder="مثلاً: طاولة البلياردو 3"
-                value={deviceForm.name}
-                onChange={e => setDeviceForm({ ...deviceForm, name: e.target.value })}
-              />
+              <input autoFocus className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
+                placeholder="مثلاً: طاولة البلياردو 3" value={deviceForm.name} onChange={e => setDeviceForm({ ...deviceForm, name: e.target.value })} />
             </div>
             <div>
               <label className="text-xs font-black text-secondary uppercase block mb-1.5">سعر الساعة ({currency})</label>
-              <input
-                type="number"
-                className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
-                value={deviceForm.hourlyRate}
-                onChange={e => setDeviceForm({ ...deviceForm, hourlyRate: parseFloat(e.target.value) || 0 })}
-              />
+              <input type="number" className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
+                value={deviceForm.hourlyRate} onChange={e => setDeviceForm({ ...deviceForm, hourlyRate: parseFloat(e.target.value) || 0 })} />
             </div>
           </div>
         </Modal.Body>
@@ -328,45 +304,27 @@ const Billiard: React.FC = () => {
         </Modal.Footer>
       </Modal>
 
-      {/* Start Session Modal */}
       <Modal isOpen={showStartModal} onClose={() => setShowStartModal(false)}>
         <Modal.Header title={`بدء جلسة — ${startDevice?.name}`} subtitle={`${startDevice?.hourlyRate} ${currency}/ساعة`} />
         <Modal.Body>
           <div className="space-y-4">
             <div>
               <label className="text-xs font-black text-secondary uppercase block mb-1.5">العميل (اختياري)</label>
-              <select
-                className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
-                value={startCustomerId}
-                onChange={e => {
-                  setStartCustomerId(e.target.value);
-                  const c = customers.find(c => c.id === e.target.value);
-                  setStartCustomerName(c ? c.name : '');
-                }}
-              >
+              <select className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
+                value={startCustomerId} onChange={e => { setStartCustomerId(e.target.value); const c = customers.find(c => c.id === e.target.value); setStartCustomerName(c ? c.name : ''); }}>
                 <option value="">بدون عميل محدد</option>
-                {customers.map(c => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
+                {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
             <div>
               <label className="text-xs font-black text-secondary uppercase block mb-1.5">أو أدخل اسم العميل مباشرة</label>
-              <input
-                className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
-                placeholder="اسم العميل..."
-                value={startCustomerName}
-                onChange={e => { setStartCustomerName(e.target.value); if (e.target.value) setStartCustomerId(''); }}
-              />
+              <input className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
+                placeholder="اسم العميل..." value={startCustomerName} onChange={e => { setStartCustomerName(e.target.value); if (e.target.value) setStartCustomerId(''); }} />
             </div>
             <div>
               <label className="text-xs font-black text-secondary uppercase block mb-1.5">ملاحظات</label>
-              <input
-                className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
-                placeholder="ملاحظات اختيارية..."
-                value={startNotes}
-                onChange={e => setStartNotes(e.target.value)}
-              />
+              <input className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
+                placeholder="ملاحظات اختيارية..." value={startNotes} onChange={e => setStartNotes(e.target.value)} />
             </div>
           </div>
         </Modal.Body>
@@ -375,7 +333,6 @@ const Billiard: React.FC = () => {
         </Modal.Footer>
       </Modal>
 
-      {/* End Session Modal */}
       <Modal isOpen={showEndModal} onClose={() => setShowEndModal(false)}>
         <Modal.Header title="إنهاء الجلسة وتحصيل المبلغ" />
         <Modal.Body>
@@ -383,27 +340,16 @@ const Billiard: React.FC = () => {
             <div className="space-y-4">
               <div className="bg-accentBlue/5 border border-accentBlue/10 rounded-2xl p-5 text-center">
                 <p className="text-secondary text-xs font-bold mb-1">{endSession.deviceName}</p>
-                <p className="text-4xl font-black text-accentBlue">
-                  {calcAmount(getElapsedMinutes(endSession.startTime), endSession.hourlyRate).toFixed(2)} {currency}
-                </p>
-                <p className="text-secondary text-xs font-bold mt-1">
-                  <Clock size={10} className="inline ml-1" />
-                  {formatDuration(getElapsedMinutes(endSession.startTime))}
-                </p>
+                <p className="text-4xl font-black text-accentBlue">{calcAmount(getElapsedMinutes(endSession.startTime), endSession.hourlyRate).toFixed(2)} {currency}</p>
+                <p className="text-secondary text-xs font-bold mt-1"><Clock size={10} className="inline ml-1" />{formatDuration(getElapsedMinutes(endSession.startTime))}</p>
               </div>
               <div>
                 <label className="text-xs font-black text-secondary uppercase block mb-2">طريقة الدفع</label>
                 <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => setPaymentMethod('cash')}
-                    className={`flex items-center justify-center gap-2 py-3 rounded-xl font-black text-sm border-2 transition-all ${paymentMethod === 'cash' ? 'border-accentGreen bg-accentGreen/10 text-accentGreen' : 'border-cardAccent text-secondary'}`}
-                  >
+                  <button onClick={() => setPaymentMethod('cash')} className={`flex items-center justify-center gap-2 py-3 rounded-xl font-black text-sm border-2 transition-all ${paymentMethod === 'cash' ? 'border-accentGreen bg-accentGreen/10 text-accentGreen' : 'border-cardAccent text-secondary'}`}>
                     <Banknote size={16} /> نقدي
                   </button>
-                  <button
-                    onClick={() => setPaymentMethod('card')}
-                    className={`flex items-center justify-center gap-2 py-3 rounded-xl font-black text-sm border-2 transition-all ${paymentMethod === 'card' ? 'border-accentBlue bg-accentBlue/10 text-accentBlue' : 'border-cardAccent text-secondary'}`}
-                  >
+                  <button onClick={() => setPaymentMethod('card')} className={`flex items-center justify-center gap-2 py-3 rounded-xl font-black text-sm border-2 transition-all ${paymentMethod === 'card' ? 'border-accentBlue bg-accentBlue/10 text-accentBlue' : 'border-cardAccent text-secondary'}`}>
                     <CreditCard size={16} /> بطاقة
                   </button>
                 </div>

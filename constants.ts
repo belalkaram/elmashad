@@ -1,29 +1,4 @@
-
-// Initial data and configuration constants for the application
-// استيراد البيانات التجريبية
-import {
-  SEED_CATEGORIES, SEED_MENU, SEED_INVENTORY, SEED_EMPLOYEES,
-  SEED_CUSTOMERS, SEED_SUPPLIERS, SEED_WAREHOUSES, SEED_TREASURY,
-  SEED_ATTENDANCE
-} from './seedData';
-
-export const INITIAL_CATEGORIES = SEED_CATEGORIES;
-
-export const INITIAL_MENU = SEED_MENU;
-
-export const INITIAL_INVENTORY = SEED_INVENTORY;
-
-export const INITIAL_EMPLOYEES = SEED_EMPLOYEES;
-
-export const INITIAL_CUSTOMERS = SEED_CUSTOMERS;
-
-export const INITIAL_SUPPLIERS = SEED_SUPPLIERS;
-
-export const INITIAL_TREASURY = SEED_TREASURY;
-
-export const INITIAL_WAREHOUSES = SEED_WAREHOUSES;
-
-export const INITIAL_ATTENDANCE = SEED_ATTENDANCE;
+// App translations and static configuration
 
 export const INITIAL_SETTINGS = {
   restaurantNameEn: "Smart Gourmet",
@@ -146,7 +121,9 @@ export const TRANSLATIONS = {
     payroll: "Payroll",
     supplierAccounts: "Supplier Accounts",
     type: "Type",
-    location: "Location"
+    location: "Location",
+    address: "Address",
+    price: "Price"
   },
   ar: {
     dashboard: "لوحة التحكم",
@@ -248,6 +225,8 @@ export const TRANSLATIONS = {
     payroll: "مسيرات الرواتب",
     supplierAccounts: "حسابات الموردين",
     type: "النوع",
-    location: "الموقع"
+    location: "الموقع",
+    address: "العنوان",
+    price: "السعر"
   }
 };

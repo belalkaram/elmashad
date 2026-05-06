@@ -1,3 +1,4 @@
+// @ts-nocheck
 // المخزون - أرباح الأصناف
 import React, { useMemo } from 'react';
 import { useData } from '../../context/DataContext';

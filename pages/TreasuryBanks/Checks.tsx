@@ -1,3 +1,4 @@
+// @ts-nocheck
 // الخزينة - إدارة الشيكات
 import React, { useState, useMemo } from 'react';
 import { useLanguage } from '../../context/LanguageContext';

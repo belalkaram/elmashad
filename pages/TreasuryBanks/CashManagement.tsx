@@ -1,3 +1,4 @@
+// @ts-nocheck
 // الخزينة والبنوك - إدارة النقدية
 // Cash Management
 

@@ -1,20 +1,22 @@
 {
   "name": "smart-accountant-pos",
-  "version": "2.5.0",
-  "description": "Smart POS and Inventory Management System",
-  "main": "electron-main.js",
-  "author": "Smart Gourmet Systems",
+  "version": "3.0.0",
+  "description": "Smart POS and Inventory Management System — Express + Neon PostgreSQL backend",
   "scripts": {
     "dev": "vite",
+    "server": "node server/index.js",
+    "dev:all": "concurrently -k -n SERVER,VITE -c cyan,yellow \"node server/index.js\" \"vite\"",
     "build": "vite build",
-    "start": "electron .",
-    "electron:dev": "concurrently \"vite\" \"wait-on http://localhost:3000 && electron .\"",
-    "build:exe": "npm run build && electron-builder build --win --x64",
-    "build:portable": "npm run build && electron-builder build --win portable"
+    "start": "node server/index.js"
   },
   "dependencies": {
     "better-sqlite3": "^12.5.0",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "idb": "^8.0.3",
     "lucide-react": "^0.562.0",
+    "pg": "^8.20.0",
     "qrcode.react": "^4.0.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -28,52 +30,7 @@
     "@types/react-dom": "^18.2.0",
     "@vitejs/plugin-react": "^4.2.1",
     "concurrently": "^8.2.2",
-    "electron": "^31.0.0",
-    "electron-builder": "^24.13.3",
     "typescript": "^5.3.3",
-    "vite": "^5.0.12",
-    "wait-on": "^7.2.0"
-  },
-  "build": {
-    "appId": "com.smartgourmet.accountant",
-    "productName": "SmartAccountantPOS",
-    "directories": {
-      "output": "release",
-      "buildResources": "."
-    },
-    "files": [
-      "**/*",
-      "!src/**",
-      "!node_modules/.cache/**"
-    ],
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "artifactName": "${productName}-${version}-Setup.${ext}"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "المحاسب الذكي"
-    },
-    "extraFiles": [
-      {
-        "from": "preload.js",
-        "to": "preload.js"
-      },
-      {
-        "from": "database",
-        "to": "database"
-      }
-    ],
-    "asar": true
+    "vite": "^5.0.12"
   }
 }
