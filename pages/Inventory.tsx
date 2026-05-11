@@ -127,7 +127,7 @@ const Inventory: React.FC = () => {
                                     const totalQty = getTotalQuantity(item);
                                     const isCritical = totalQty <= item.minLevel;
                                     return (
-                                        <tr key={item.id} className="hover:bg-background/40 transition-colors group">
+                                        <tr key={item.id} className="hover:bg-background/40 transition-colors">
                                             <td className="px-8 py-6">
                                                 <div className="flex items-center gap-4">
                                                     <div className={`w-1.5 h-10 rounded-full ${isCritical ? 'bg-red-500 shadow-[0_0_15px_rgba(239,68,68,0.4)]' : 'bg-accentGreen'}`} />
@@ -146,7 +146,7 @@ const Inventory: React.FC = () => {
                                             <td className="px-8 py-6 text-secondary font-bold">{item.minLevel} {item.unit}</td>
                                             <td className="px-8 py-6 font-black text-textPrimary">{item.costPerUnit} {currency}</td>
                                             <td className="px-8 py-6">
-                                                <div className="flex gap-2 justify-end opacity-0 group-hover:opacity-100 transition-opacity">
+                                                <div className="flex gap-2 justify-end">
                                                     <button onClick={(e) => handleOpenEdit(e, item)} className="p-3 bg-surface border border-cardAccent text-accentBlue rounded-xl hover:bg-accentBlue hover:text-white transition-all"><Edit size={16} /></button>
                                                     <button onClick={(e) => { e.stopPropagation(); deleteInventoryItem(item.id); }} className="p-3 bg-surface border border-cardAccent text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all"><Trash2 size={16} /></button>
                                                 </div>

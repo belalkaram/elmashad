@@ -1,4 +1,4 @@
-# Smart Cafeteria POS
+# M4D CAFE POS
 
 A cafeteria/coffee-shop POS and accounting system (Arabic RTL UI) with gaming session management (PlayStation & Billiard). Full Express + Neon PostgreSQL backend with offline-first IndexedDB sync.
 
@@ -18,7 +18,7 @@ A cafeteria/coffee-shop POS and accounting system (Arabic RTL UI) with gaming se
 - Vite 5 (bundler & dev server, port 5000)
 - Express.js 5 (API server, port 3001)
 - Neon PostgreSQL via `pg` pool (`NEON_DATABASE_URL`)
-- IndexedDB via `idb` (offline cache, store key: `smart-pos-offline`)
+- IndexedDB via `idb` (offline cache, store key: `elmashad-cafe-offline`)
 - React Router DOM 6 (HashRouter)
 - Zustand (cart + toast stores)
 - Recharts (charts)
@@ -65,7 +65,7 @@ _Populate as you build_
 
 - Tailwind CSS loaded via CDN — no PostCSS plugin
 - Gaming timers refresh every 30s (not real-time tick)
-- Cart store key: `smart-pos-cart-storage-v3`
+- Cart store key: `elmashad-cafe-cart-storage-v3`
 - Server auto-runs schema init + seed on every start (idempotent via ON CONFLICT DO NOTHING)
 - `idb` library needs `as any` casts for store access due to TS strict narrowing
 

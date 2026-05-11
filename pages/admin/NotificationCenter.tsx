@@ -59,7 +59,7 @@ const mockNotifications: Notification[] = [
     {
         id: '4',
         title: 'تم تفعيل حسابكم بنجاح',
-        message: 'مرحباً بكم في نظام Smart Gourmet POS!',
+        message: 'مرحباً بكم في نظام M4D CAFE POS!',
         type: 'success',
         target: 'company',
         targetName: 'كافيه النخبة',

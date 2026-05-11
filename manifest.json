@@ -1,7 +1,7 @@
 
 {
-  "name": "برنامج المحاسب الذكي - POS",
-  "short_name": "المحاسب الذكي",
+  "name": "M4D CAFE POS",
+  "short_name": "M4D CAFE",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#141416",

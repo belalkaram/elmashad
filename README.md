@@ -1,6 +1,6 @@
-# Smart Accountant POS
+# M4D CAFE POS
 
-Smart Accountant POS is a desktop point-of-sale, inventory, treasury, and reporting application built with Electron, React, TypeScript, and SQLite. The codebase is structured as an offline-first local desktop system with a React UI, Electron IPC bridge, SQLite persistence, and localStorage fallback for a number of secondary modules.
+M4D CAFE POS is a desktop point-of-sale, inventory, treasury, and reporting application built with Electron, React, TypeScript, and SQLite. The codebase is structured as an offline-first local desktop system with a React UI, Electron IPC bridge, SQLite persistence, and localStorage fallback for a number of secondary modules.
 
 This README is intentionally conservative. It describes only what is present in the repository files.
 
@@ -94,7 +94,7 @@ There is no separate HTTP backend or public API layer in the repository.
 
 ## CV-Oriented Summary
 
-Smart Accountant POS is an Electron-based desktop ERP-style system for restaurant and retail operations. It combines POS checkout, kitchen order processing, inventory control, purchase management, customer and supplier ledgers, treasury workflows, reporting, printing, and backup/restore features in a single offline-first application. The implementation uses React 19, TypeScript, Vite, Zustand, Recharts, `better-sqlite3`, and Electron IPC, with bilingual Arabic/English UI support and RTL layout handling.
+M4D CAFE POS is an Electron-based desktop ERP-style system for restaurant and retail operations. It combines POS checkout, kitchen order processing, inventory control, purchase management, customer and supplier ledgers, treasury workflows, reporting, printing, and backup/restore features in a single offline-first application. The implementation uses React 19, TypeScript, Vite, Zustand, Recharts, `better-sqlite3`, and Electron IPC, with bilingual Arabic/English UI support and RTL layout handling.
 
 The repository also includes additional business modules for accounting, human resources, manufacturing, mobile sales, and invoice returns. These screens are present and functional to varying degrees, but several are backed by localStorage or mock data rather than the primary SQLite domain model, so they should be described carefully in any résumé or portfolio entry.
 

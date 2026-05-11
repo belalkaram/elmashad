@@ -77,7 +77,7 @@ function createWindow() {
     backgroundColor: '#141416',
     show: false, // Will show later
     autoHideMenuBar: true,
-    title: 'SmartAccountantPOS'
+    title: 'ElmashadCafePOS'
   });
 
   writeLog('Window Created. Loading Content...');

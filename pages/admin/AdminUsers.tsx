@@ -12,10 +12,10 @@ interface AdminUser {
 }
 
 const mockAdmins: AdminUser[] = [
-    { id: '1', name: 'Super Admin', email: 'superadmin@smartpos.com', role: 'super_admin', isActive: true, lastLogin: '2026-01-12T22:00:00', createdAt: '2024-01-01' },
-    { id: '2', name: 'Ahmed Mohamed', email: 'ahmed@smartpos.com', role: 'admin', isActive: true, lastLogin: '2026-01-12T18:00:00', createdAt: '2025-06-15' },
-    { id: '3', name: 'Sara Ali', email: 'sara@smartpos.com', role: 'support', isActive: true, lastLogin: '2026-01-11T14:30:00', createdAt: '2025-09-01' },
-    { id: '4', name: 'Omar Hassan', email: 'omar@smartpos.com', role: 'admin', isActive: false, lastLogin: '2025-12-20T10:00:00', createdAt: '2025-03-10' },
+    { id: '1', name: 'Super Admin', email: 'superadmin@elmashadcafe.com', role: 'super_admin', isActive: true, lastLogin: '2026-01-12T22:00:00', createdAt: '2024-01-01' },
+    { id: '2', name: 'Ahmed Mohamed', email: 'ahmed@elmashadcafe.com', role: 'admin', isActive: true, lastLogin: '2026-01-12T18:00:00', createdAt: '2025-06-15' },
+    { id: '3', name: 'Sara Ali', email: 'sara@elmashadcafe.com', role: 'support', isActive: true, lastLogin: '2026-01-11T14:30:00', createdAt: '2025-09-01' },
+    { id: '4', name: 'Omar Hassan', email: 'omar@elmashadcafe.com', role: 'admin', isActive: false, lastLogin: '2025-12-20T10:00:00', createdAt: '2025-03-10' },
 ];
 
 const AdminUsers: React.FC = () => {

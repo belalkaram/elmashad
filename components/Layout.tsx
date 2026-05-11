@@ -7,12 +7,14 @@ import {
   Truck, X, PanelLeftClose, PanelLeft, ShieldCheck,
   Search, ChevronDown, Sun, Moon,
   Receipt, Package, Gamepad2, CircleDot,
-  BarChart, History, UtensilsCrossed, AlertTriangle
+  BarChart, History, UtensilsCrossed, AlertTriangle, Activity
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { Button, Input } from './ui/Atoms';
+import { Modal } from './ui/Modal';
 
 interface SubMenuItem {
   path: string;
@@ -122,7 +124,7 @@ const MENU_GROUPS: MenuGroup[] = [
     labelEn: 'Entertainment',
     items: [
       { id: 'playstation', labelAr: 'البلايستيشن', labelEn: 'PlayStation', icon: Gamepad2, path: '/gaming/playstation', color: '#FF9F43' },
-      { id: 'billiard', labelAr: 'البلياردو', labelEn: 'Billiard', icon: CircleDot, path: '/gaming/billiard', color: '#00CFDE' },
+      { id: 'billiard', labelAr: 'البينج', labelEn: 'Billiard', icon: CircleDot, path: '/gaming/billiard', color: '#00CFDE' },
     ]
   },
   {
@@ -138,16 +140,15 @@ const MENU_GROUPS: MenuGroup[] = [
         subItems: [
           { path: '/settings/system', labelAr: 'إعدادات النظام', labelEn: 'System Settings', icon: Settings },
           { path: '/settings/users', labelAr: 'إدارة المستخدمين', labelEn: 'Users', icon: ShieldCheck },
+          { path: '/settings/audit', labelAr: 'سجل المراقبة', labelEn: 'Audit Logs', icon: Activity },
         ]
       },
     ]
   },
 ];
 
-const MENU_STRUCTURE: MenuItem[] = MENU_GROUPS.flatMap(g => g.items);
-
 // Command Menu
-const CommandMenu = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) => {
+const CommandMenu = ({ isOpen, onClose, menuStructure }: { isOpen: boolean; onClose: () => void; menuStructure: MenuItem[] }) => {
   const { language } = useLanguage();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
@@ -155,7 +156,7 @@ const CommandMenu = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void
 
   const allRoutes = useMemo(() => {
     const routes: { label: string; en: string; path: string; icon: any }[] = [];
-    MENU_STRUCTURE.forEach(menu => {
+    menuStructure.forEach(menu => {
       if (menu.subItems) {
         menu.subItems.forEach(sub => routes.push({ label: sub.labelAr, en: sub.labelEn, path: sub.path, icon: sub.icon }));
       } else if (menu.path) {
@@ -163,7 +164,7 @@ const CommandMenu = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void
       }
     });
     return routes;
-  }, []);
+  }, [menuStructure]);
 
   const filtered = allRoutes.filter(r =>
     r.label.includes(search) || r.en.toLowerCase().includes(search.toLowerCase())
@@ -212,14 +213,13 @@ const CollapsibleMenuItem = ({ menu, isCollapsed, language, onNavigate, expanded
 }) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const isExpanded = expandedMenus.includes(menu.id);
   const isActive = menu.subItems?.some(sub => location.pathname.startsWith(sub.path)) ||
     (menu.path && (location.pathname === menu.path || (menu.path === '/' && location.pathname === '/')));
 
   const handleClick = () => {
     if (menu.subItems && menu.subItems.length > 0) {
-      if (!isCollapsed) toggleMenu(menu.id);
-      else { navigate(menu.subItems[0].path); onNavigate(); }
+      navigate(menu.subItems[0].path);
+      onNavigate();
     } else if (menu.path) {
       navigate(menu.path); onNavigate();
     }
@@ -227,43 +227,66 @@ const CollapsibleMenuItem = ({ menu, isCollapsed, language, onNavigate, expanded
 
   return (
     <div className="mx-3 mb-0.5">
-      <button
-        onClick={handleClick}
-        className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 group relative
-          ${isActive ? 'bg-primary/10 text-primary' : 'text-secondary hover:text-textPrimary hover:bg-cardAccent'}
-          ${isCollapsed ? 'justify-center px-0' : ''}`}
-        title={isCollapsed ? (language === 'ar' ? menu.labelAr : menu.labelEn) : ''}
-      >
-        <menu.icon size={19} className="transition-transform group-hover:scale-110 shrink-0" />
-        {!isCollapsed && (
-          <>
+      {!menu.subItems && (
+        <button
+          onClick={handleClick}
+          className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 group relative
+            ${isActive ? 'bg-primary/10 text-primary' : 'text-secondary hover:text-textPrimary hover:bg-cardAccent'}
+            ${isCollapsed ? 'justify-center px-0' : ''}`}
+          title={isCollapsed ? (language === 'ar' ? menu.labelAr : menu.labelEn) : ''}
+        >
+          <menu.icon size={19} className="transition-transform group-hover:scale-110 shrink-0" />
+          {!isCollapsed && (
             <span className="font-bold text-sm whitespace-nowrap flex-1 text-right">
               {language === 'ar' ? menu.labelAr : menu.labelEn}
             </span>
-            {menu.subItems && (
-              <ChevronDown size={14} className={`transition-transform duration-300 ${isExpanded ? 'rotate-180' : ''}`} />
-            )}
-          </>
-        )}
-        {isActive && !isCollapsed && (
-          <div className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-primary rounded-l-full" />
-        )}
-      </button>
+          )}
+          {isActive && !isCollapsed && (
+            <div className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-primary rounded-l-full" />
+          )}
+        </button>
+      )}
 
-      {!isCollapsed && menu.subItems && isExpanded && (
-        <div className="mt-0.5 mr-4 pr-3 border-r-2 border-cardAccent/60 space-y-0.5">
-          {menu.subItems.map(sub => {
-            const isSubActive = location.pathname === sub.path || location.pathname.startsWith(sub.path + '/');
-            return (
-              <NavLink key={sub.path} to={sub.path} onClick={onNavigate}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all text-sm
-                  ${isSubActive ? 'bg-primary/10 text-primary font-bold' : 'text-secondary hover:text-textPrimary hover:bg-cardAccent/50'}`}>
-                <sub.icon size={14} className="shrink-0" />
-                <span className="whitespace-nowrap text-[12px]">{language === 'ar' ? sub.labelAr : sub.labelEn}</span>
-              </NavLink>
-            );
-          })}
-        </div>
+      {menu.subItems && !isCollapsed && (
+        <>
+          <div className="text-[10px] font-black text-secondary/50 uppercase px-4 py-2 mt-1">
+            {language === 'ar' ? menu.labelAr : menu.labelEn}
+          </div>
+          <div className="space-y-0.5">
+            {menu.subItems.map(sub => {
+              const isSubActive = location.pathname === sub.path || location.pathname.startsWith(sub.path + '/');
+              return (
+                <NavLink
+                  key={sub.path}
+                  to={sub.path}
+                  onClick={onNavigate}
+                  className={`flex items-center gap-2.5 px-4 py-2 rounded-lg transition-all text-sm mx-3 relative
+                    ${isSubActive ? 'bg-primary/10 text-primary font-bold' : 'text-secondary hover:text-textPrimary hover:bg-cardAccent'}`}
+                >
+                  <sub.icon size={14} className="shrink-0" />
+                  <span className="whitespace-nowrap text-[12px] flex-1 text-right">{language === 'ar' ? sub.labelAr : sub.labelEn}</span>
+                  {isSubActive && (
+                    <div className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-primary rounded-l-full" />
+                  )}
+                </NavLink>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {menu.subItems && isCollapsed && (
+        <button
+          onClick={() => {
+            navigate(menu.subItems![0].path);
+            onNavigate();
+          }}
+          className={`w-full flex items-center justify-center px-0 py-3 rounded-xl transition-all duration-200 group
+            ${isActive ? 'bg-primary/10 text-primary' : 'text-secondary hover:text-textPrimary hover:bg-cardAccent'}`}
+          title={language === 'ar' ? menu.labelAr : menu.labelEn}
+        >
+          <menu.icon size={19} className="transition-transform group-hover:scale-110 shrink-0" />
+        </button>
       )}
     </div>
   );
@@ -271,7 +294,7 @@ const CollapsibleMenuItem = ({ menu, isCollapsed, language, onNavigate, expanded
 
 const Layout: React.FC = () => {
   const { language, setLanguage } = useLanguage();
-  const { settings } = useData();
+  const { settings, activeShift, closeShift } = useData();
   const { logout, user, userRole } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const location = useLocation();
@@ -280,10 +303,37 @@ const Layout: React.FC = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isCommandOpen, setIsCommandOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(() => localStorage.getItem('sidebarCollapsed') === 'true');
-  const [expandedMenus, setExpandedMenus] = useState<string[]>(() => {
-    const current = MENU_STRUCTURE.find(m => m.subItems?.some(s => location.pathname.startsWith(s.path)));
-    return current ? [current.id] : [];
-  });
+  const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
+  const [showCloseShiftModal, setShowCloseShiftModal] = useState(false);
+  const [closingBalance, setClosingBalance] = useState('');
+
+  const effectiveRole = userRole === 'cashier' ? 'cashier' : 'admin';
+  const cashierAllowedPaths = useMemo(
+    () => new Set(['/pos', '/invoices/sales', '/gaming/playstation', '/gaming/billiard', '/inventory']),
+    []
+  );
+
+  const visibleMenuGroups = useMemo(() => {
+    if (effectiveRole === 'admin') return MENU_GROUPS;
+
+    return MENU_GROUPS
+      .map(group => {
+        const items = group.items
+          .map(item => {
+            if (item.subItems && item.subItems.length > 0) {
+              const subItems = item.subItems.filter(sub => cashierAllowedPaths.has(sub.path));
+              return subItems.length > 0 ? { ...item, subItems } : null;
+            }
+            return item.path && cashierAllowedPaths.has(item.path) ? item : null;
+          })
+          .filter(Boolean) as MenuItem[];
+
+        return { ...group, items };
+      })
+      .filter(group => group.items.length > 0);
+  }, [effectiveRole, cashierAllowedPaths]);
+
+  const visibleMenuStructure = useMemo(() => visibleMenuGroups.flatMap(g => g.items), [visibleMenuGroups]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -296,15 +346,27 @@ const Layout: React.FC = () => {
   useEffect(() => { localStorage.setItem('sidebarCollapsed', isCollapsed.toString()); }, [isCollapsed]);
 
   useEffect(() => {
-    const current = MENU_STRUCTURE.find(m => m.subItems?.some(s => location.pathname.startsWith(s.path)));
+    const current = visibleMenuStructure.find(m => m.subItems?.some(s => location.pathname.startsWith(s.path)));
     if (current && !expandedMenus.includes(current.id)) setExpandedMenus(prev => [...prev, current.id]);
-  }, [location.pathname]);
+  }, [location.pathname, visibleMenuStructure, expandedMenus]);
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (effectiveRole === 'cashier' && activeShift) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [effectiveRole, activeShift]);
 
   const toggleMenu = (menuId: string) =>
     setExpandedMenus(prev => prev.includes(menuId) ? prev.filter(id => id !== menuId) : [...prev, menuId]);
 
   const getPageTitle = () => {
-    for (const menu of MENU_STRUCTURE) {
+    for (const menu of visibleMenuStructure) {
       if (menu.subItems) {
         const sub = menu.subItems.find(s => location.pathname.startsWith(s.path));
         if (sub) return language === 'ar' ? sub.labelAr : sub.labelEn;
@@ -316,15 +378,30 @@ const Layout: React.FC = () => {
 
   const roleLabel = {
     admin: { ar: 'مدير النظام', en: 'Admin' },
-    manager: { ar: 'مدير', en: 'Manager' },
-    accountant: { ar: 'محاسب', en: 'Accountant' },
     cashier: { ar: 'كاشير', en: 'Cashier' },
-    chef: { ar: 'شيف', en: 'Chef' },
-  }[userRole || 'admin'] || { ar: 'موظف', en: 'Employee' };
+  }[effectiveRole] || { ar: 'موظف', en: 'Employee' };
+
+  const handleLogoutClick = () => {
+    if (effectiveRole === 'cashier' && activeShift) {
+      setClosingBalance(String(activeShift.startBalance + activeShift.totalSales));
+      setShowCloseShiftModal(true);
+      return;
+    }
+
+    logout();
+  };
+
+  const handleCloseShiftAndLogout = () => {
+    const numericBalance = Number(closingBalance);
+    closeShift(Number.isFinite(numericBalance) ? numericBalance : 0);
+    setShowCloseShiftModal(false);
+    setClosingBalance('');
+    logout();
+  };
 
   return (
     <div className="flex h-screen bg-background text-textPrimary font-cairo overflow-hidden relative">
-      <CommandMenu isOpen={isCommandOpen} onClose={() => setIsCommandOpen(false)} />
+      <CommandMenu isOpen={isCommandOpen} onClose={() => setIsCommandOpen(false)} menuStructure={visibleMenuStructure} />
 
       {isSidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden backdrop-blur-sm" onClick={() => setIsSidebarOpen(false)} />}
 
@@ -356,7 +433,7 @@ const Layout: React.FC = () => {
 
         {/* Navigation */}
         <nav className="flex-1 py-2 overflow-y-auto no-scrollbar">
-          {MENU_GROUPS.map((group, groupIndex) => (
+          {visibleMenuGroups.map((group, groupIndex) => (
             <div key={group.id}>
               {!isCollapsed && group.labelAr && (
                 <div className="px-4 pt-3 pb-1">
@@ -376,7 +453,7 @@ const Layout: React.FC = () => {
                   toggleMenu={toggleMenu}
                 />
               ))}
-              {groupIndex < MENU_GROUPS.length - 1 && !isCollapsed && (
+              {groupIndex < visibleMenuGroups.length - 1 && !isCollapsed && (
                 <div className="mx-4 my-1.5">
                   <div className="h-px bg-cardAccent/50" />
                 </div>
@@ -387,7 +464,7 @@ const Layout: React.FC = () => {
 
         {/* Logout */}
         <div className={`p-3 border-t border-cardAccent ${isCollapsed ? 'flex justify-center' : ''}`}>
-          <button onClick={logout}
+          <button onClick={handleLogoutClick}
             className={`flex items-center justify-center gap-2 px-3 py-2.5 w-full bg-background text-red-400 hover:bg-red-500/10 rounded-xl transition-all text-sm font-black border border-cardAccent ${isCollapsed ? 'px-0 w-10 h-10' : ''}`}>
             <LogOut size={16} />
             {!isCollapsed && <span>{language === 'ar' ? 'تسجيل الخروج' : 'Sign Out'}</span>}
@@ -439,6 +516,37 @@ const Layout: React.FC = () => {
           <Outlet />
         </main>
       </div>
+
+      {showCloseShiftModal && activeShift && (
+        <Modal isOpen onClose={() => setShowCloseShiftModal(false)}>
+          <Modal.Header title="إغلاق الوردية" subtitle={`وردية: ${activeShift.userName}`} />
+          <Modal.Body>
+            <div className="space-y-4">
+              <div className="bg-background border border-cardAccent rounded-2xl p-3 space-y-1.5">
+                <p className="text-[10px] font-black text-secondary uppercase">العهدة المتوقعة</p>
+                <p className="text-2xl font-black text-primary">{(activeShift.startBalance + activeShift.totalSales).toFixed(2)} <span className="text-xs opacity-50">{language === 'ar' ? settings.currencyAr : settings.currencyEn}</span></p>
+              </div>
+              <div>
+                <label className="text-[10px] font-black text-secondary uppercase block mb-1.5">العهدة الفعلية عند الإغلاق</label>
+                <Input
+                  autoFocus
+                  type="number"
+                  value={closingBalance}
+                  onChange={e => setClosingBalance(e.target.value)}
+                  className="h-12 text-base text-center font-black"
+                  placeholder="أدخل قيمة العهدة"
+                />
+              </div>
+            </div>
+          </Modal.Body>
+          <Modal.Footer>
+            <div className="grid grid-cols-2 gap-2 w-full">
+              <Button variant="outline" onClick={() => setShowCloseShiftModal(false)}>إلغاء</Button>
+              <Button variant="danger" onClick={handleCloseShiftAndLogout}>إغلاق الوردية وتسجيل الخروج</Button>
+            </div>
+          </Modal.Footer>
+        </Modal>
+      )}
     </div>
   );
 };

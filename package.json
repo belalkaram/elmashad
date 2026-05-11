@@ -1,7 +1,7 @@
 {
-  "name": "smart-accountant-pos",
+  "name": "elmashad-cafe-pos",
   "version": "3.0.0",
-  "description": "Smart POS and Inventory Management System — Express + Neon PostgreSQL backend",
+  "description": "M4D CAFE POS and Inventory Management System — Express + Neon PostgreSQL backend",
   "scripts": {
     "dev": "vite",
     "server": "node server/index.js",

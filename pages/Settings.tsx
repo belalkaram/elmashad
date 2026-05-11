@@ -15,7 +15,7 @@ const Settings: React.FC = () => {
     const [isBackingUp, setIsBackingUp] = useState(false);
     const [isRestoring, setIsRestoring] = useState(false);
     const [securityForm, setSecurityForm] = useState({
-        newUsername: settings.adminUsername || 'admin',
+        newUsername: settings.adminUsername || 'elmashad',
         newPassword: '',
         confirmPassword: ''
     });

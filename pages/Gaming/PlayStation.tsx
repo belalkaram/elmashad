@@ -3,6 +3,8 @@ import { useData } from '../../context/DataContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToastStore } from '../../store/toastStore';
 import { GamingDevice, GamingSession } from '../../types';
+import { Order } from '../../types';
+import { useAuth } from '../../context/AuthContext';
 import {
   Gamepad2, Plus, Play, Square, Clock, DollarSign,
   Trash2, CheckCircle2, User, CreditCard, Banknote, Edit3
@@ -15,7 +17,8 @@ import { queueOperation } from '../../services/syncService';
 import { isOnline } from '../../services/api';
 
 const PlayStation: React.FC = () => {
-  const { customers, settings, gamingDevices, setGamingDevices, gamingSessions, setGamingSessions } = useData();
+  const { customers, settings, orders, gamingDevices, setGamingDevices, gamingSessions, setGamingSessions, addOrder, updateOrder, deleteOrder } = useData();
+  const { user, userRole } = useAuth();
   const { language } = useLanguage();
   const { addToast } = useToastStore();
   const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
@@ -26,7 +29,7 @@ const PlayStation: React.FC = () => {
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
-    const interval = setInterval(() => setTick(t => t + 1), 30000);
+    const interval = setInterval(() => setTick(t => t + 1), 1000);
     return () => clearInterval(interval);
   }, []);
 
@@ -43,14 +46,19 @@ const PlayStation: React.FC = () => {
   const [showEndModal, setShowEndModal] = useState(false);
   const [endSession, setEndSession] = useState<GamingSession | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card'>('cash');
+  const [editInvoiceSession, setEditInvoiceSession] = useState<GamingSession | null>(null);
+  const [editInvoiceAmount, setEditInvoiceAmount] = useState('');
 
   const getActiveSession = (deviceId: string) =>
     sessions.find(s => s.deviceId === deviceId && s.status === 'active');
 
-  const getElapsedMinutes = (startTime: string) =>
-    Math.floor((Date.now() - new Date(startTime).getTime()) / 60000);
+  const getElapsedSeconds = (startTime: string) =>
+    Math.max(0, Math.floor((Date.now() - new Date(startTime).getTime()) / 1000));
 
-  const calcAmount = (minutes: number, rate: number) => (minutes / 60) * rate;
+  const getElapsedMinutes = (startTime: string) =>
+    Math.max(1, Math.ceil(getElapsedSeconds(startTime) / 60));
+
+  const calcAmount = (seconds: number, rate: number) => (seconds / 3600) * rate;
 
   const formatDuration = (minutes: number) => {
     const h = Math.floor(minutes / 60);
@@ -156,9 +164,43 @@ const PlayStation: React.FC = () => {
   const handleEndSession = () => {
     if (!endSession) return;
     const endTime = new Date().toISOString();
+    const seconds = getElapsedSeconds(endSession.startTime);
     const minutes = getElapsedMinutes(endSession.startTime);
-    const amount = parseFloat(calcAmount(minutes, endSession.hourlyRate).toFixed(2));
+    const amount = parseFloat(calcAmount(seconds, endSession.hourlyRate).toFixed(2));
     const updatedSession: GamingSession = { ...endSession, endTime, durationMinutes: minutes, totalAmount: amount, status: 'paid', paymentMethod };
+    const order: Order = {
+      id: `GAME-${endSession.id}`,
+      items: [{
+        id: `item-${endSession.id}`,
+        nameAr: `جلسة بلايستيشن - ${endSession.deviceName}`,
+        nameEn: `PlayStation session - ${endSession.deviceName}`,
+        basePrice: amount,
+        cost: 0,
+        categoryId: 'gaming',
+        image: '',
+        available: true,
+        variants: [],
+        addons: [],
+        quantity: 1,
+        selectedAddons: [],
+        totalItemPrice: amount,
+      }],
+      subtotal: amount,
+      discount: 0,
+      tax: 0,
+      serviceCharge: 0,
+      total: amount,
+      paymentMethod: paymentMethod === 'card' ? 'credit' : 'cash',
+      amountReceived: amount,
+      changeAmount: 0,
+      customerId: endSession.customerId,
+      customerName: endSession.customerName || 'عميل ألعاب',
+      type: 'customer',
+      status: 'completed',
+      createdAt: endTime,
+      completedAt: endTime,
+      performedBy: { name: user || 'المستخدم', role: userRole || 'cashier' },
+    };
     const updatedDevice = gamingDevices.find(d => d.id === endSession.deviceId);
     if (updatedDevice) {
       const freeDevice: GamingDevice = { ...updatedDevice, status: 'available' };
@@ -166,10 +208,42 @@ const PlayStation: React.FC = () => {
       void syncDevice('update', freeDevice);
     }
     setGamingSessions(prev => prev.map(s => s.id === endSession.id ? updatedSession : s));
+    addOrder(order);
     void syncSession('update', updatedSession);
     addToast(`انتهت جلسة ${endSession.deviceName} — ${amount.toFixed(2)} ${currency}`, 'success');
     setShowEndModal(false);
     setEndSession(null);
+  };
+
+  const handleOpenEditInvoice = (session: GamingSession) => {
+    setEditInvoiceSession(session);
+    setEditInvoiceAmount((session.totalAmount || 0).toString());
+  };
+
+  const handleSaveInvoice = () => {
+    if (!editInvoiceSession) return;
+    const amount = Math.max(0, parseFloat(editInvoiceAmount) || 0);
+    const updatedSession = { ...editInvoiceSession, totalAmount: amount };
+    setGamingSessions(prev => prev.map(s => s.id === editInvoiceSession.id ? updatedSession : s));
+    updateOrder(`GAME-${editInvoiceSession.id}`, {
+      subtotal: amount,
+      total: amount,
+      amountReceived: amount,
+      items: (orders.find(o => o.id === `GAME-${editInvoiceSession.id}`)?.items || []).map(item => ({
+        ...item,
+        basePrice: amount,
+        totalItemPrice: amount
+      }))
+    });
+    void syncSession('update', updatedSession);
+    addToast('تم تعديل فاتورة الجلسة', 'success');
+    setEditInvoiceSession(null);
+  };
+
+  const handleDeleteInvoice = (session: GamingSession) => {
+    if (!window.confirm(`حذف فاتورة ${session.deviceName}؟`)) return;
+    deleteOrder(`GAME-${session.id}`);
+    addToast('تم حذف فاتورة الجلسة', 'info');
   };
 
   const completedSessions = sessions.filter(s => s.status !== 'active').sort((a, b) => (b.endTime || '').localeCompare(a.endTime || ''));
@@ -207,7 +281,7 @@ const PlayStation: React.FC = () => {
         {devices.map(device => {
           const activeSession = getActiveSession(device.id);
           const elapsed = activeSession ? getElapsedMinutes(activeSession.startTime) : 0;
-          const currentAmount = activeSession ? calcAmount(elapsed, device.hourlyRate) : 0;
+          const currentAmount = activeSession ? calcAmount(getElapsedSeconds(activeSession.startTime), device.hourlyRate) : 0;
           const isActive = device.status === 'in_session';
           return (
             <div key={device.id} className={`bg-surface rounded-[28px] border-2 p-5 transition-all ${isActive ? 'border-primary shadow-lg' : 'border-cardAccent'}`}>
@@ -221,7 +295,9 @@ const PlayStation: React.FC = () => {
                 </div>
                 <div className="flex gap-1">
                   <button onClick={() => handleOpenDeviceModal(device)} className="p-1.5 text-secondary hover:text-primary rounded-lg"><Edit3 size={14} /></button>
-                  <button onClick={() => handleDeleteDevice(device.id)} className="p-1.5 text-secondary hover:text-red-500 rounded-lg"><Trash2 size={14} /></button>
+                  {userRole !== 'cashier' && (
+                    <button onClick={() => handleDeleteDevice(device.id)} className="p-1.5 text-secondary hover:text-red-500 rounded-lg"><Trash2 size={14} /></button>
+                  )}
                 </div>
               </div>
               {isActive && activeSession ? (
@@ -261,7 +337,7 @@ const PlayStation: React.FC = () => {
               <thead>
                 <tr className="text-secondary text-[10px] font-black uppercase border-b border-cardAccent">
                   <th className="pb-2 pr-2">الجهاز</th><th className="pb-2">العميل</th><th className="pb-2">المدة</th>
-                  <th className="pb-2">الإجمالي</th><th className="pb-2">الدفع</th><th className="pb-2">التاريخ</th>
+                  <th className="pb-2">الإجمالي</th><th className="pb-2">الدفع</th><th className="pb-2">التاريخ</th><th className="pb-2 text-center">الفاتورة</th>
                 </tr>
               </thead>
               <tbody>
@@ -273,6 +349,18 @@ const PlayStation: React.FC = () => {
                     <td className="py-2.5 font-black text-primary">{s.totalAmount?.toFixed(2)} {currency}</td>
                     <td className="py-2.5 text-sm">{s.paymentMethod === 'cash' ? 'نقدي' : 'بطاقة'}</td>
                     <td className="py-2.5 text-secondary text-[10px]">{s.endTime ? new Date(s.endTime).toLocaleString('ar-EG') : ''}</td>
+                    <td className="py-2.5">
+                      <div className="flex items-center justify-center gap-1">
+                        <button onClick={() => handleOpenEditInvoice(s)} className="p-2 bg-background border border-cardAccent text-secondary hover:text-primary rounded-xl">
+                          <Edit3 size={14} />
+                        </button>
+                        {userRole !== 'cashier' && (
+                          <button onClick={() => handleDeleteInvoice(s)} className="p-2 bg-background border border-cardAccent text-secondary hover:text-red-500 rounded-xl">
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -338,7 +426,7 @@ const PlayStation: React.FC = () => {
             <div className="space-y-4">
               <div className="bg-primary/5 border border-primary/10 rounded-2xl p-5 text-center">
                 <p className="text-secondary text-xs font-bold mb-1">{endSession.deviceName}</p>
-                <p className="text-4xl font-black text-primary">{calcAmount(getElapsedMinutes(endSession.startTime), endSession.hourlyRate).toFixed(2)} {currency}</p>
+                <p className="text-4xl font-black text-primary">{calcAmount(getElapsedSeconds(endSession.startTime), endSession.hourlyRate).toFixed(2)} {currency}</p>
                 <p className="text-secondary text-xs font-bold mt-1"><Clock size={10} className="inline ml-1" />{formatDuration(getElapsedMinutes(endSession.startTime))}</p>
               </div>
               <div>
@@ -357,6 +445,28 @@ const PlayStation: React.FC = () => {
         </Modal.Body>
         <Modal.Footer>
           <Button fullWidth onClick={handleEndSession}><CheckCircle2 size={16} /> تأكيد الإنهاء والتحصيل</Button>
+        </Modal.Footer>
+      </Modal>
+
+      <Modal isOpen={!!editInvoiceSession} onClose={() => setEditInvoiceSession(null)}>
+        <Modal.Header title={`تعديل فاتورة ${editInvoiceSession?.deviceName || ''}`} />
+        <Modal.Body>
+          <div>
+            <label className="text-xs font-black text-secondary uppercase block mb-1.5">إجمالي الفاتورة ({currency})</label>
+            <input
+              autoFocus
+              type="number"
+              className="w-full p-4 bg-background border border-cardAccent rounded-xl text-textPrimary font-black text-xl text-center outline-none focus:border-primary"
+              value={editInvoiceAmount}
+              onChange={e => setEditInvoiceAmount(e.target.value)}
+            />
+          </div>
+        </Modal.Body>
+        <Modal.Footer>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="outline" onClick={() => setEditInvoiceSession(null)}>إلغاء</Button>
+            <Button onClick={handleSaveInvoice}>حفظ التعديل</Button>
+          </div>
         </Modal.Footer>
       </Modal>
     </div>

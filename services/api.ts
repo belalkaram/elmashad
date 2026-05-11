@@ -8,12 +8,22 @@ import {
 const BASE = '/api';
 
 async function http<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      headers: { 'Content-Type': 'application/json' },
+      ...options,
+    });
+  } catch (error) {
+    throw new Error(navigator.onLine
+      ? 'تعذر الاتصال بالسيرفر. تأكد من تشغيل الباك اند وقاعدة البيانات.'
+      : 'لا يوجد اتصال بالإنترنت. سيتم استخدام البيانات المحفوظة إن وجدت.');
+  }
   if (!res.ok) {
     const err = await res.text();
+    if (res.status === 401) throw new Error('انتهت الجلسة أو غير مصرح بالدخول.');
+    if (res.status === 403) throw new Error('غير مصرح لك بالدخول لهذه الصفحة.');
+    if (res.status >= 500) throw new Error('حدث خطأ أثناء جلب البيانات من قاعدة البيانات.');
     throw new Error(`HTTP ${res.status}: ${err}`);
   }
   return res.json();

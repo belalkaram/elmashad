@@ -1,8 +1,8 @@
 // App translations and static configuration
 
 export const INITIAL_SETTINGS = {
-  restaurantNameEn: "Smart Gourmet",
-  restaurantNameAr: "سمارت جورميه",
+  restaurantNameEn: "M4D CAFE",
+  restaurantNameAr: "M4D CAFE",
   branchNameAr: "الفرع الرئيسي",
   taxId: "123-456-789",
   addressAr: "15 شارع الجمهورية، القاهرة",
@@ -16,8 +16,8 @@ export const INITIAL_SETTINGS = {
   autoBackup: true,
   defaultAutoPrint: true,
   defaultCompactView: false,
-  adminUsername: "admin",
-  adminPassword: "123456"
+  adminUsername: "elmashad",
+  adminPassword: "elmashad@123"
 };
 
 export const TRANSLATIONS = {

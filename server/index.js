@@ -41,6 +41,15 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
+app.use('/api', (_req, res) => {
+  res.status(404).json({ ok: false, error: 'API endpoint not found' });
+});
+
+app.use((err, _req, res, _next) => {
+  console.error('API error:', err);
+  res.status(500).json({ ok: false, error: err.message || 'Database/API error' });
+});
+
 // ── Init DB ──────────────────────────────────────────────
 async function initDB() {
   const schemaPath = path.join(__dirname, 'schema.sql');

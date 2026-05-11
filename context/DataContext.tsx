@@ -12,8 +12,8 @@ import {
 import { queueOperation, initSyncService, onSyncStatusChange, SyncStatus } from '../services/syncService';
 
 const DEFAULT_SETTINGS: AppSettings = {
-  restaurantNameEn: "Smart Gourmet",
-  restaurantNameAr: "سمارت جورميه",
+  restaurantNameEn: "M4D CAFE",
+  restaurantNameAr: "M4D CAFE",
   branchNameAr: "الفرع الرئيسي",
   taxId: "123-456-789",
   addressAr: "15 شارع الجمهورية، القاهرة",
@@ -27,8 +27,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   autoBackup: true,
   defaultAutoPrint: true,
   defaultCompactView: false,
-  adminUsername: "admin",
-  adminPassword: "123456"
+  adminUsername: "elmashad",
+  adminPassword: "elmashad@123"
 };
 
 interface DataContextType {
@@ -47,6 +47,7 @@ interface DataContextType {
   setOrders: React.Dispatch<React.SetStateAction<Order[]>>;
   addOrder: (order: Order) => void;
   updateOrder: (id: string, updates: Partial<Order>) => void;
+  deleteOrder: (id: string) => void;
   updateOrderStatus: (id: string, status: Order['status']) => void;
   recallLastOrder: () => void;
   lastCompletedOrderId: string | null;
@@ -127,6 +128,9 @@ interface DataContextType {
 
   syncStatus: SyncStatus;
   isLoading: boolean;
+  loadError: string | null;
+  isUsingOfflineData: boolean;
+  refreshData: () => Promise<void>;
 
   restoreData: (data: unknown) => void;
 }
@@ -229,6 +233,8 @@ async function writeAndSync<T extends { id: string }>(
 // ── Provider ───────────────────────────────────────────────────────────────────
 export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isUsingOfflineData, setIsUsingOfflineData] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>({
     online: navigator.onLine, syncing: false, pendingCount: 0, lastSyncAt: null, error: null
   });
@@ -272,9 +278,9 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, [settings]);
 
   // ── Load data on mount ─────────────────────────────────────────────────────
-  useEffect(() => {
-    const loadData = async () => {
+  const refreshData = useCallback(async () => {
       setIsLoading(true);
+      setLoadError(null);
       try {
         if (isOnline()) {
           // Load from API (source of truth)
@@ -323,9 +329,10 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setGamingDevices(gDevices);
           setGamingSessions(gSessions);
           if (settingsData && Object.keys(settingsData).length > 0) {
-            setSettings({ ...DEFAULT_SETTINGS, ...settingsData });
+          setSettings({ ...DEFAULT_SETTINGS, ...settingsData });
           }
           setNextOrderNumber(orderNum.value);
+          setIsUsingOfflineData(false);
 
           const openShiftData = shfts.find(s => s.status === 'open') || null;
           const closedShifts = shfts.filter(s => s.status === 'closed');
@@ -358,10 +365,12 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         } else {
           throw new Error('offline');
         }
-      } catch {
+      } catch (error) {
         // Fallback to IndexedDB
         console.log('ℹ️ Loading from IndexedDB (offline mode)');
         const data = await getAllOfflineData();
+        setIsUsingOfflineData(true);
+        setLoadError(error instanceof Error ? error.message : 'تعذر تحميل البيانات من قاعدة البيانات.');
         setCategories(data.categories as Category[]);
         setMenuItems(data.menuItems as MenuItem[]);
         setOrders(data.orders as Order[]);
@@ -391,10 +400,11 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       } finally {
         setIsLoading(false);
       }
-    };
-
-    loadData();
   }, []);
+
+  useEffect(() => {
+    void refreshData();
+  }, [refreshData]);
 
   // ── Categories ─────────────────────────────────────────────────────────────
   const addCategory = useCallback((c: Category) => {
@@ -426,7 +436,13 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   // ── Orders ────────────────────────────────────────────────────────────────
   const addOrder = useCallback((order: Order) => {
-    const finalOrder = { ...order, shiftId: activeShift ? activeShift.id : undefined };
+    const normalizedStatus: Order['status'] = order.status === 'pending' ? 'completed' : order.status;
+    const finalOrder: Order = {
+      ...order,
+      status: normalizedStatus,
+      completedAt: normalizedStatus === 'completed' ? (order.completedAt || new Date().toISOString()) : order.completedAt,
+      shiftId: activeShift ? activeShift.id : undefined,
+    };
     setOrders(prev => [finalOrder, ...prev]);
     setNextOrderNumber(prev => {
       const next = prev + 1;
@@ -457,6 +473,12 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const updateOrder = useCallback((id: string, updates: Partial<Order>) => {
     setOrders(prev => prev.map(o => o.id === id ? { ...o, ...updates } : o));
     void writeAndSync('orders', 'orders', 'update', { id, ...updates });
+  }, []);
+
+  const deleteOrder = useCallback((id: string) => {
+    setOrders(prev => prev.filter(o => o.id !== id));
+    setTreasury(prev => prev.filter(t => t.referenceId !== id));
+    void writeAndSync('orders', 'orders', 'delete', { id });
   }, []);
 
   const updateOrderStatus = useCallback((id: string, status: Order['status']) => {
@@ -757,7 +779,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     <DataContext.Provider value={{
       categories, addCategory, updateCategory, deleteCategory,
       menuItems, setMenuItems, addMenuItem, updateMenuItem, deleteMenuItem,
-      orders, setOrders, addOrder, updateOrder, updateOrderStatus, recallLastOrder,
+      orders, setOrders, addOrder, updateOrder, deleteOrder, updateOrderStatus, recallLastOrder,
       lastCompletedOrderId, nextOrderNumber,
       tables, addTable, updateTable, deleteTable,
       inventory, setInventory, addInventoryItem, editInventoryItem, deleteInventoryItem, transferStock,
@@ -774,7 +796,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       notifications, addNotification, markAsRead, clearNotifications,
       activeShift, shiftHistory, openShift, closeShift,
       gamingDevices, setGamingDevices, gamingSessions, setGamingSessions,
-      syncStatus, isLoading,
+      syncStatus, isLoading, loadError, isUsingOfflineData, refreshData,
       restoreData,
     }}>
       {children}

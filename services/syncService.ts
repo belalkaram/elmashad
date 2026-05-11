@@ -53,6 +53,7 @@ export async function queueOperation(
   };
   await idbAddToSyncQueue(item);
   const queue = await idbGetAllSyncQueue();
+  currentStatus.online = isOnline();
   currentStatus.pendingCount = queue.length;
   notifyListeners();
 

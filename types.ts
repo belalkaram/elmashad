@@ -155,6 +155,7 @@ export interface Customer {
   phone: string;
   address?: string;
   balance: number;
+  createdAt?: string;
 }
 
 export interface Supplier {
@@ -275,5 +276,7 @@ export interface GamingSession {
   customerId?: string;
   customerName?: string;
   paymentMethod?: 'cash' | 'card';
+  timeLimitMinutes?: number;
+  targetEndTime?: string;
   notes?: string;
 }

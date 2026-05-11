@@ -3,9 +3,9 @@ import { Save, Globe, Mail, Phone, Shield, Bell, Palette, Clock, ToggleLeft, Tog
 import { GlobalSettings as GlobalSettingsType } from '../../types/superAdminTypes';
 
 const mockSettings: GlobalSettingsType = {
-    platformName: 'Smart Accountant POS',
-    platformNameAr: 'المحاسب الذكي',
-    supportEmail: 'support@smartpos.com',
+    platformName: 'M4D CAFE POS',
+    platformNameAr: 'M4D CAFE',
+    supportEmail: 'support@elmashadcafe.com',
     supportPhone: '+201234567890',
     maintenanceMode: false,
     maintenanceMessage: 'System is under scheduled maintenance.',

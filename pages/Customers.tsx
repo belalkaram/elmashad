@@ -2,8 +2,9 @@
 import React, { useState } from 'react';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
-import { Plus, Trash2, Phone, DollarSign, MapPin, Printer, XCircle, FileText, UserPlus, Search, LayoutGrid, List, Edit3 } from 'lucide-react';
+import { Plus, Trash2, Phone, DollarSign, MapPin, XCircle, UserPlus, Search, LayoutGrid, List, FileDown } from 'lucide-react';
 import { Customer } from '../types';
+import * as XLSX from 'xlsx';
 
 const Customers: React.FC = () => {
     const { customers, addCustomer, updateCustomer, deleteCustomer, addTransaction, settings } = useData();
@@ -12,6 +13,9 @@ const Customers: React.FC = () => {
 
     const [showModal, setShowModal] = useState(false);
     const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+    const [searchQuery, setSearchQuery] = useState('');
+    const [dateFrom, setDateFrom] = useState('');
+    const [dateTo, setDateTo] = useState('');
     const [formCustomer, setFormCustomer] = useState({ name: '', phone: '', address: '', balance: 0 });
     const [payModal, setPayModal] = useState<{ show: boolean, customer?: Customer }>({ show: false });
     const [payAmount, setPayAmount] = useState(0);
@@ -26,10 +30,38 @@ const Customers: React.FC = () => {
             name: formCustomer.name,
             phone: formCustomer.phone,
             address: formCustomer.address,
-            balance: Number(formCustomer.balance)
+            balance: Number(formCustomer.balance),
+            createdAt: new Date().toISOString(),
         });
         setShowModal(false);
         setFormCustomer({ name: '', phone: '', address: '', balance: 0 });
+    };
+
+    const filteredCustomers = customers.filter((c) => {
+        const customerDate = (c.createdAt || '').split('T')[0];
+        const matchesSearch =
+            c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            (c.phone || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+            (c.address || '').toLowerCase().includes(searchQuery.toLowerCase());
+        const matchesFrom = !dateFrom || (!!customerDate && customerDate >= dateFrom);
+        const matchesTo = !dateTo || (!!customerDate && customerDate <= dateTo);
+        return matchesSearch && matchesFrom && matchesTo;
+    });
+
+    const exportCustomersExcel = () => {
+        const rows = filteredCustomers.map((c) => ({
+            'الاسم': c.name,
+            'الهاتف': c.phone || '-',
+            'العنوان': c.address || '-',
+            'الرصيد': c.balance,
+            'تاريخ الإنشاء': c.createdAt ? new Date(c.createdAt).toLocaleDateString('ar-EG') : '-',
+        }));
+
+        const ws = XLSX.utils.json_to_sheet(rows);
+        ws['!cols'] = [{ wch: 25 }, { wch: 18 }, { wch: 30 }, { wch: 14 }, { wch: 16 }];
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'العملاء');
+        XLSX.writeFile(wb, `customers_${new Date().toISOString().slice(0, 10)}.xlsx`);
     };
 
     const handlePayDebt = () => {
@@ -48,6 +80,9 @@ const Customers: React.FC = () => {
                     <p className="text-secondary text-xs mt-1 font-bold">إدارة قاعدة العملاء وتتبع المديونيات</p>
                 </div>
                 <div className="flex items-center gap-3">
+                    <button onClick={exportCustomersExcel} className="flex items-center gap-2 bg-surface text-secondary border border-cardAccent px-4 py-3 rounded-2xl hover:text-accentGreen transition-all font-black text-sm">
+                        <FileDown size={16} className="text-accentGreen" /> تصدير إكسيل
+                    </button>
                     {/* View Mode Toggle */}
                     <div className="flex bg-surface rounded-xl border border-cardAccent p-1">
                         <button
@@ -71,10 +106,24 @@ const Customers: React.FC = () => {
                 </div>
             </div>
 
+            <div className="bg-surface p-4 rounded-3xl border border-cardAccent grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
+                <div className="relative md:col-span-2">
+                    <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-secondary" />
+                    <input
+                        className="w-full pr-10 pl-3 py-3 bg-background border border-cardAccent rounded-xl text-sm font-bold text-textPrimary outline-none"
+                        placeholder="بحث باسم العميل أو الهاتف..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                </div>
+                <input type="date" className="px-3 py-3 bg-background border border-cardAccent rounded-xl text-sm font-bold text-textPrimary outline-none" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+                <input type="date" className="px-3 py-3 bg-background border border-cardAccent rounded-xl text-sm font-bold text-textPrimary outline-none" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+            </div>
+
             {/* Grid View */}
             {viewMode === 'grid' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-                    {customers.map(c => (
+                    {filteredCustomers.map(c => (
                         <div key={c.id} className="bg-surface p-8 rounded-[32px] border border-white/5 hover:border-primary/40 transition-all group relative overflow-hidden">
                             <div className="flex items-start justify-between relative z-10 mb-6">
                                 <div className="flex items-center gap-4">
@@ -121,7 +170,7 @@ const Customers: React.FC = () => {
                             </tr>
                         </thead>
                         <tbody>
-                            {customers.map(c => (
+                            {filteredCustomers.map(c => (
                                 <tr key={c.id} className="border-b border-cardAccent/50 hover:bg-background/30 transition-colors">
                                     <td className="p-5">
                                         <div className="flex items-center gap-4">

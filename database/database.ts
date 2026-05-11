@@ -1,5 +1,5 @@
 /**
- * Database Service for Smart Accountant POS
+ * Database Service for M4D CAFE POS
  * Handles all database operations using better-sqlite3
  */
 

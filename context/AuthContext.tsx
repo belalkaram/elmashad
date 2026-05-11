@@ -1,6 +1,64 @@
 
 import React, { createContext, useContext, useState, ReactNode, useEffect } from 'react';
 import { UserRole, Employee } from '../types';
+import { api } from '../services/api';
+
+const AUTH_AUDIT_KEY = 'elmashad-auth-audit-logs';
+const ACTIVE_SESSIONS_KEY = 'elmashad-active-sessions';
+const CURRENT_SESSION_KEY = 'elmashad-current-session-id';
+
+type AuthEventType = 'login' | 'logout';
+type EffectiveRole = UserRole;
+
+interface AuthAuditEntry {
+  id: string;
+  event: AuthEventType;
+  userName: string;
+  role: EffectiveRole;
+  timestamp: string;
+  sessionId: string;
+}
+
+interface ActiveSessionEntry {
+  sessionId: string;
+  userName: string;
+  role: EffectiveRole;
+  loginAt: string;
+  lastSeen: string;
+}
+
+const readJson = <T,>(key: string, fallback: T): T => {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const writeJson = (key: string, value: unknown) => {
+  localStorage.setItem(key, JSON.stringify(value));
+};
+
+const normalizeToEffectiveRole = (role: UserRole | null): EffectiveRole => role || 'admin';
+
+const appendAuthAuditLog = (entry: Omit<AuthAuditEntry, 'id'>) => {
+  const logs = readJson<AuthAuditEntry[]>(AUTH_AUDIT_KEY, []);
+  logs.unshift({ id: `auth_${Date.now()}`, ...entry });
+  writeJson(AUTH_AUDIT_KEY, logs.slice(0, 500));
+};
+
+const upsertActiveSession = (session: ActiveSessionEntry) => {
+  const sessions = readJson<ActiveSessionEntry[]>(ACTIVE_SESSIONS_KEY, []);
+  const next = sessions.filter(s => s.sessionId !== session.sessionId);
+  next.unshift(session);
+  writeJson(ACTIVE_SESSIONS_KEY, next.slice(0, 200));
+};
+
+const removeActiveSession = (sessionId: string) => {
+  const sessions = readJson<ActiveSessionEntry[]>(ACTIVE_SESSIONS_KEY, []);
+  writeJson(ACTIVE_SESSIONS_KEY, sessions.filter(s => s.sessionId !== sessionId));
+};
 
 interface AuthContextType {
   isAuthenticated: boolean;
@@ -84,13 +142,24 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         savedEmployees = JSON.parse(localStorage.getItem('employees') || '[]');
       }
     } else {
-      // Browser Mode
-      savedSettings = JSON.parse(localStorage.getItem('settings') || '{}');
-      savedEmployees = JSON.parse(localStorage.getItem('employees') || '[]');
+      try {
+        const [settingsData, employeesData] = await Promise.all([
+          api.settings.get(),
+          api.employees.list(),
+        ]);
+        savedSettings = settingsData || {};
+        savedEmployees = employeesData || [];
+        localStorage.setItem('settings', JSON.stringify(savedSettings));
+        localStorage.setItem('employees', JSON.stringify(savedEmployees));
+      } catch (e) {
+        console.error("Auth API Read Failed", e);
+        savedSettings = JSON.parse(localStorage.getItem('settings') || '{}');
+        savedEmployees = JSON.parse(localStorage.getItem('employees') || '[]');
+      }
     }
 
-    const adminUser = (savedSettings.adminUsername || 'admin').toLowerCase();
-    const adminPass = savedSettings.adminPassword || '123456';
+    const adminUser = (savedSettings.adminUsername || 'elmashad').toLowerCase();
+    const adminPass = savedSettings.adminPassword || 'elmashad@123';
 
     let role: UserRole | null = null;
     let displayName = '';
@@ -105,7 +174,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     else {
       const foundEmp = savedEmployees.find(e =>
         e.username?.toLowerCase() === usernameInput &&
-        e.password === passwordInput
+        e.password === passwordInput &&
+        e.status !== 'inactive'
       );
 
       if (foundEmp) {
@@ -121,15 +191,37 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
 
     if (role) {
+      const effectiveRole = normalizeToEffectiveRole(role);
+      const sessionId = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const nowIso = new Date().toISOString();
+
       setIsAuthenticated(true);
       setUser(displayName);
-      setUserRole(role);
+      setUserRole(effectiveRole);
       setCurrentEmployee(empRecord);
 
       localStorage.setItem('isAuthenticated', 'true');
-      localStorage.setItem('userRole', role);
+      localStorage.setItem('userRole', effectiveRole);
       localStorage.setItem('userName', displayName);
+      localStorage.setItem(CURRENT_SESSION_KEY, sessionId);
       if (empRecord) localStorage.setItem('currentEmployee', JSON.stringify(empRecord));
+
+      appendAuthAuditLog({
+        event: 'login',
+        userName: displayName,
+        role: effectiveRole,
+        timestamp: nowIso,
+        sessionId,
+      });
+
+      upsertActiveSession({
+        sessionId,
+        userName: displayName,
+        role: effectiveRole,
+        loginAt: nowIso,
+        lastSeen: nowIso,
+      });
+
       return true;
     }
 
@@ -137,6 +229,22 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   const logout = () => {
+    const sessionId = localStorage.getItem(CURRENT_SESSION_KEY);
+    const currentUserName = user || localStorage.getItem('userName') || 'مستخدم';
+    const currentRole = normalizeToEffectiveRole(userRole);
+    const nowIso = new Date().toISOString();
+
+    if (sessionId) {
+      appendAuthAuditLog({
+        event: 'logout',
+        userName: currentUserName,
+        role: currentRole,
+        timestamp: nowIso,
+        sessionId,
+      });
+      removeActiveSession(sessionId);
+    }
+
     setIsAuthenticated(false);
     setUser(null);
     setUserRole(null);
@@ -145,7 +253,39 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     localStorage.removeItem('userRole');
     localStorage.removeItem('userName');
     localStorage.removeItem('currentEmployee');
+    localStorage.removeItem(CURRENT_SESSION_KEY);
   };
+
+  useEffect(() => {
+    if (!isAuthenticated || !user || !userRole) return;
+
+    let sessionId = localStorage.getItem(CURRENT_SESSION_KEY);
+    const role = normalizeToEffectiveRole(currentEmployee?.role || userRole);
+    const nowIso = new Date().toISOString();
+
+    if (!sessionId) {
+      sessionId = `sess_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      localStorage.setItem(CURRENT_SESSION_KEY, sessionId);
+      appendAuthAuditLog({ event: 'login', userName: user, role, timestamp: nowIso, sessionId });
+      upsertActiveSession({ sessionId, userName: user, role, loginAt: nowIso, lastSeen: nowIso });
+    }
+
+    const pulse = () => {
+      const sessions = readJson<ActiveSessionEntry[]>(ACTIVE_SESSIONS_KEY, []);
+      const current = sessions.find(s => s.sessionId === sessionId);
+      upsertActiveSession({
+        sessionId: sessionId!,
+        userName: user,
+        role,
+        loginAt: current?.loginAt || nowIso,
+        lastSeen: new Date().toISOString(),
+      });
+    };
+
+    pulse();
+    const interval = window.setInterval(pulse, 30000);
+    return () => window.clearInterval(interval);
+  }, [isAuthenticated, user, userRole, currentEmployee]);
 
   return (
     <AuthContext.Provider value={{ isAuthenticated, userRole, login, logout, user, currentEmployee, isLoading }}>

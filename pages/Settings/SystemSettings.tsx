@@ -19,7 +19,7 @@ const SystemSettings: React.FC = () => {
         addressAr: settings.addressAr || '',
         branchNameAr: settings.branchNameAr || '',
         taxId: settings.taxId || '',
-        adminUsername: settings.adminUsername || 'admin',
+        adminUsername: settings.adminUsername || 'elmashad',
         adminPassword: settings.adminPassword || '',
     });
 

@@ -7,7 +7,7 @@ import {
   Calendar, Printer, FileDown, Eye, Search,
   Filter, RotateCcw, User, FileText, Edit3,
   ShoppingBag, Banknote, CreditCard, Smartphone,
-  CheckCircle2, XCircle, Clock, Package, X, Save
+  CheckCircle2, XCircle, Clock, Package, X, Save, Trash2, History
 } from 'lucide-react';
 import { Order } from '../types';
 import { ReceiptTemplate } from '../components/ReceiptTemplate';
@@ -16,6 +16,30 @@ import { Modal } from '../components/ui/Modal';
 import * as XLSX from 'xlsx';
 import { printTaxInvoiceA4, printThermalReceipt } from '../utils/printService';
 import { generateZatcaBase64 } from '../utils/zatca';
+
+const SALES_EDITS_KEY = 'elmashad-sales-invoice-edits';
+
+interface InvoiceEditLog {
+  id: string;
+  orderId: string;
+  editedBy: string;
+  editedByRole: string;
+  editedAt: string;
+  changesSummary: string;
+}
+
+const readSalesEdits = (): InvoiceEditLog[] => {
+  try {
+    const raw = localStorage.getItem(SALES_EDITS_KEY);
+    return raw ? (JSON.parse(raw) as InvoiceEditLog[]) : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeSalesEdits = (logs: InvoiceEditLog[]) => {
+  localStorage.setItem(SALES_EDITS_KEY, JSON.stringify(logs.slice(0, 500)));
+};
 
 const paymentLabel = (method: string) => {
   if (method === 'cash') return 'نقدي';
@@ -40,6 +64,7 @@ const paymentIcon = (method: string) => {
 
 const statusConfig: Record<string, { label: string; cls: string }> = {
   completed: { label: 'مكتمل', cls: 'text-accentGreen bg-accentGreen/10' },
+  paid: { label: 'مدفوع', cls: 'text-accentGreen bg-accentGreen/10' },
   pending: { label: 'معلق', cls: 'text-orange-400 bg-orange-400/10' },
   cancelled: { label: 'ملغي', cls: 'text-red-400 bg-red-400/10' },
   preparing: { label: 'قيد التحضير', cls: 'text-accentBlue bg-accentBlue/10' },
@@ -47,9 +72,9 @@ const statusConfig: Record<string, { label: string; cls: string }> = {
 };
 
 const Sales: React.FC = () => {
-  const { orders, settings, updateOrder } = useData();
+  const { orders, settings, updateOrder, deleteOrder } = useData();
   const { t, language } = useLanguage();
-  const { userRole } = useAuth();
+  const { userRole, user } = useAuth();
   const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
 
   const [showFilters, setShowFilters] = useState(false);
@@ -63,8 +88,25 @@ const Sales: React.FC = () => {
   const [viewOrder, setViewOrder] = useState<Order | null>(null);
   const [editOrder, setEditOrder] = useState<Order | null>(null);
   const [editForm, setEditForm] = useState<Partial<Order>>({});
+  const [showEditsModal, setShowEditsModal] = useState(false);
+  const [invoiceEditLogs, setInvoiceEditLogs] = useState<InvoiceEditLog[]>(() => readSalesEdits());
 
   const filteredOrders = useMemo(() => {
+    let fromDate = dateFrom;
+    let toDate = dateTo;
+    
+    // For cashiers, auto-limit to current month only
+    if (userRole === 'cashier') {
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const firstDay = `${year}-${month}-01`;
+      const lastDay = new Date(year, now.getMonth() + 1, 0).toISOString().split('T')[0];
+      
+      fromDate = dateFrom || firstDay;
+      toDate = dateTo || lastDay;
+    }
+    
     return [...orders]
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .filter(order => {
@@ -76,11 +118,11 @@ const Sales: React.FC = () => {
         const matchesPayment = paymentFilter === 'all' || order.paymentMethod === paymentFilter;
         const matchesStatus = statusFilter === 'all' || order.status === statusFilter;
         const orderDate = order.createdAt.split('T')[0];
-        const matchesDateFrom = !dateFrom || orderDate >= dateFrom;
-        const matchesDateTo = !dateTo || orderDate <= dateTo;
+        const matchesDateFrom = !fromDate || orderDate >= fromDate;
+        const matchesDateTo = !toDate || orderDate <= toDate;
         return matchesSearch && matchesType && matchesPayment && matchesStatus && matchesDateFrom && matchesDateTo;
       });
-  }, [orders, searchQuery, typeFilter, paymentFilter, statusFilter, dateFrom, dateTo]);
+  }, [orders, searchQuery, typeFilter, paymentFilter, statusFilter, dateFrom, dateTo, userRole]);
 
   const totalGross = filteredOrders.reduce((a, o) => a + o.total, 0);
   const totalTax = filteredOrders.reduce((a, o) => a + o.tax, 0);
@@ -109,10 +151,44 @@ const Sales: React.FC = () => {
 
   const handleSaveEdit = () => {
     if (!editOrder) return;
+    const changed: string[] = [];
+    if (editForm.customerName !== undefined && editForm.customerName !== editOrder.customerName) changed.push(`العميل: ${editOrder.customerName || '—'} -> ${editForm.customerName || '—'}`);
+    if (editForm.paymentMethod !== undefined && editForm.paymentMethod !== editOrder.paymentMethod) changed.push(`الدفع: ${paymentLabel(editOrder.paymentMethod)} -> ${paymentLabel(editForm.paymentMethod as any)}`);
+    if (editForm.status !== undefined && editForm.status !== editOrder.status) changed.push(`الحالة: ${statusConfig[editOrder.status]?.label || editOrder.status} -> ${statusConfig[editForm.status as string]?.label || String(editForm.status)}`);
+    if (editForm.type !== undefined && editForm.type !== editOrder.type) changed.push(`نوع الخدمة: ${editOrder.type === 'takeaway' ? 'تيك أواي' : 'عميل'} -> ${editForm.type === 'takeaway' ? 'تيك أواي' : 'عميل'}`);
+
     if (typeof updateOrder === 'function') {
       updateOrder(editOrder.id, editForm);
     }
+
+    if (changed.length > 0) {
+      const newLog: InvoiceEditLog = {
+        id: `edit_${Date.now()}`,
+        orderId: editOrder.id,
+        editedBy: user || 'مستخدم',
+        editedByRole: userRole || 'cashier',
+        editedAt: new Date().toISOString(),
+        changesSummary: changed.join(' | '),
+      };
+      const nextLogs = [newLog, ...invoiceEditLogs];
+      setInvoiceEditLogs(nextLogs);
+      writeSalesEdits(nextLogs);
+    }
+
     setEditOrder(null);
+  };
+
+  const visibleInvoiceEditLogs = useMemo(() => {
+    if (userRole === 'cashier') {
+      return invoiceEditLogs.filter(log => log.editedBy === (user || ''));
+    }
+    return invoiceEditLogs;
+  }, [invoiceEditLogs, userRole, user]);
+
+  const handleDeleteOrder = (order: Order) => {
+    if (window.confirm(`حذف فاتورة #${order.id}؟`)) {
+      deleteOrder(order.id);
+    }
   };
 
   const handleExportExcel = () => {
@@ -146,6 +222,12 @@ const Sales: React.FC = () => {
           <p className="text-secondary text-xs font-bold mt-0.5">إجمالي {filteredOrders.length} فاتورة</p>
         </div>
         <div className="flex gap-2">
+          <button
+            onClick={() => setShowEditsModal(true)}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-black transition-all bg-surface border-cardAccent text-secondary hover:text-textPrimary"
+          >
+            <History size={16} /> التعديلات
+          </button>
           <button
             onClick={() => setShowFilters(p => !p)}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-black transition-all ${showFilters ? 'bg-primary/10 border-primary text-primary' : 'bg-surface border-cardAccent text-secondary hover:text-textPrimary'}`}
@@ -343,6 +425,15 @@ const Sales: React.FC = () => {
                         >
                           <Edit3 size={15} />
                         </button>
+                        {userRole !== 'cashier' && (
+                          <button
+                            onClick={() => handleDeleteOrder(order)}
+                            title="حذف"
+                            className="p-2 bg-background border border-cardAccent text-secondary hover:text-red-500 hover:border-red-500/30 rounded-xl transition-all"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                         <button
                           onClick={() => handlePrint(order, 'thermal')}
                           title="طباعة"
@@ -393,6 +484,21 @@ const Sales: React.FC = () => {
                 <div className="flex justify-between text-xs text-secondary font-bold"><span>المجموع الجزئي</span><span>{viewOrder.subtotal.toFixed(2)} {currency}</span></div>
                 {viewOrder.tax > 0 && <div className="flex justify-between text-xs text-secondary font-bold"><span>ضريبة القيمة المضافة</span><span>{viewOrder.tax.toFixed(2)} {currency}</span></div>}
                 <div className="flex justify-between font-black text-textPrimary border-t border-cardAccent pt-2"><span>الإجمالي</span><span className="text-primary">{viewOrder.total.toFixed(2)} {currency}</span></div>
+                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-cardAccent/50">
+                  <div className="bg-surface rounded-xl p-3">
+                    <p className="text-[9px] text-secondary font-black uppercase mb-1">إجمالي الفاتورة</p>
+                    <p className="font-black text-xs text-textPrimary">{viewOrder.total.toFixed(2)} {currency}</p>
+                  </div>
+                  <div className="bg-surface rounded-xl p-3">
+                    <p className="text-[9px] text-secondary font-black uppercase mb-1">المبلغ المستلم</p>
+                    <p className="font-black text-xs text-accentGreen">{(viewOrder.amountReceived ?? viewOrder.total).toFixed(2)} {currency}</p>
+                  </div>
+                  <div className="bg-surface rounded-xl p-3">
+                    <p className="text-[9px] text-secondary font-black uppercase mb-1">المبلغ المتبقي</p>
+                    <p className="font-black text-xs text-orange-400">{Math.max(0, viewOrder.total - (viewOrder.amountReceived ?? viewOrder.total)).toFixed(2)} {currency}</p>
+                  </div>
+                </div>
+                <div className="flex justify-between text-xs text-secondary font-bold"><span>طريقة الدفع</span><span>{paymentLabel(viewOrder.paymentMethod)}</span></div>
               </div>
               {/* Meta */}
               <div className="grid grid-cols-2 gap-3">
@@ -475,6 +581,33 @@ const Sales: React.FC = () => {
               <Button variant="outline" onClick={() => setEditOrder(null)}>إلغاء</Button>
               <Button onClick={handleSaveEdit} className="gap-1"><Save size={14} /> حفظ التعديلات</Button>
             </div>
+          </Modal.Footer>
+        </Modal>
+      )}
+
+      {showEditsModal && (
+        <Modal isOpen={showEditsModal} onClose={() => setShowEditsModal(false)}>
+          <Modal.Header title="سجل تعديلات الفواتير" subtitle={userRole === 'cashier' ? 'تعديلاتك فقط' : 'كل التعديلات'} />
+          <Modal.Body>
+            {visibleInvoiceEditLogs.length === 0 ? (
+              <p className="text-secondary text-sm font-bold">لا توجد تعديلات مسجلة</p>
+            ) : (
+              <div className="space-y-2 max-h-[420px] overflow-y-auto">
+                {visibleInvoiceEditLogs.map(log => (
+                  <div key={log.id} className="bg-background border border-cardAccent rounded-xl p-3">
+                    <div className="flex items-center justify-between mb-1">
+                      <p className="font-black text-textPrimary text-sm">فاتورة #{log.orderId}</p>
+                      <p className="text-[10px] text-secondary font-bold">{new Date(log.editedAt).toLocaleString('ar-EG')}</p>
+                    </div>
+                    <p className="text-[11px] text-secondary font-bold mb-1">بواسطة: {log.editedBy} ({log.editedByRole === 'admin' ? 'مدير' : 'كاشير'})</p>
+                    <p className="text-xs text-textPrimary font-bold">{log.changesSummary}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Modal.Body>
+          <Modal.Footer>
+            <Button fullWidth onClick={() => setShowEditsModal(false)}>إغلاق</Button>
           </Modal.Footer>
         </Modal>
       )}

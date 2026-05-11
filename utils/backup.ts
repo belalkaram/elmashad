@@ -1,5 +1,5 @@
 /**
- * Backup Service for Smart Accountant POS
+ * Backup Service for M4D CAFE POS
  * Handles export and import of data via IPC (Electron) or browser download
  */
 

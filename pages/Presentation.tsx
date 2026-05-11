@@ -15,7 +15,7 @@ const Presentation: React.FC = () => {
   const slides = [
     {
       title: "نظرة عامة على المشروع",
-      subtitle: "Smart Accountant System V2.5",
+      subtitle: "M4D CAFE V2.5",
       description: "نظام إداري متكامل مصمم خصيصاً للمطاعم والمنشآت التجارية، يجمع بين البساطة في الاستخدام والتعقيد الهندسي في المعالجة.",
       icon: LayoutDashboard,
       color: "from-orange-400 to-red-500",

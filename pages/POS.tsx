@@ -37,7 +37,7 @@ const POS: React.FC = () => {
   } = useCartStore();
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
-  const [orderType, setOrderType] = useState<'takeaway' | 'customer'>('takeaway');
+  const [orderType, setOrderType] = useState<'takeaway' | 'customer'>('customer');
   const [cashReceived, setCashReceived] = useState<string>('');
   const [isCompactView, setIsCompactView] = useState(settings.defaultCompactView || false);
 
@@ -86,6 +86,9 @@ const POS: React.FC = () => {
   useEffect(() => {
     if (orderType !== 'customer') {
       setSelectedCustomerId(''); setSelectedCustomerName(''); setCustomerSearch('');
+      setShowCustomerDropdown(false);
+    } else {
+      setShowCustomerDropdown(true);
     }
   }, [orderType]);
 
@@ -165,8 +168,9 @@ const POS: React.FC = () => {
       type: orderType,
       customerId: selectedCustomerId || undefined,
       customerName: selectedCustomerName || undefined,
-      status: 'pending',
+      status: 'completed',
       createdAt: new Date().toISOString(),
+      completedAt: new Date().toISOString(),
       performedBy: { name: user || 'Anonymous', role: userRole || 'Unknown' }
     };
     addOrder(order);
@@ -270,7 +274,7 @@ const POS: React.FC = () => {
       </div>
 
       {/* ───── Right: Cart Sidebar ───── */}
-      <div className="w-full lg:w-[280px] bg-surface border-l border-cardAccent flex flex-col no-print shadow-xl overflow-hidden shrink-0 rounded-t-[28px] lg:rounded-none">
+      <div className="w-full lg:w-[380px] bg-surface border-l border-cardAccent flex flex-col no-print shadow-xl overflow-hidden shrink-0 rounded-t-[28px] lg:rounded-none">
 
         {/* Cart Header */}
         <div className="p-3 border-b border-cardAccent flex items-center justify-between bg-background/20 shrink-0">
@@ -306,32 +310,32 @@ const POS: React.FC = () => {
 
         {/* Order Type */}
         <div className="p-2 bg-background/50 shrink-0">
-          <div className="grid grid-cols-2 gap-1 bg-background p-1 rounded-[12px] border border-cardAccent">
+          <div className="grid grid-cols-2 gap-2 bg-background p-1.5 rounded-[16px] border border-cardAccent">
             <button onClick={() => setOrderType('takeaway')}
-              className={`flex items-center justify-center py-1.5 px-2 rounded-[8px] transition-all gap-1 ${orderType === 'takeaway' ? 'bg-primary text-background shadow font-black' : 'text-secondary'}`}>
-              <ShoppingBag size={11} /><span className="text-[10px] font-black">تيك أواي</span>
+              className={`flex items-center justify-center py-3 px-2 rounded-xl transition-all gap-2 ${orderType === 'takeaway' ? 'bg-primary text-background shadow font-black' : 'text-secondary'}`}>
+              <ShoppingBag size={18} /><span className="text-sm font-black">تيك أواي</span>
             </button>
             <button onClick={() => setOrderType('customer')}
-              className={`flex items-center justify-center py-1.5 px-2 rounded-[8px] transition-all gap-1 ${orderType === 'customer' ? 'bg-accentBlue text-background shadow font-black' : 'text-secondary'}`}>
-              <User size={11} /><span className="text-[10px] font-black">عميل</span>
+              className={`flex items-center justify-center py-3 px-2 rounded-xl transition-all gap-2 ${orderType === 'customer' ? 'bg-accentBlue text-background shadow font-black' : 'text-secondary'}`}>
+              <User size={18} /><span className="text-sm font-black">عميل</span>
             </button>
           </div>
         </div>
 
         {/* Customer Selector */}
         {orderType === 'customer' && (
-          <div className="px-2.5 py-2 border-b border-cardAccent bg-accentBlue/5 shrink-0">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[9px] font-black text-secondary uppercase">العميل</span>
+          <div className="px-3 py-2.5 border-b border-cardAccent bg-accentBlue/5 shrink-0">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-black text-secondary uppercase">العميل</span>
               <button onClick={() => { setShowNewCustomerModal(true); setNewCustomerName(''); setNewCustomerPhone(''); }}
-                className="text-[9px] font-black text-accentBlue hover:underline flex items-center gap-0.5">
-                <UserPlus size={9} /> جديد
+                className="text-xs font-black text-accentBlue hover:underline flex items-center gap-1">
+                <UserPlus size={14} /> جديد
               </button>
             </div>
             <div className="relative">
-              <Search size={9} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-secondary" />
+              <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-secondary" />
               <input
-                className="w-full pr-7 pl-2 py-1.5 bg-background border border-cardAccent rounded-lg text-[10px] font-bold text-textPrimary outline-none focus:border-accentBlue"
+                className="w-full h-11 pr-10 pl-3 bg-background border-2 border-cardAccent rounded-xl text-sm font-bold text-textPrimary outline-none focus:border-accentBlue"
                 placeholder="ابحث عن عميل..."
                 value={customerSearch}
                 onChange={e => { setCustomerSearch(e.target.value); setShowCustomerDropdown(true); if (!e.target.value) { setSelectedCustomerId(''); setSelectedCustomerName(''); } }}
@@ -339,28 +343,28 @@ const POS: React.FC = () => {
               />
               {selectedCustomerId && (
                 <button onClick={() => { setSelectedCustomerId(''); setSelectedCustomerName(''); setCustomerSearch(''); }} className="absolute left-2 top-1/2 -translate-y-1/2 text-secondary hover:text-red-400">
-                  <X size={9} />
+                  <X size={13} />
                 </button>
               )}
             </div>
-            {showCustomerDropdown && customerSearch && filteredCustomers.length > 0 && (
+            {showCustomerDropdown && filteredCustomers.length > 0 && (
               <div className="mt-1 bg-background border border-cardAccent rounded-lg overflow-hidden shadow-lg z-50 relative">
                 {filteredCustomers.map(c => (
                   <button key={c.id} onClick={() => handleSelectCustomer(c.id, c.name)}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-right hover:bg-cardAccent">
-                    <User size={9} className="text-accentBlue shrink-0" />
+                    className="w-full flex items-center gap-2 px-3 py-2.5 text-right hover:bg-cardAccent">
+                    <User size={14} className="text-accentBlue shrink-0" />
                     <div className="min-w-0">
-                      <p className="text-[10px] font-black text-textPrimary truncate">{c.name}</p>
-                      {c.phone && <p className="text-[8px] text-secondary">{c.phone}</p>}
+                      <p className="text-sm font-black text-textPrimary truncate">{c.name}</p>
+                      {c.phone && <p className="text-[11px] text-secondary">{c.phone}</p>}
                     </div>
                   </button>
                 ))}
               </div>
             )}
             {selectedCustomerId && (
-              <div className="mt-1 flex items-center gap-1 bg-accentBlue/10 rounded-md px-2 py-1">
-                <CheckCircle2 size={9} className="text-accentBlue" />
-                <span className="text-[9px] font-black text-accentBlue">{selectedCustomerName}</span>
+              <div className="mt-2 flex items-center gap-1.5 bg-accentBlue/10 rounded-lg px-3 py-2">
+                <CheckCircle2 size={14} className="text-accentBlue" />
+                <span className="text-xs font-black text-accentBlue">{selectedCustomerName}</span>
               </div>
             )}
           </div>
@@ -402,33 +406,34 @@ const POS: React.FC = () => {
         </div>
 
         {/* Totals & Payment */}
-        <div className="p-3 bg-background/80 border-t border-cardAccent space-y-2.5 shrink-0">
+        <div className="p-4 bg-background/80 border-t border-cardAccent space-y-3.5 shrink-0">
           <div className="space-y-0.5">
-            <div className="flex justify-between text-secondary text-[9px] font-bold">
+            <div className="flex justify-between text-secondary text-xs font-bold">
               <span>المجموع</span><span>{subtotal.toFixed(2)} {currency}</span>
             </div>
             {tax > 0 && (
-              <div className="flex justify-between text-secondary text-[9px] font-bold">
+              <div className="flex justify-between text-secondary text-xs font-bold">
                 <span>الضريبة</span><span>{tax.toFixed(2)} {currency}</span>
               </div>
             )}
-            <div className="flex justify-between text-sm font-black text-textPrimary pt-1.5 border-t border-cardAccent/30">
+            <div className="flex justify-between text-lg font-black text-textPrimary pt-2 border-t border-cardAccent/30">
               <span className="text-primary">الإجمالي</span>
               <span className="text-primary">{total.toFixed(2)} <span className="text-[9px] opacity-50">{currency}</span></span>
             </div>
           </div>
 
           {/* Cash received input */}
-          <div>
+            <div className="relative">
+              <Coins size={16} className="absolute right-4 top-1/2 -translate-y-1/2 text-accentGreen" />
             <input
               type="number"
               placeholder="المبلغ المستلم (نقدي)..."
-              className="w-full h-8 px-3 bg-background border border-cardAccent rounded-lg text-sm font-black text-accentGreen placeholder:text-[9px] outline-none text-center"
+                className="w-full h-11 pr-11 pl-4 bg-background border-2 border-cardAccent rounded-xl text-base font-black text-accentGreen placeholder:text-xs outline-none text-center focus:border-accentGreen"
               value={cashReceived}
               onChange={e => setCashReceived(e.target.value)}
             />
             {cashReceived && receivedNum > total && (
-              <div className="text-center text-[9px] font-black text-accentGreen mt-1">
+                <div className="text-center text-xs font-black text-accentGreen mt-1.5">
                 الباقي: {changeAmount.toFixed(2)} {currency}
               </div>
             )}
@@ -439,23 +444,23 @@ const POS: React.FC = () => {
             <button
               disabled={cart.length === 0}
               onClick={() => finalizeOrder('cash')}
-              className="flex flex-col items-center justify-center py-2.5 bg-accentGreen text-background rounded-xl font-black text-[10px] shadow-sm active:scale-95 disabled:opacity-30 gap-1"
+              className="flex flex-col items-center justify-center py-2.5 bg-accentGreen text-background rounded-xl font-black text-xs shadow-sm active:scale-95 disabled:opacity-30 gap-1"
             >
-              <Banknote size={15} /> نقدي
+              <Banknote size={16} /> نقدي
             </button>
             <button
               disabled={cart.length === 0}
               onClick={() => finalizeOrder('instapay')}
-              className="flex flex-col items-center justify-center py-2.5 bg-accentBlue text-background rounded-xl font-black text-[10px] shadow-sm active:scale-95 disabled:opacity-30 gap-1"
+              className="flex flex-col items-center justify-center py-2.5 bg-accentBlue text-background rounded-xl font-black text-xs shadow-sm active:scale-95 disabled:opacity-30 gap-1"
             >
-              <Smartphone size={15} /> InstaPay
+              <Smartphone size={16} /> InstaPay
             </button>
             <button
               disabled={cart.length === 0}
               onClick={() => finalizeOrder('credit')}
-              className="flex flex-col items-center justify-center py-2.5 bg-orange-400 text-background rounded-xl font-black text-[10px] shadow-sm active:scale-95 disabled:opacity-30 gap-1"
+              className="flex flex-col items-center justify-center py-2.5 bg-orange-400 text-background rounded-xl font-black text-xs shadow-sm active:scale-95 disabled:opacity-30 gap-1"
             >
-              <CreditCard size={15} /> آجل
+              <CreditCard size={16} /> آجل
             </button>
           </div>
         </div>
@@ -514,7 +519,7 @@ const POS: React.FC = () => {
         <Modal isOpen onClose={() => setNoteModal({ show: false, value: '' })}>
           <Modal.Header title="إضافة ملاحظة" />
           <Modal.Body>
-            <Input autoFocus placeholder="مثلاً: بدون سكر..." className="h-14 text-base font-bold"
+            <Input autoFocus placeholder="مثلاً: بدون سكر..." className="h-11 text-sm font-bold"
               value={noteModal.value} onChange={e => setNoteModal({ ...noteModal, value: e.target.value })} />
           </Modal.Body>
           <Modal.Footer>
@@ -618,12 +623,12 @@ const POS: React.FC = () => {
             <div className="space-y-4">
               <div>
                 <label className="text-xs font-black text-secondary uppercase block mb-1.5">اسم العميل *</label>
-                <input autoFocus className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
+                <input autoFocus className="w-full h-11 px-3 bg-background border-2 border-cardAccent rounded-xl text-sm text-textPrimary font-bold outline-none focus:border-primary"
                   placeholder="اسم العميل..." value={newCustomerName} onChange={e => setNewCustomerName(e.target.value)} />
               </div>
               <div>
                 <label className="text-xs font-black text-secondary uppercase block mb-1.5">رقم الهاتف</label>
-                <input className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
+                <input className="w-full h-11 px-3 bg-background border-2 border-cardAccent rounded-xl text-sm text-textPrimary font-bold outline-none focus:border-primary"
                   placeholder="05xxxxxxxx" value={newCustomerPhone} onChange={e => setNewCustomerPhone(e.target.value)} />
               </div>
             </div>
@@ -674,7 +679,7 @@ const POS: React.FC = () => {
           <Modal.Body>
             <div className="space-y-3">
               <label className="text-[10px] font-black text-secondary uppercase block">عهدة البداية</label>
-              <input type="number" autoFocus className="w-full p-4 bg-background border border-cardAccent rounded-xl text-textPrimary font-black text-2xl text-center outline-none"
+              <input type="number" autoFocus className="w-full h-12 px-3 bg-background border-2 border-cardAccent rounded-xl text-textPrimary font-black text-2xl text-center outline-none"
                 value={shiftStartBalance || ''} onChange={e => setShiftStartBalance(Number(e.target.value))} />
             </div>
           </Modal.Body>

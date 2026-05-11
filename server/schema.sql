@@ -1,4 +1,4 @@
--- Smart Accountant POS — PostgreSQL Schema (Neon)
+-- M4D CAFE POS — PostgreSQL Schema (Neon)
 
 CREATE TABLE IF NOT EXISTS categories (
   id VARCHAR(100) PRIMARY KEY,

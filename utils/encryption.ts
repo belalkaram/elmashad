@@ -1,5 +1,5 @@
 /**
- * Encryption Utility for Smart Accountant POS
+ * Encryption Utility for M4D CAFE POS
  * Uses AES-256-GCM for secure encryption
  */
 

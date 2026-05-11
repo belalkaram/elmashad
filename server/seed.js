@@ -6,8 +6,8 @@ async function seedDatabase() {
     INSERT INTO app_settings (id, data) VALUES (1, $1)
     ON CONFLICT (id) DO NOTHING
   `, [JSON.stringify({
-    restaurantNameEn: "Smart Gourmet",
-    restaurantNameAr: "سمارت جورميه",
+    restaurantNameEn: "M4D CAFE",
+    restaurantNameAr: "M4D CAFE",
     branchNameAr: "الفرع الرئيسي",
     taxId: "123-456-789",
     addressAr: "15 شارع الجمهورية، القاهرة",
@@ -21,8 +21,8 @@ async function seedDatabase() {
     autoBackup: true,
     defaultAutoPrint: true,
     defaultCompactView: false,
-    adminUsername: "admin",
-    adminPassword: "123456"
+    adminUsername: "elmashad",
+    adminPassword: "elmashad@123"
   })]);
 
   // Categories
@@ -145,8 +145,8 @@ async function seedDatabase() {
     { id: 'ps1', name: 'PlayStation 1', type: 'playstation', hourlyRate: 20, status: 'available' },
     { id: 'ps2', name: 'PlayStation 2', type: 'playstation', hourlyRate: 20, status: 'available' },
     { id: 'ps3', name: 'PlayStation 3', type: 'playstation', hourlyRate: 25, status: 'available' },
-    { id: 'bil1', name: 'طاولة البلياردو 1', type: 'billiard', hourlyRate: 30, status: 'available' },
-    { id: 'bil2', name: 'طاولة البلياردو 2', type: 'billiard', hourlyRate: 30, status: 'available' },
+    { id: 'bil1', name: 'طاولة البينج 1', type: 'billiard', hourlyRate: 30, status: 'available' },
+    { id: 'bil2', name: 'طاولة البينج 2', type: 'billiard', hourlyRate: 30, status: 'available' },
   ];
   for (const d of gamingDevices) {
     await query('INSERT INTO gaming_devices (id, name, type, hourly_rate, status) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',

@@ -34,7 +34,7 @@ const Login: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-6 font-cairo">
+    <div className="min-h-screen bg-background flex items-center justify-center p-6 font-cairo overflow-y-auto custom-scrollbar">
       {/* Decorative Background Elements */}
       <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-primary/5 rounded-full blur-[100px] pointer-events-none" />
       <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-accentBlue/5 rounded-full blur-[100px] pointer-events-none" />
@@ -44,7 +44,7 @@ const Login: React.FC = () => {
           <div className="w-20 h-20 bg-primary/10 rounded-[24px] flex items-center justify-center mx-auto mb-8 text-primary shadow-xl border border-primary/20 glow-primary">
             <Terminal size={40} />
           </div>
-          <h2 className="text-4xl font-black text-white mb-2 tracking-tight">برنامج المحاسب</h2>
+          <h2 className="text-4xl font-black text-white mb-2 tracking-tight">M4D CAFE</h2>
           <p className="text-secondary font-bold text-sm uppercase tracking-widest">{t('signInMsg')}</p>
         </div>
 
@@ -94,13 +94,7 @@ const Login: React.FC = () => {
             V 2.5 PREMIUM ACCOUNTING SYSTEM
           </p>
 
-          <button
-            type='button'
-            onClick={() => (window as any).ipcRenderer?.invoke('open-data-folder')}
-            className="w-full text-[10px] text-blue-500 hover:text-blue-400 mt-2 opacity-50 hover:opacity-100 transition-opacity"
-          >
-            فتح مجلد البيانات (للصيانة)
-          </button>
+          
         </form>
       </div>
     </div>

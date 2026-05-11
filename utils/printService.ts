@@ -494,7 +494,7 @@ export function printDocument(options: PrintOptions) {
         ` : ''}
         
         <div class="print-footer">
-          <p>${footerNote || 'Smart Gourmet POS System'} © ${new Date().getFullYear()}</p>
+          <p>${footerNote || 'M4D CAFE POS System'} © ${new Date().getFullYear()}</p>
         </div>
       </div>
       
@@ -684,6 +684,9 @@ export function printTaxInvoiceA4(options: {
   qrValue: string;
 }) {
   const { order, settings, currency, language, qrValue } = options;
+  const amountReceived = order.amountReceived ?? order.total;
+  const remainingAmount = Math.max(0, order.total - amountReceived);
+  const paymentMethodLabel = order.paymentMethod === 'cash' ? 'نقداً' : order.paymentMethod === 'instapay' ? 'InstaPay' : 'آجل';
 
   const printWindow = window.open('', '_blank', 'width=800,height=600');
   if (!printWindow) {
@@ -722,7 +725,7 @@ export function printTaxInvoiceA4(options: {
         <div class="invoice-info-group">
           <h4>معلومات إضافية</h4>
           <p>نوع الخدمة: ${order.type === 'takeaway' ? 'تيك أواي' : 'عميل'}</p>
-          <p>طريقة الدفع: ${order.paymentMethod === 'cash' ? 'نقداً' : order.paymentMethod === 'instapay' ? 'InstaPay' : 'آجل'}</p>
+          <p>طريقة الدفع: ${paymentMethodLabel}</p>
           <p>الموظف: ${order.performedBy?.name || 'غير محدد'}</p>
         </div>
       </div>
@@ -775,12 +778,24 @@ export function printTaxInvoiceA4(options: {
           <span>الإجمالي النهائي:</span>
           <span>${order.total.toFixed(2)} ${currency}</span>
         </div>
+        <div class="invoice-total-row">
+          <span>المبلغ المستلم:</span>
+          <span>${amountReceived.toFixed(2)} ${currency}</span>
+        </div>
+        <div class="invoice-total-row">
+          <span>المبلغ المتبقي:</span>
+          <span>${remainingAmount.toFixed(2)} ${currency}</span>
+        </div>
+        <div class="invoice-total-row">
+          <span>طريقة الدفع:</span>
+          <span>${paymentMethodLabel}</span>
+        </div>
       </div>
       
       <div class="invoice-footer">
         <p style="font-size: 10px; color: #666;">* جميع الأسعار تشمل ضريبة القيمة المضافة</p>
         <div class="invoice-thanks">شكراً لزيارتكم ✨</div>
-        <div class="invoice-powered">Smart Gourmet POS System © ${new Date().getFullYear()}</div>
+        <div class="invoice-powered">M4D CAFE POS System © ${new Date().getFullYear()}</div>
       </div>
       
       <script>
@@ -806,6 +821,9 @@ export function printThermalReceipt(options: {
   qrValue: string;
 }) {
   const { order, settings, currency, language, qrValue } = options;
+  const amountReceived = order.amountReceived ?? order.total;
+  const remainingAmount = Math.max(0, order.total - amountReceived);
+  const paymentMethodLabel = order.paymentMethod === 'cash' ? 'نقدي' : order.paymentMethod === 'instapay' ? 'InstaPay' : 'آجل';
 
   const printWindow = window.open('', '_blank', 'width=320,height=600');
   if (!printWindow) {
@@ -873,6 +891,18 @@ export function printThermalReceipt(options: {
             <span>الضريبة:</span>
             <span>${order.tax.toFixed(2)}</span>
           </div>
+          <div class="receipt-total-row">
+            <span>طريقة الدفع:</span>
+            <span>${paymentMethodLabel}</span>
+          </div>
+          <div class="receipt-total-row">
+            <span>المستلم:</span>
+            <span>${amountReceived.toFixed(2)}</span>
+          </div>
+          <div class="receipt-total-row">
+            <span>المتبقي:</span>
+            <span>${remainingAmount.toFixed(2)}</span>
+          </div>
         </div>
         
         <div class="receipt-grand-total">
@@ -881,7 +911,7 @@ export function printThermalReceipt(options: {
         
         <div class="receipt-footer">
           <p>شكراً لزيارتكم</p>
-          <p>Smart Gourmet POS</p>
+          <p>M4D CAFE POS</p>
         </div>
       </div>
       

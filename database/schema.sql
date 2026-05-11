@@ -1,4 +1,4 @@
--- Smart Accountant POS Database Schema
+-- M4D CAFE POS Database Schema
 -- SQLite Database
 
 -- Categories Table
@@ -228,8 +228,8 @@ CREATE TABLE IF NOT EXISTS notifications (
 -- Settings (Single row table)
 CREATE TABLE IF NOT EXISTS settings (
     id INTEGER PRIMARY KEY DEFAULT 1,
-    restaurant_name_en TEXT DEFAULT 'Smart Gourmet',
-    restaurant_name_ar TEXT DEFAULT 'سمارت جورميه',
+    restaurant_name_en TEXT DEFAULT 'M4D CAFE',
+    restaurant_name_ar TEXT DEFAULT 'M4D CAFE',
     branch_name_ar TEXT DEFAULT 'الفرع الرئيسي',
     tax_id TEXT,
     address_ar TEXT,
@@ -243,7 +243,7 @@ CREATE TABLE IF NOT EXISTS settings (
     auto_backup INTEGER DEFAULT 1,
     default_auto_print INTEGER DEFAULT 1,
     default_compact_view INTEGER DEFAULT 0,
-    admin_username TEXT DEFAULT 'admin',
+    admin_username TEXT DEFAULT 'elmashad',
     admin_password_encrypted TEXT, -- Encrypted
     updated_at TEXT DEFAULT (datetime('now'))
 );

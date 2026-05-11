@@ -111,6 +111,6 @@ export const useCartStore = create<CartState>()(
         heldOrders: state.heldOrders.map(o => o.id === id ? { ...o, ...updates } : o)
       })),
     }),
-    { name: 'smart-pos-cart-storage-v3' }
+    { name: 'elmashad-cafe-cart-storage-v3' }
   )
 );

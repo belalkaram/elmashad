@@ -13,6 +13,15 @@ interface ReceiptTemplateProps {
 }
 
 export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({ order, settings, currency, language, t }) => {
+    const paymentLabels: Record<string, string> = {
+        cash: 'نقدي',
+        instapay: 'InstaPay',
+        credit: 'آجل'
+    };
+    const amountReceived = order.amountReceived ?? order.total;
+    const remainingAmount = Math.max(0, order.total - amountReceived);
+    const changeAmount = order.changeAmount ?? Math.max(0, amountReceived - order.total);
+
     const qrValue = generateZatcaBase64(
         settings.restaurantNameAr,
         settings.taxId,
@@ -47,7 +56,8 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({ order, setting
                 </div>
                 <div className="flex justify-between"><span className="!text-gray-600">تاريخ العملية:</span><span className="!text-black font-bold">{new Date(order.createdAt).toLocaleDateString('ar-EG')} {new Date(order.createdAt).toLocaleTimeString('ar-EG')}</span></div>
                 <div className="flex justify-between"><span className="!text-gray-600">نوع الخدمة:</span><span className="font-bold !text-black">{t(order.type)}</span></div>
-                <div className="flex justify-between"><span className="!text-gray-600">طريقة السداد:</span><span className="font-bold !text-black">{t(order.paymentMethod as any)}</span></div>
+                <div className="flex justify-between"><span className="!text-gray-600">طريقة السداد:</span><span className="font-bold !text-black">{paymentLabels[order.paymentMethod] || t(order.paymentMethod as any)}</span></div>
+                {order.customerName && <div className="flex justify-between"><span className="!text-gray-600">العميل:</span><span className="font-bold !text-black">{order.customerName}</span></div>}
             </div>
 
             {/* Items Table */}
@@ -80,9 +90,20 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({ order, setting
                 <div className="flex justify-between font-bold"><span className="!text-gray-600 text-xs">ضريبة القيمة المضافة (شاملة):</span><span className="!text-black">{order.tax.toFixed(2)}</span></div>
                 
                 <div className="flex justify-between text-2xl font-black pt-3 border-t-2 border-black mt-2">
-                    <span className="!text-black">الصافي النهائي:</span>
+                    <span className="!text-black">إجمالي الفاتورة:</span>
                     <span className="!text-black">{order.total.toFixed(2)} <span className="text-xs">{currency}</span></span>
                 </div>
+                <div className="grid grid-cols-2 gap-2 pt-2">
+                    <div className="border border-gray-300 rounded-md p-2">
+                        <p className="text-[10px] !text-gray-600 font-bold">المبلغ المستلم</p>
+                        <p className="text-base font-black !text-black">{amountReceived.toFixed(2)} {currency}</p>
+                    </div>
+                    <div className="border border-gray-300 rounded-md p-2">
+                        <p className="text-[10px] !text-gray-600 font-bold">المبلغ المتبقي</p>
+                        <p className="text-base font-black !text-black">{remainingAmount.toFixed(2)} {currency}</p>
+                    </div>
+                </div>
+                {changeAmount > 0 && <div className="flex justify-between font-bold"><span className="!text-gray-600 text-xs">الباقي للعميل:</span><span className="!text-black">{changeAmount.toFixed(2)} {currency}</span></div>}
                 <p className="text-[10px] text-center !text-gray-500 font-bold">* جميع الأسعار تشمل ضريبة القيمة المضافة {(settings.taxRate * 100)}%</p>
             </div>
 
@@ -94,7 +115,7 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({ order, setting
             {/* Footer */}
             <div className="text-center mt-6 space-y-1 border-t border-gray-100 pt-4 italic">
                 <p className="text-[12px] font-black !text-black">{t('thankYou')}</p>
-                <p className="text-[8px] !text-gray-400 font-bold uppercase tracking-widest">Powered by Smart Gourmet Systems</p>
+                <p className="text-[8px] !text-gray-400 font-bold uppercase tracking-widest">Powered by M4D CAFE Systems</p>
             </div>
         </div>
     );

@@ -25,7 +25,7 @@ interface PosDB extends DBSchema {
   meta: { key: string; value: { id: string; key: string; value: unknown } };
 }
 
-const DB_NAME = 'smart-pos-offline';
+const DB_NAME = 'elmashad-cafe-offline';
 const DB_VERSION = 1;
 
 let dbPromise: Promise<IDBPDatabase<PosDB>> | null = null;
