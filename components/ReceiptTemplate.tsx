@@ -75,6 +75,7 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({ order, setting
                             <td className="py-2">
                                 <div className="font-black !text-black">{language === 'ar' ? item.nameAr : item.nameEn}</div>
                                 {item.selectedVariant && <div className="text-[9px] !text-gray-500 font-bold">({item.selectedVariant.nameAr})</div>}
+                                {item.notes && <div className="text-[9px] !text-amber-700 font-bold italic">ملاحظة: {item.notes}</div>}
                             </td>
                             <td className="py-2 text-center !text-black font-bold">{item.quantity}</td>
                             <td className="py-2 text-left font-black !text-black">{(item.totalItemPrice * item.quantity).toFixed(2)}</td>

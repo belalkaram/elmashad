@@ -16,7 +16,7 @@ export interface HeldOrder {
 interface CartState {
   cart: CartItem[];
   heldOrders: HeldOrder[];
-  addToCart: (item: MenuItem, variant: ProductVariant | null, addons: ProductAddon[]) => void;
+  addToCart: (item: MenuItem, variant: ProductVariant | null, addons: ProductAddon[], note?: string) => void;
   removeFromCart: (index: number) => void;
   updateQuantity: (index: number, delta: number) => void;
   updateItemNote: (index: number, note: string) => void;
@@ -33,7 +33,7 @@ export const useCartStore = create<CartState>()(
       cart: [],
       heldOrders: [],
 
-      addToCart: (item, variant, addons) => set((state) => {
+      addToCart: (item, variant, addons, note = '') => set((state) => {
         const itemPrice = variant ? variant.price : item.basePrice;
         const addonsPrice = addons.reduce((sum, a) => sum + a.price, 0);
         const finalPrice = itemPrice + addonsPrice;
@@ -41,7 +41,8 @@ export const useCartStore = create<CartState>()(
         const existingIdx = state.cart.findIndex(i =>
           i.id === item.id &&
           i.selectedVariant?.id === variant?.id &&
-          JSON.stringify(i.selectedAddons.map(a => a.id).sort()) === JSON.stringify(addons.map(a => a.id).sort())
+          JSON.stringify(i.selectedAddons.map(a => a.id).sort()) === JSON.stringify(addons.map(a => a.id).sort()) &&
+          (i.notes || '') === note
         );
 
         if (existingIdx > -1) {
@@ -53,7 +54,7 @@ export const useCartStore = create<CartState>()(
         const newItem: CartItem = {
           ...item,
           quantity: 1,
-          notes: '',
+          notes: note,
           selectedVariant: variant || undefined,
           selectedAddons: addons,
           totalItemPrice: finalPrice

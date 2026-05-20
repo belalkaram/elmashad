@@ -22,6 +22,8 @@ import { printTaxInvoiceA4, printThermalReceipt } from '../utils/printService';
 import { generateZatcaBase64 } from '../utils/zatca';
 import { api } from '../services/api';
 
+const NEW_ORDER_BEEP_KEY = 'elmashad-last-qr-order-beep';
+
 const CATEGORY_COLORS = [
   '#FF9F43', '#28C76F', '#374151', '#EA5455',
   '#7367F0', '#F1C40F', '#E91E63', '#009688', '#607D8B', '#9C27B0'
@@ -45,6 +47,35 @@ const POS: React.FC = () => {
   const [mobileStep, setMobileStep] = useState<1 | 2 | 3>(1);
 
   const [showCustomerOrdersModal, setShowCustomerOrdersModal] = useState(false);
+  const seenCustomerOrderIdsRef = useRef<Set<string>>(new Set());
+  const initializedCustomerOrdersRef = useRef(false);
+
+  const playNewOrderBeep = () => {
+    try {
+      const AudioContextCtor = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioContextCtor) return;
+      const context = new AudioContextCtor();
+      const oscillator = context.createOscillator();
+      const gainNode = context.createGain();
+
+      oscillator.type = 'sine';
+      oscillator.frequency.value = 880;
+      gainNode.gain.value = 0.0001;
+
+      oscillator.connect(gainNode);
+      gainNode.connect(context.destination);
+      oscillator.start();
+
+      gainNode.gain.exponentialRampToValueAtTime(0.18, context.currentTime + 0.02);
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.28);
+      oscillator.stop(context.currentTime + 0.32);
+
+      oscillator.onended = () => context.close().catch(() => {});
+      localStorage.setItem(NEW_ORDER_BEEP_KEY, Date.now().toString());
+    } catch {
+      // Ignore audio failures on browsers that block playback until user gesture.
+    }
+  };
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -52,6 +83,26 @@ const POS: React.FC = () => {
     }, 4000);
     return () => clearInterval(interval);
   }, [refreshCustomerOrders]);
+
+  useEffect(() => {
+    const currentIds = new Set(customerOrders.map(order => order.id));
+
+    if (!initializedCustomerOrdersRef.current) {
+      seenCustomerOrderIdsRef.current = currentIds;
+      initializedCustomerOrdersRef.current = true;
+      return;
+    }
+
+    const hasNewPendingOrder = customerOrders.some(order =>
+      order.status === 'pending' && !seenCustomerOrderIdsRef.current.has(order.id)
+    );
+
+    if (hasNewPendingOrder) {
+      playNewOrderBeep();
+    }
+
+    seenCustomerOrderIdsRef.current = currentIds;
+  }, [customerOrders]);
 
   // Customer
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
@@ -259,7 +310,7 @@ const POS: React.FC = () => {
     try {
       clearCart();
       order.items.forEach((i: any) => {
-        addToCart(i, i.selectedVariant || null, i.selectedAddons || []);
+        addToCart(i, i.selectedVariant || null, i.selectedAddons || [], i.notes || '');
       });
       setOrderType('customer');
       
@@ -1017,7 +1068,7 @@ const POS: React.FC = () => {
                                   {item.selectedAddons && item.selectedAddons.map((ad: any, aIdx: number) => (
                                     <p key={aIdx} className="text-[10px] text-secondary">+ {language === 'ar' ? ad.nameAr : ad.nameEn}</p>
                                   ))}
-                                  {item.note && <p className="text-[10px] text-amber-500 font-bold">ملاحظة: {item.note}</p>}
+                                  {item.notes && <p className="text-[10px] text-amber-500 font-bold">ملاحظة: {item.notes}</p>}
                                 </div>
                                 <span className="font-black text-primary">{(item.total || 0).toFixed(2)} {currency}</span>
                               </div>
@@ -1026,7 +1077,7 @@ const POS: React.FC = () => {
 
                           <div className="flex items-center justify-between pt-1">
                             <span className="text-sm font-black text-textPrimary">
-                              {language === 'ar' ? 'الإجمالي:' : 'Total:'} <span className="text-primary">{(order.totalAmount || 0).toFixed(2)} {currency}</span>
+                              {language === 'ar' ? 'الإجمالي:' : 'Total:'} <span className="text-primary">{(order.total || 0).toFixed(2)} {currency}</span>
                             </span>
                           </div>
 
@@ -1089,7 +1140,7 @@ const POS: React.FC = () => {
                                   {item.selectedAddons && item.selectedAddons.map((ad: any, aIdx: number) => (
                                     <p key={aIdx} className="text-[10px] text-secondary">+ {language === 'ar' ? ad.nameAr : ad.nameEn}</p>
                                   ))}
-                                  {item.note && <p className="text-[10px] text-amber-500 font-bold">ملاحظة: {item.note}</p>}
+                                  {item.notes && <p className="text-[10px] text-amber-500 font-bold">ملاحظة: {item.notes}</p>}
                                 </div>
                                 <span className="font-black text-primary">{(item.total || 0).toFixed(2)} {currency}</span>
                               </div>
@@ -1098,7 +1149,7 @@ const POS: React.FC = () => {
 
                           <div className="flex items-center justify-between pt-1">
                             <span className="text-sm font-black text-textPrimary">
-                              {language === 'ar' ? 'الإجمالي:' : 'Total:'} <span className="text-primary">{(order.totalAmount || 0).toFixed(2)} {currency}</span>
+                              {language === 'ar' ? 'الإجمالي:' : 'Total:'} <span className="text-primary">{(order.total || 0).toFixed(2)} {currency}</span>
                             </span>
                           </div>
 

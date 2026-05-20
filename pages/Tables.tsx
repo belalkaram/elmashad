@@ -88,7 +88,7 @@ const Tables: React.FC = () => {
     try {
       clearCart();
       order.items.forEach((i: any) => {
-        addToCart(i, i.selectedVariant || null, i.selectedAddons || []);
+        addToCart(i, i.selectedVariant || null, i.selectedAddons || [], i.notes || '');
       });
       await api.customerOrders.update(order.id, { status: 'completed' });
       addToast(language === 'ar' ? 'تم تحويل الطلب إلى شاشة البيع بنجاح' : 'Order converted to cart', 'success');
