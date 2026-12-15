@@ -4,8 +4,12 @@ import {
   AttendanceRecord, Loan, Shift, AppSettings, Notification, Table,
   GamingDevice, GamingSession, CustomerOrder
 } from '../types';
+import type { StoreConfig } from '../core/modules.mjs';
 
 const BASE = '/api';
+
+/** The super admin closed the store or the section this write belongs to. */
+export class FeatureBlockedError extends Error {}
 
 async function http<T>(path: string, options?: RequestInit): Promise<T> {
   let res: Response;
@@ -21,6 +25,11 @@ async function http<T>(path: string, options?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     const err = await res.text();
+    if (res.status === 403) {
+      let body: { code?: string; error?: string } = {};
+      try { body = JSON.parse(err); } catch { /* not JSON */ }
+      if (body.code === 'STORE_CLOSED' || body.code === 'FEATURE_DISABLED') throw new FeatureBlockedError(body.error);
+    }
     if (res.status === 401) throw new Error('انتهت الجلسة أو غير مصرح بالدخول.');
     if (res.status === 403) throw new Error('غير مصرح لك بالدخول لهذه الصفحة.');
     if (res.status >= 500) throw new Error('حدث خطأ أثناء جلب البيانات من قاعدة البيانات.');
@@ -36,6 +45,10 @@ const del = <T>(path: string) => http<T>(path, { method: 'DELETE' });
 
 export const api = {
   health: () => get<{ ok: boolean; timestamp: string }>('/health'),
+
+  features: {
+    get: () => get<{ version: number; config: StoreConfig }>('/features'),
+  },
 
   categories: {
     list: () => get<Category[]>('/categories'),

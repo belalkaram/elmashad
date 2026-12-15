@@ -1,13 +1,14 @@
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { CartItem, ProductVariant, ProductAddon, MenuItem } from '../types';
+import { CartItem, ProductVariant, ProductAddon, MenuItem, Order } from '../types';
 
 export interface HeldOrder {
   id: string;
   cart: CartItem[];
   timestamp: string;
-  orderType: 'takeaway' | 'customer';
+  orderType: Order['type'];
+  tableId?: string;
   customerName?: string;
   customerId?: string;
   label?: string;
@@ -21,7 +22,7 @@ interface CartState {
   updateQuantity: (index: number, delta: number) => void;
   updateItemNote: (index: number, note: string) => void;
   clearCart: () => void;
-  holdOrder: (meta: { orderType: 'takeaway' | 'customer'; customerName?: string; customerId?: string; label?: string }) => void;
+  holdOrder: (meta: { orderType: Order['type']; tableId?: string; customerName?: string; customerId?: string; label?: string }) => void;
   resumeOrder: (id: string) => HeldOrder | undefined;
   deleteHeldOrder: (id: string) => void;
   updateHeldOrder: (id: string, updates: Partial<HeldOrder>) => void;
@@ -89,6 +90,7 @@ export const useCartStore = create<CartState>()(
           cart: [...state.cart],
           timestamp: new Date().toISOString(),
           orderType: meta.orderType,
+          tableId: meta.tableId,
           customerName: meta.customerName,
           customerId: meta.customerId,
           label: meta.label,

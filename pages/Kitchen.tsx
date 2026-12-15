@@ -8,6 +8,8 @@ import {
     Volume2, VolumeX, Maximize2, Minimize2, AlertTriangle, RotateCcw
 } from 'lucide-react';
 import { Order } from '../types';
+import { orderTypeLabel } from '../utils/orderType';
+import { setBatchStatus } from '../features/pos/tableTabs';
 import { EmptyState } from '../components/ui/Atoms';
 
 const NEW_ORDER_SOUND = "https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3";
@@ -62,7 +64,7 @@ const KitchenTicket = React.memo(({
                             {isLate && <AlertTriangle size={14} className="text-red-500" />}
                         </div>
                         <p className="text-[9px] font-black text-secondary uppercase tracking-widest truncate max-w-[80px]">
-                            {order.type === 'customer' ? (order.customerName || 'عميل') : 'تيك أواي'}
+                            {order.type === 'customer' ? (order.customerName || 'عميل') : orderTypeLabel(order)}
                         </p>
                     </div>
                     <div className={`px-1.5 py-0.5 rounded-lg text-[9px] font-black flex items-center gap-1 text-white shadow-sm ${getBadgeColor()}`}>
@@ -105,17 +107,31 @@ const KitchenTicket = React.memo(({
 });
 
 const Kitchen: React.FC = () => {
-    const { orders, updateOrderStatus, tables, recallLastOrder, lastCompletedOrderId, categories } = useData();
+    const { orders, updateOrderStatus, tables, updateTable, refreshTables, recallLastOrder, lastCompletedOrderId, categories } = useData();
     const [stationFilter, setStationFilter] = useState('all');
     const [prevOrdersCount, setPrevOrdersCount] = useState(0);
     const [isMuted, setIsMuted] = useState(false);
     const [isCompact, setIsCompact] = useState(true);
 
     const activeOrders = useMemo(() => {
-        return orders
+        const rounds = tables.flatMap(table => (table.tab?.batches ?? []).map(b => ({
+            id: b.id, tableBatch: true, items: b.lines, status: b.status, createdAt: b.sentAt, type: 'dine-in', tableId: table.id, tableName: table.name,
+        })));
+        return [...orders, ...rounds]
             .filter(o => o.status !== 'completed' && o.status !== 'cancelled')
             .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-    }, [orders]);
+    }, [orders, tables]);
+
+    useEffect(() => {
+        const interval = setInterval(() => void refreshTables(), 5000);
+        return () => clearInterval(interval);
+    }, [refreshTables]);
+
+    const handleStatus = async (id, status) => {
+        if (!activeOrders.find(o => o.id === id)?.tableBatch) { updateOrderStatus(id, status); return; }
+        const table = (await refreshTables()).find(t => t.tab?.batches.some(b => b.id === id));
+        if (table) updateTable(setBatchStatus(table, id, status));
+    };
 
     useEffect(() => {
         if (activeOrders.length > prevOrdersCount && !isMuted) {
@@ -192,7 +208,7 @@ const Kitchen: React.FC = () => {
                 <div className="flex-1 overflow-y-auto custom-scrollbar pb-4">
                     <div className="grid gap-3 grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-7 2xl:grid-cols-8">
                         {activeOrders.map(order => (
-                            <KitchenTicket key={order.id} order={order} onUpdateStatus={updateOrderStatus} tables={tables} isCompact={isCompact} />
+                            <KitchenTicket key={order.id} order={order} onUpdateStatus={handleStatus} tables={tables} isCompact={isCompact} />
                         ))}
                     </div>
                 </div>

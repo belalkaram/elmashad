@@ -1,8 +1,10 @@
 
 import React, { useState, useMemo } from 'react';
+import { ORDER_TYPES, orderTypeLabel } from '../utils/orderType';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import { useFeatures } from '../context/FeaturesContext';
 import {
   Calendar, Printer, FileDown, Eye, Search,
   Filter, RotateCcw, User, FileText, Edit3,
@@ -75,6 +77,7 @@ const Sales: React.FC = () => {
   const { orders, settings, updateOrder, deleteOrder } = useData();
   const { t, language } = useLanguage();
   const { userRole, user } = useAuth();
+  const { isOn } = useFeatures();
   const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
 
   const [showFilters, setShowFilters] = useState(false);
@@ -155,7 +158,7 @@ const Sales: React.FC = () => {
     if (editForm.customerName !== undefined && editForm.customerName !== editOrder.customerName) changed.push(`العميل: ${editOrder.customerName || '—'} -> ${editForm.customerName || '—'}`);
     if (editForm.paymentMethod !== undefined && editForm.paymentMethod !== editOrder.paymentMethod) changed.push(`الدفع: ${paymentLabel(editOrder.paymentMethod)} -> ${paymentLabel(editForm.paymentMethod as any)}`);
     if (editForm.status !== undefined && editForm.status !== editOrder.status) changed.push(`الحالة: ${statusConfig[editOrder.status]?.label || editOrder.status} -> ${statusConfig[editForm.status as string]?.label || String(editForm.status)}`);
-    if (editForm.type !== undefined && editForm.type !== editOrder.type) changed.push(`نوع الخدمة: ${editOrder.type === 'takeaway' ? 'تيك أواي' : 'عميل'} -> ${editForm.type === 'takeaway' ? 'تيك أواي' : 'عميل'}`);
+    if (editForm.type !== undefined && editForm.type !== editOrder.type) changed.push(`نوع الخدمة: ${ORDER_TYPES[editOrder.type]?.ar} -> ${ORDER_TYPES[editForm.type]?.ar}`);
 
     if (typeof updateOrder === 'function') {
       updateOrder(editOrder.id, editForm);
@@ -198,7 +201,7 @@ const Sales: React.FC = () => {
       'الوقت': new Date(o.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
       'المسؤول': o.performedBy?.name || '',
       'تفاصيل الطلب': o.items.map(i => `${i.nameAr || i.nameEn} x${i.quantity}`).join(' | '),
-      'نوع الخدمة': o.type === 'takeaway' ? 'تيك أواي' : 'عميل',
+      'نوع الخدمة': orderTypeLabel(o),
       'اسم العميل': o.customerName || '',
       'طريقة الدفع': paymentLabel(o.paymentMethod),
       'الإجمالي': o.total,
@@ -263,7 +266,7 @@ const Sales: React.FC = () => {
           <div className="flex flex-wrap gap-3 pt-3 border-t border-cardAccent">
             {/* Type */}
             <div className="flex bg-background p-1 rounded-xl border border-cardAccent gap-0.5">
-              {[['all', 'الكل'], ['takeaway', 'تيك أواي'], ['customer', 'عميل']].map(([v, l]) => (
+              {[['all', 'الكل'], ['dine-in', 'صالة'], ['takeaway', 'تيك أواي'], ['customer', 'عميل']].map(([v, l]) => (
                 <button key={v} onClick={() => setTypeFilter(v)} className={`px-3 py-1.5 rounded-lg text-[10px] font-black transition-all ${typeFilter === v ? 'bg-primary text-white' : 'text-secondary hover:text-textPrimary'}`}>{l}</button>
               ))}
             </div>
@@ -383,7 +386,7 @@ const Sales: React.FC = () => {
                     <td className="px-5 py-4 text-center">
                       <span className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[10px] font-black ${order.type === 'takeaway' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-accentBlue/10 text-accentBlue border-accentBlue/20'}`}>
                         {order.type === 'takeaway' ? <ShoppingBag size={10} /> : <User size={10} />}
-                        {order.type === 'takeaway' ? 'تيك أواي' : 'عميل'}
+                        {orderTypeLabel(order)}
                       </span>
                     </td>
 
@@ -420,14 +423,16 @@ const Sales: React.FC = () => {
                         >
                           <Eye size={15} />
                         </button>
-                        <button
-                          onClick={() => handleOpenEdit(order)}
-                          title="تعديل"
-                          className="p-2 bg-background border border-cardAccent text-secondary hover:text-accentBlue hover:border-accentBlue/30 rounded-xl transition-all"
-                        >
-                          <Edit3 size={15} />
-                        </button>
-                        {userRole !== 'cashier' && (
+                        {isOn('cap:sales.edit') && (
+                          <button
+                            onClick={() => handleOpenEdit(order)}
+                            title="تعديل"
+                            className="p-2 bg-background border border-cardAccent text-secondary hover:text-accentBlue hover:border-accentBlue/30 rounded-xl transition-all"
+                          >
+                            <Edit3 size={15} />
+                          </button>
+                        )}
+                        {userRole !== 'cashier' && isOn('cap:sales.delete') && (
                           <button
                             onClick={() => handleDeleteOrder(order)}
                             title="حذف"

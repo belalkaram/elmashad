@@ -8,6 +8,9 @@ A cafeteria/coffee-shop POS and accounting system (Arabic RTL UI) with gaming se
   - `Start application` workflow → `npm run dev` (Vite, port 5000, webview)
   - `Start server` workflow → `npm run server` (Express, port 3001, console)
 - `npm run dev:all` — runs both together via concurrently (dev-only convenience)
+- `npm run dev:local` — API + UI on a private SQLite database in `.data/` (never touches the cloud database)
+- `npm run super-admin -- <email> "<name>"` — create a super admin on the database in `.env` (`super-admin:local` for the local one; credentials go to `.data/dev.env`)
+- `npm test` — module engine tests
 - `npm run build` — production Vite build
 - **Required env var:** `NEON_DATABASE_URL` (set as Replit shared secret) — Neon PostgreSQL connection string
 - **Optional:** `SERVER_PORT` (default 3001)
@@ -40,13 +43,22 @@ A cafeteria/coffee-shop POS and accounting system (Arabic RTL UI) with gaming se
 - `pages/Gaming/Billiard.tsx` — uses DataContext state + direct API/sync calls
 - `types.ts` — all shared TypeScript types
 
+## Super admin & modules
+
+- Console: `/#/super-admin` (`pages/superadmin/`), with its own login, separate from cafe users
+- `core/modules.mjs` — single registry of modules, pages and POS capabilities, plus the dependency engine; shared by UI and server
+- To add a section: add it to `MODULES` in `core/modules.mjs` and map its screen in `SCREENS` in `App.tsx`; sidebar, routes and the console follow
+- `server/platform/` — config, admins, sessions, audit (tables `platform_*`, created on first use); `guard.js` refuses API writes for disabled sections or a suspended store
+- `context/FeaturesContext.tsx` — `useFeatures().isOn('cap:pos.credit')` etc.; refreshes every 30s and is cached for offline use
+
 ## Architecture decisions
 
 - HashRouter kept for portability
 - API-first: DataContext loads from `/api/*`; falls back to IndexedDB if offline; writes always go to API + IndexedDB + sync queue
 - Vite proxy: `/api` → `http://localhost:3001` (vite.config.ts)
 - Gaming devices/sessions use DataContext state filtered by type; mutations sync to Neon + IndexedDB
-- Dead ERP modules (Kitchen, Tables, Manufacturing, HR, MobileSales, TreasuryBanks, CustomerManagement) remain on disk but are unreachable routes and have `// @ts-nocheck`
+- Kitchen, Purchases, Warehouses, Treasury and Employees are optional modules, off until the super admin enables them
+- Dead ERP modules (Manufacturing, HR, MobileSales, TreasuryBanks, CustomerManagement, Accounting) remain on disk but are unreachable routes and have `// @ts-nocheck`
 - `NEON_DATABASE_URL` used instead of runtime-managed `DATABASE_URL`
 
 ## Product

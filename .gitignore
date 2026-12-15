@@ -39,3 +39,6 @@ Thumbs.db
 *.zip
 *.rar
 *.7z
+
+# Local development database and credentials
+.data

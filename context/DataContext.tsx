@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useRef } from 'react';
 import {
   MenuItem, Order, InventoryItem, Employee, AppSettings, AttendanceRecord,
   Loan, Purchase, Warehouse, Customer, Supplier, TreasuryTransaction,
@@ -10,7 +10,8 @@ import {
   getAllOfflineData, saveAllToOfflineDB,
   idbPut, idbDelete, idbGetAll, idbClear, idbGetMeta, idbSetMeta
 } from '../services/offlineDB';
-import { queueOperation, initSyncService, onSyncStatusChange, SyncStatus } from '../services/syncService';
+import { tabSignature } from '../features/pos/tableTabs';
+import { getSyncStatus, queueOperation, initSyncService, onSyncStatusChange, SyncStatus } from '../services/syncService';
 
 const DEFAULT_SETTINGS: AppSettings = {
   restaurantNameEn: "M4D CAFE",
@@ -60,6 +61,8 @@ interface DataContextType {
   tables: Table[];
   addTable: (t: Table) => void;
   updateTable: (t: Table) => void;
+  /** Latest tables from the server (or the local copy when offline / still saving). */
+  refreshTables: () => Promise<Table[]>;
   deleteTable: (id: string) => void;
 
   inventory: InventoryItem[];
@@ -247,6 +250,10 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [tables, setTables] = useState<Table[]>([]);
+  const tablesRef = useRef(tables);
+  tablesRef.current = tables;
+  const tableWrites = useRef(0);
+  const tableQueue = useRef<Promise<void>>(Promise.resolve());
   const [nextOrderNumber, setNextOrderNumber] = useState(1);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -525,8 +532,29 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     void writeAndSync('tables', 'tables', 'create', t);
   }, []);
   const updateTable = useCallback((t: Table) => {
-    setTables(prev => prev.map(x => x.id === t.id ? t : x));
-    void writeAndSync('tables', 'tables', 'update', t);
+    tablesRef.current = tablesRef.current.map(x => x.id === t.id ? t : x);
+    setTables(tablesRef.current);
+    // One at a time, so two quick changes to the same table reach the server in order.
+    tableWrites.current += 1;
+    tableQueue.current = tableQueue.current
+      .then(() => writeAndSync('tables', 'tables', 'update', t))
+      .catch(err => console.error('Failed to save table:', err))
+      .finally(() => { tableWrites.current -= 1; });
+  }, []);
+  const refreshTables = useCallback(async () => {
+    const version = () => `${tableWrites.current}|${tablesRef.current.map(t => t.id + t.status + tabSignature(t))}`;
+    await tableQueue.current;
+    const before = version();
+    if (!isOnline() || getSyncStatus().pendingCount > 0) return tablesRef.current;
+    try {
+      const fresh = await api.tables.list();
+      if (before !== version()) return tablesRef.current; // changed here meanwhile: keep the newer copy
+      tablesRef.current = fresh;
+      setTables(fresh);
+    } catch (err) {
+      console.error('Failed to fetch tables:', err);
+    }
+    return tablesRef.current;
   }, []);
   const deleteTable = useCallback((id: string) => {
     setTables(prev => prev.filter(x => x.id !== id));
@@ -807,7 +835,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       orders, setOrders, addOrder, updateOrder, deleteOrder, updateOrderStatus, recallLastOrder,
       lastCompletedOrderId, nextOrderNumber,
       customerOrders, refreshCustomerOrders,
-      tables, addTable, updateTable, deleteTable,
+      tables, addTable, updateTable, deleteTable, refreshTables,
       inventory, setInventory, addInventoryItem, editInventoryItem, deleteInventoryItem, transferStock,
       warehouses, addWarehouse, updateWarehouse, deleteWarehouse,
       stockMovements,

@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
+import { hasTab, linesTotal, tabLines } from '../features/pos/tableTabs';
 import { useNavigate } from 'react-router-dom';
 import { useCartStore } from '../store/cartStore';
 import { useToastStore } from '../store/toastStore';
@@ -11,7 +12,7 @@ import { Modal } from '../components/ui/Modal';
 import { Plus, Users, Utensils, X, CheckCircle, Clock, Check, ArrowRight, ShoppingBag, Phone } from 'lucide-react';
 
 const Tables: React.FC = () => {
-  const { tables, addTable, deleteTable, customerOrders, refreshCustomerOrders, settings } = useData();
+  const { tables, addTable, deleteTable, customerOrders, refreshCustomerOrders, refreshTables, settings } = useData();
   const { language } = useLanguage();
   const navigate = useNavigate();
   const { addToast } = useToastStore();
@@ -23,12 +24,11 @@ const Tables: React.FC = () => {
   const [selectedTable, setSelectedTable] = useState<any | null>(null);
 
   useEffect(() => {
-    refreshCustomerOrders();
-    const interval = setInterval(() => {
-      refreshCustomerOrders();
-    }, 4000);
+    const refresh = () => { refreshCustomerOrders(); refreshTables(); };
+    refresh();
+    const interval = setInterval(refresh, 4000);
     return () => clearInterval(interval);
-  }, [refreshCustomerOrders]);
+  }, [refreshCustomerOrders, refreshTables]);
 
   const handleAddTable = () => {
     if (!newTableName) return;
@@ -130,14 +130,14 @@ const Tables: React.FC = () => {
               className={`relative p-6 rounded-[32px] border transition-all cursor-pointer group hover:-translate-y-1 shadow-xl flex flex-col justify-between min-h-[200px]
                 ${activeOrders.length > 0 
                   ? (hasPending ? 'bg-orange-500/10 border-orange-500/40 glow-orange' : 'bg-primary/10 border-primary/40 glow-primary') 
-                  : 'bg-surface border-white/5 hover:border-primary/30'}
+                  : hasTab(table) ? 'bg-primary/10 border-primary/40' : 'bg-surface border-white/5 hover:border-primary/30'}
               `}
             >
               <div className="flex items-start justify-between w-full">
                 <div className={`w-14 h-14 rounded-2xl flex items-center justify-center transition-colors
                   ${activeOrders.length > 0 
                     ? (hasPending ? 'bg-orange-500 text-white animate-pulse' : 'bg-primary text-background') 
-                    : 'bg-background text-secondary group-hover:bg-primary group-hover:text-background'}
+                    : hasTab(table) ? 'bg-primary text-background' : 'bg-background text-secondary group-hover:bg-primary group-hover:text-background'}
                 `}>
                   <Utensils size={24} />
                 </div>
@@ -149,6 +149,13 @@ const Tables: React.FC = () => {
                   </div>
                 </div>
               </div>
+
+              {hasTab(table) && (
+                <div className="mt-4 flex items-center justify-between">
+                  <span className="px-2.5 py-1 rounded-lg text-[10px] font-black bg-primary/20 text-primary border border-primary/30">{language === 'ar' ? 'حساب مفتوح' : 'Open bill'}</span>
+                  <span className="text-sm font-black text-textPrimary">{linesTotal(tabLines(table)).toFixed(2)} <span className="text-[10px] opacity-60">{language === 'ar' ? settings.currencyAr : settings.currencyEn}</span></span>
+                </div>
+              )}
 
               {/* Order Info Badge */}
               {activeOrders.length > 0 ? (
@@ -176,20 +183,20 @@ const Tables: React.FC = () => {
                     <ArrowRight size={12} />
                   </div>
                 </div>
-              ) : (
+              ) : !hasTab(table) && (
                 <div className="mt-4 pt-4 border-t border-white/5 flex items-center justify-between text-secondary group-hover:text-primary transition-colors">
                   <span className="text-xs font-bold">{language === 'ar' ? 'الطاولة متاحة' : 'Available'}</span>
                   <ArrowRight size={16} className="opacity-0 group-hover:opacity-100 transition-opacity" />
                 </div>
               )}
 
-              <button 
+              {!hasTab(table) && <button 
                 onClick={(e) => { e.stopPropagation(); deleteTable(table.id); }} 
                 className="absolute top-4 left-4 p-2 bg-background rounded-xl text-red-500 opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-500/20"
                 title={language === 'ar' ? 'حذف الطاولة' : 'Delete Table'}
               >
                 <X size={14} />
-              </button>
+              </button>}
             </div>
           );
         })}

@@ -71,7 +71,9 @@ export interface Order {
   changeAmount?: number;
   customerId?: string;
   customerName?: string;
-  type: 'takeaway' | 'customer';
+  type: 'dine-in' | 'takeaway' | 'customer';
+  tableId?: string;
+  tableName?: string;
   status: 'pending' | 'preparing' | 'ready' | 'completed' | 'cancelled';
   createdAt: string;
   completedAt?: string;
@@ -252,6 +254,21 @@ export interface Table {
   status: 'available' | 'occupied' | 'reserved';
   x?: number;
   y?: number;
+  /** Open, unpaid bill. null clears it on the server; a missing key leaves it as it is. */
+  tab?: TableTab | null;
+}
+
+/** One round of items sent to a table. */
+export interface TableTabBatch {
+  id: string;
+  sentAt: string;
+  lines: CartItem[];
+  status: 'pending' | 'preparing' | 'ready' | 'completed';
+}
+
+export interface TableTab {
+  openedAt: string;
+  batches: TableTabBatch[];
 }
 
 export interface GamingDevice {

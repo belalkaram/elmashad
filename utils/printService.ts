@@ -2,6 +2,7 @@
 // Print Service - يوفر وظائف طباعة متنوعة لجميع أنواع التقارير والمستندات
 
 import { AppSettings, Order } from '../types';
+import { orderTypeLabel } from './orderType';
 
 // أنماط الطباعة المضغوطة (للطباعة في صفحة واحدة)
 const compactPrintStyles = `
@@ -724,7 +725,7 @@ export function printTaxInvoiceA4(options: {
         </div>
         <div class="invoice-info-group">
           <h4>معلومات إضافية</h4>
-          <p>نوع الخدمة: ${order.type === 'takeaway' ? 'تيك أواي' : 'عميل'}</p>
+          <p>نوع الخدمة: ${orderTypeLabel(order)}</p>
           <p>طريقة الدفع: ${paymentMethodLabel}</p>
           <p>الموظف: ${order.performedBy?.name || 'غير محدد'}</p>
         </div>
@@ -865,6 +866,7 @@ export function printThermalReceipt(options: {
             <span>الكاشير:</span>
             <span>${order.performedBy?.name || '-'}</span>
           </div>
+          ${order.tableName ? `<div class="receipt-info-row"><span>الطاولة:</span><span>${order.tableName}</span></div>` : ''}
         </div>
         
         <div class="receipt-items">

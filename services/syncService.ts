@@ -1,4 +1,4 @@
-import { api, SyncQueueItem, isOnline } from './api';
+import { api, FeatureBlockedError, SyncQueueItem, isOnline } from './api';
 import {
   idbGetAllSyncQueue, idbAddToSyncQueue, idbRemoveFromSyncQueue,
   idbGetMeta, idbSetMeta, idbBulkPut, saveAllToOfflineDB
@@ -29,6 +29,8 @@ function notifyListeners() {
     listener({ ...currentStatus });
   }
 }
+
+export const getSyncStatus = (): SyncStatus => currentStatus;
 
 export function onSyncStatusChange(fn: (status: SyncStatus) => void) {
   syncListeners.push(fn);
@@ -83,6 +85,8 @@ export async function processSyncQueue(): Promise<void> {
         await executeQueueItem(item);
         await idbRemoveFromSyncQueue(item.id);
       } catch (err) {
+        // Refused by the super admin, not broken: keep it until the store or section is switched back on.
+        if (err instanceof FeatureBlockedError) continue;
         item.retries += 1;
         if (item.retries >= MAX_RETRIES) {
           console.error(`Dropping sync item after ${MAX_RETRIES} retries:`, item.entity, item.operation);

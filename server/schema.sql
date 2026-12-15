@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS orders (
   completed_at TIMESTAMPTZ,
   shift_id VARCHAR(100),
   performed_by JSONB,
+  table_id VARCHAR(100),
+  table_name VARCHAR(100),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -182,6 +184,7 @@ CREATE TABLE IF NOT EXISTS tables (
   status VARCHAR(20) DEFAULT 'available',
   x INTEGER,
   y INTEGER,
+  tab JSONB,
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 

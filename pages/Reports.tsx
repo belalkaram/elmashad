@@ -1,5 +1,6 @@
 
 import React, { useState, useMemo } from 'react';
+import { orderTypeLabel } from '../utils/orderType';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import {
@@ -97,7 +98,7 @@ const Reports: React.FC = () => {
         rows: filteredOrders.map((o: Order) => [
           `#${o.id}`,
           new Date(o.createdAt).toLocaleDateString('ar-EG'),
-          o.type === 'takeaway' ? 'تيك أواي' : 'عميل',
+          orderTypeLabel(o),
           o.paymentMethod === 'cash' ? 'نقدي' : o.paymentMethod === 'instapay' ? 'InstaPay' : 'آجل',
           `${o.total.toLocaleString()} ${currency}`
         ]),

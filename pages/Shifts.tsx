@@ -1,5 +1,6 @@
 
 import React, { useMemo, useState } from 'react';
+import { orderTypeLabel } from '../utils/orderType';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { printDocument } from '../utils/printService';
@@ -95,7 +96,7 @@ const Shifts: React.FC = () => {
               <tr>
                 <td style="padding: 8px; border: 1px solid #ddd;">#${order.id}</td>
                 <td style="padding: 8px; border: 1px solid #ddd;">${new Date(order.createdAt).toLocaleTimeString('ar-EG', {hour: '2-digit', minute: '2-digit'})}</td>
-                <td style="padding: 8px; border: 1px solid #ddd;">${order.type === 'takeaway' ? 'تيك أواي' : 'عميل'}</td>
+                <td style="padding: 8px; border: 1px solid #ddd;">${orderTypeLabel(order)}</td>
                 <td style="padding: 8px; border: 1px solid #ddd;">${order.paymentMethod === 'cash' ? 'نقدي' : order.paymentMethod === 'instapay' ? 'InstaPay' : 'آجل'}</td>
                 <td style="padding: 8px; border: 1px solid #ddd;">${order.customerName || '-'}</td>
                 <td style="padding: 8px; border: 1px solid #ddd; text-align: left; font-weight: bold;">${order.total.toFixed(2)} ${currency}</td>

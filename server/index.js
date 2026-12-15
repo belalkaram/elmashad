@@ -9,6 +9,12 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
+// ── Super admin & module control ─────────────────────────
+const { publicFeatures, featureGuard } = require('./platform/guard');
+app.use('/api/platform', require('./routes/platform'));
+app.get('/api/features', publicFeatures);
+app.use('/api', featureGuard);
+
 // ── Routes ──────────────────────────────────────────────
 app.use('/api/categories', require('./routes/categories'));
 app.use('/api/menu', require('./routes/menu'));
@@ -47,6 +53,10 @@ app.use('/api', (_req, res) => {
 });
 
 app.use((err, _req, res, _next) => {
+  // Expected refusals from the super admin area carry their own status and message.
+  if (err.status && err.code) {
+    return res.status(err.status).json({ ok: false, code: err.code, error: err.message, fields: err.fields });
+  }
   console.error('API error:', err);
   res.status(500).json({ ok: false, error: err.message || 'Database/API error' });
 });

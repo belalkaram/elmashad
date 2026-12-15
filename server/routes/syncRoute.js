@@ -75,7 +75,7 @@ router.get('/pull', async (req, res, next) => {
         expectedBalance: r.expected_balance ? parseFloat(r.expected_balance) : undefined,
         totalSales: parseFloat(r.total_sales), status: r.status
       })),
-      tables: tables.rows.map(r => ({ id: r.id, name: r.name, capacity: r.capacity, status: r.status, x: r.x, y: r.y })),
+      tables: tables.rows.map(r => ({ id: r.id, name: r.name, capacity: r.capacity, status: r.status, x: r.x, y: r.y, tab: r.tab ?? null })),
       notifications: notifications.rows.map(r => ({
         id: r.id, titleAr: r.title_ar, titleEn: r.title_en, messageAr: r.message_ar, messageEn: r.message_en,
         type: r.type, createdAt: r.created_at, isRead: r.is_read

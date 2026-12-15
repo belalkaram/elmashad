@@ -1,8 +1,7 @@
 const { Pool } = require('pg');
-const Database = require('better-sqlite3');
 const path = require('path');
-const fs = require('fs');
 const os = require('os');
+const { openSqlite, runQuery } = require('./sqlite');
 
 let usePostgres = false;
 let useSQLite = false;
@@ -31,39 +30,17 @@ if (hasValidPostgresConfig) {
 } else {
   // Use SQLite for local/offline mode
   useSQLite = true;
-  const dataDir = path.join(os.homedir(), '.elmashad');
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
-  }
-
-  db = new Database(path.join(dataDir, 'elmashad.db'));
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
+  // LOCAL_DB_PATH lets `npm run dev:local` keep its data inside the project (.data/).
+  db = openSqlite(process.env.LOCAL_DB_PATH
+    ? path.resolve(process.env.LOCAL_DB_PATH)
+    : path.join(os.homedir(), '.elmashad', 'elmashad.db'));
 
   console.log('💾 SQLite mode (Offline - Local database)');
 }
 
 // Unified query interface
-const query = async (text, params = []) => {
-  if (usePostgres) {
-    return pool.query(text, params);
-  } else if (useSQLite) {
-    // Convert PostgreSQL syntax to SQLite
-    let sqliteText = text
-      .replace(/\$(\d+)/g, '?') // Replace $1, $2 with ?
-      .replace(/NOW\(\)/g, "datetime('now')")
-      .replace(/ON CONFLICT.*DO UPDATE SET/g, 'ON CONFLICT DO UPDATE SET')
-      .replace(/RETURNING \*/g, ''); // Remove RETURNING clause for SQLite
-
-    try {
-      const stmt = db.prepare(sqliteText);
-      const result = stmt.all(...params);
-      return { rows: result };
-    } catch (err) {
-      throw err;
-    }
-  }
-};
+const query = async (text, params = []) =>
+  usePostgres ? pool.query(text, params) : runQuery(db, text, params);
 
 const getClient = () => {
   if (usePostgres) {

@@ -2,17 +2,14 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, ShoppingCart, Settings,
-  LogOut, Menu as MenuIcon, Users,
-  Truck, X, PanelLeftClose, PanelLeft, ShieldCheck,
-  Search, ChevronDown, Sun, Moon,
-  Receipt, Package, Gamepad2, CircleDot,
-  BarChart, History, UtensilsCrossed, AlertTriangle, Activity, LayoutGrid
+  LogOut, Menu as MenuIcon, X, PanelLeftClose, PanelLeft, Search, Sun, Moon
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { useFeatures } from '../context/FeaturesContext';
+import { moduleIcon } from './moduleIcons';
 import { Button, Input } from './ui/Atoms';
 import { Modal } from './ui/Modal';
 
@@ -39,81 +36,6 @@ interface MenuGroup {
   labelEn?: string;
   items: MenuItem[];
 }
-
-const MENU_GROUPS: MenuGroup[] = [
-  {
-    id: 'main',
-    items: [
-      { id: 'dashboard', labelAr: 'لوحة التحكم', labelEn: 'Dashboard', icon: LayoutDashboard, path: '/' },
-    ]
-  },
-  {
-    id: 'pos-group',
-    labelAr: 'نقطة البيع',
-    labelEn: 'Point of Sale',
-    items: [
-      { id: 'pos', path: '/pos', labelAr: 'شاشة البيع', labelEn: 'Sales Screen', icon: ShoppingCart },
-      { id: 'tables', path: '/tables', labelAr: 'إدارة الطاولات', labelEn: 'Tables Management', icon: LayoutGrid },
-      { id: 'shifts', path: '/pos/shifts', labelAr: 'الورديات', labelEn: 'Shifts', icon: History },
-      { id: 'reports', path: '/pos/reports', labelAr: 'تقارير البيع', labelEn: 'POS Reports', icon: BarChart },
-    ]
-  },
-  {
-    id: 'catalog',
-    labelAr: 'الكتالوج',
-    labelEn: 'Catalog',
-    items: [
-      { id: 'menu-items', path: '/menu', labelAr: 'أصناف المنيو', labelEn: 'Menu Items', icon: Package },
-      { id: 'categories', path: '/categories', labelAr: 'التصنيفات', labelEn: 'Categories', icon: UtensilsCrossed },
-    ]
-  },
-  {
-    id: 'parties',
-    labelAr: 'الأطراف',
-    labelEn: 'Parties',
-    items: [
-      { id: 'customers', labelAr: 'العملاء', labelEn: 'Customers', icon: Users, path: '/customers' },
-      { id: 'suppliers', labelAr: 'الموردون', labelEn: 'Suppliers', icon: Truck, path: '/suppliers' },
-    ]
-  },
-  {
-    id: 'invoices-group',
-    labelAr: 'الفواتير',
-    labelEn: 'Invoices',
-    items: [
-      { id: 'sales-invoices', labelAr: 'فواتير البيع', labelEn: 'Sales Invoices', icon: Receipt, path: '/invoices/sales' },
-    ]
-  },
-  {
-    id: 'inventory-group',
-    labelAr: 'المخزون',
-    labelEn: 'Inventory',
-    items: [
-      { id: 'stock-balances', path: '/inventory', labelAr: 'أرصدة المخزن', labelEn: 'Stock Balances', icon: Package },
-      { id: 'stock-movement', path: '/inventory/movement', labelAr: 'حركة المخزن', labelEn: 'Stock Movement', icon: BarChart },
-      { id: 'stock-shortage', path: '/inventory/shortage', labelAr: 'نواقص المخزون', labelEn: 'Stock Shortage', icon: AlertTriangle },
-    ]
-  },
-  {
-    id: 'gaming-group',
-    labelAr: 'الترفيه',
-    labelEn: 'Entertainment',
-    items: [
-      { id: 'playstation', labelAr: 'البلايستيشن', labelEn: 'PlayStation', icon: Gamepad2, path: '/gaming/playstation', color: '#FF9F43' },
-      { id: 'billiard', labelAr: 'البينج', labelEn: 'Billiard', icon: CircleDot, path: '/gaming/billiard', color: '#374151' },
-    ]
-  },
-  {
-    id: 'settings-group',
-    labelAr: 'النظام',
-    labelEn: 'System',
-    items: [
-      { id: 'system-settings', path: '/settings/system', labelAr: 'إعدادات النظام', labelEn: 'System Settings', icon: Settings },
-      { id: 'users', path: '/settings/users', labelAr: 'إدارة المستخدمين', labelEn: 'Users', icon: ShieldCheck },
-      { id: 'audit', path: '/settings/audit', labelAr: 'سجل المراقبة', labelEn: 'Audit Logs', icon: Activity },
-    ]
-  },
-];
 
 // Command Menu
 const CommandMenu = ({ isOpen, onClose, menuStructure }: { isOpen: boolean; onClose: () => void; menuStructure: MenuItem[] }) => {
@@ -265,6 +187,7 @@ const Layout: React.FC = () => {
   const { settings, activeShift, closeShift } = useData();
   const { logout, user, userRole } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const { nav } = useFeatures();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -276,30 +199,15 @@ const Layout: React.FC = () => {
   const [closingBalance, setClosingBalance] = useState('');
 
   const effectiveRole = userRole === 'cashier' ? 'cashier' : 'admin';
-  const cashierAllowedPaths = useMemo(
-    () => new Set(['/pos', '/tables', '/invoices/sales', '/gaming/playstation', '/gaming/billiard', '/inventory']),
-    []
-  );
-
-  const visibleMenuGroups = useMemo(() => {
-    if (effectiveRole === 'admin') return MENU_GROUPS;
-
-    return MENU_GROUPS
-      .map(group => {
-        const items = group.items
-          .map(item => {
-            if (item.subItems && item.subItems.length > 0) {
-              const subItems = item.subItems.filter(sub => cashierAllowedPaths.has(sub.path));
-              return subItems.length > 0 ? { ...item, subItems } : null;
-            }
-            return item.path && cashierAllowedPaths.has(item.path) ? item : null;
-          })
-          .filter(Boolean) as MenuItem[];
-
-        return { ...group, items };
-      })
-      .filter(group => group.items.length > 0);
-  }, [effectiveRole, cashierAllowedPaths]);
+  // Built from core/modules.mjs plus whatever the super admin switched off, renamed or moved.
+  const visibleMenuGroups = useMemo<MenuGroup[]>(() => nav(effectiveRole).map(group => ({
+    id: group.id,
+    labelAr: group.id === 'main' ? undefined : group.labelAr,
+    labelEn: group.id === 'main' ? undefined : group.labelEn,
+    items: group.items.map(page => ({
+      id: page.id, path: page.path, labelAr: page.labelAr, labelEn: page.labelEn, icon: moduleIcon(page.icon),
+    })),
+  })), [nav, effectiveRole]);
 
   const visibleMenuStructure = useMemo(() => visibleMenuGroups.flatMap(g => g.items), [visibleMenuGroups]);
 
@@ -317,18 +225,6 @@ const Layout: React.FC = () => {
     const current = visibleMenuStructure.find(m => m.subItems?.some(s => location.pathname.startsWith(s.path)));
     if (current && !expandedMenus.includes(current.id)) setExpandedMenus(prev => [...prev, current.id]);
   }, [location.pathname, visibleMenuStructure, expandedMenus]);
-
-  useEffect(() => {
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (effectiveRole === 'cashier' && activeShift) {
-        event.preventDefault();
-        event.returnValue = '';
-      }
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [effectiveRole, activeShift]);
 
   const toggleMenu = (menuId: string) =>
     setExpandedMenus(prev => prev.includes(menuId) ? prev.filter(id => id !== menuId) : [...prev, menuId]);
