@@ -8,7 +8,7 @@
 
 | المرحلة | الجولة | الحكم | ملاحظات مفتوحة |
 |---|---|---|---|
-| D0 | – | لم تُسلَّم | – |
+| D0 | 1 | 🟡 في انتظار المراجعة | – |
 
 ---
 
@@ -44,4 +44,42 @@
 
 ## الجولات
 
-لا يوجد تسليم بعد.
+### D0: تسليم الجولة 1 (2026-12-15)
+**الفرع والـ commits:** فرع `d0-safe-foundation` · commit نقطة الرجوع `cb77e75` (وتسليم D0 على نفس الفرع)
+**المهام:**
+- D0-1 لم يتم (شغل المالك)
+- D0-2 تم: تفعيل `safe.directory` لـ Git، إنشاء فرع `d0-safe-foundation`، وعمل commit لنقطة الرجوع (`cb77e75`)
+- D0-3 تم: إزالة `NEON_DATABASE_URL` من `.replit`، والتأكد من وجود `.env` و`.data` في `.gitignore` وعدم تتبعهما
+- D0-4 تم: إصلاح خطأ TypeScript في `pages/CustomerOrder/index.tsx` (T5) وإضافة سكريبت `check` في `package.json`
+- D0-5 تم: إنشاء `tests/helpers/server.mjs` لتشغيل السيرفر على SQLite مؤقت ومنفذ فاضي مع رفض التشغيل عند وجود `DATABASE_URL` أو `NEON_DATABASE_URL` وحذف المجلد المؤقت عند الإيقاف
+- D0-6 تم: كتابة `tests/server-baseline.test.mjs` وإثبات فشل C1 وB4 وB15 قبل تعليمها `todo`
+
+**الملفات المتغيرة:**
+- `.replit`: حذف سطر `NEON_DATABASE_URL` من `[userenv.shared]`
+- `pages/CustomerOrder/index.tsx`: استبدال خاصية `title` غير المدعومة على `<Modal>` بـ `<Modal.Header>` و`<Modal.Body>`
+- `package.json`: إضافة `tests/server-baseline.test.mjs` لـ `test` وإضافة سكريبت `check`
+- `tests/helpers/server.mjs`: (جديد) مساعد تشغيل سيرفر الاختبار على SQLite مؤقت
+- `tests/server-baseline.test.mjs`: (جديد) اختبارات أمان المساعد + اختبارات C1 وB4 وB15 بحالة `todo`
+- `docs/DEVELOPMENT_PLAN.md`: تغيير حالة D0 إلى 🟡
+- `docs/reviews/DEVELOPMENT_REVIEW.md`: إضافة تسليم الجولة 1 لـ D0
+
+**الاختبار قبل الإصلاح:** تشغيل `node --test tests/server-baseline.test.mjs` قبل تعليمها `todo` (2 نجح، 3 فشل كما هو متوقع):
+- `C1`: فشل (`200 !== 409` — السيرفر قبل نفس الـ `id` بمحتوى مختلف)
+- `B4`: فشل (`1 !== 0` — قيد الخزينة فضل موجود بعد مسح الفاتورة)
+- `B15`: فشل (`negative total must be rejected with 400 or 422, got 200`)
+
+**الاختبار بعد الإصلاح:** تشغيل `node --test tests/server-baseline.test.mjs` بعد تعليم C1 وB4 وB15 بـ `todo`، وضمن `npm run check`:
+- 21 اختبار إجمالاً: 18 نجح، 0 فشل، 3 `todo` (C1, B4, B15)
+
+**npm run check:** آخر سطور الناتج:
+- `tsc --noEmit`: نجح بدون أخطاء (exit 0)
+- `npm test`: `tests 21 | pass 18 | fail 0 | todo 3`
+- `vite build`: `dist/assets/index-B0W7VaAf.js 1,499.34 kB | ✓ built in 6.87s`
+
+**بوابة الخروج:**
+- `npm run check`: نجح بالكامل (exit 0)
+- `git grep -n -E "postgres(ql)?://"`: رجّع `docs/DEVELOPMENT_PLAN.md:190` فقط (نص توثيقي)، و0 باسوردات أو روابط قاعدة بيانات في أي ملف متتبع.
+
+**تغييرات القاعدة:** لا يوجد (D0 بدون تعديل جداول أو أعمدة؛ اختبارات السيرفر شغّالة على SQLite مؤقت).
+**لم يُجرَّب:** `npm run dev:local` بالمتصفح (لم يُطلب في بوابة خروج D0، والاختبارات شغّلت السيرفر فعليًا عبر `tests/helpers/server.mjs`).
+**مختلف عن الخطة:** لا يوجد.

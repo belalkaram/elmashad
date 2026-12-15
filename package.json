@@ -9,7 +9,8 @@
     "dev:local": "node scripts/dev-local.mjs",
     "super-admin": "node server/create-super-admin.js",
     "super-admin:local": "node server/create-super-admin.js --local --save",
-    "test": "node --test tests/modules.test.mjs tests/tableTabs.test.mjs",
+    "test": "node --test tests/modules.test.mjs tests/tableTabs.test.mjs tests/server-baseline.test.mjs",
+    "check": "tsc --noEmit && npm test && npm run build",
     "build": "vite build",
     "start": "node server/index.js"
   },

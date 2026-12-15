@@ -685,10 +685,12 @@ export const CustomerOrderPage: React.FC = () => {
       <Modal
         isOpen={selectionModal.show}
         onClose={() => setSelectionModal({ show: false })}
-        title={selectionModal.product ? (language === 'ar' ? selectionModal.product.nameAr : selectionModal.product.nameEn) : ''}
       >
+        <Modal.Header
+          title={selectionModal.product ? (language === 'ar' ? selectionModal.product.nameAr : selectionModal.product.nameEn) : ''}
+        />
         {selectionModal.product && (
-          <div className="space-y-6 overflow-y-auto max-h-[70vh] pr-1">
+          <Modal.Body className="space-y-6">
             {/* Variants */}
             {selectionModal.product.variants && selectionModal.product.variants.length > 0 && (
               <div className="space-y-3">
@@ -753,7 +755,7 @@ export const CustomerOrderPage: React.FC = () => {
             <Button onClick={handleAddToCart} fullWidth size="lg" className="mt-4 shadow-xl shadow-primary/20">
               <span>{language === 'ar' ? 'تأكيد وإضافة للسلة' : 'Confirm & Add'}</span>
             </Button>
-          </div>
+          </Modal.Body>
         )}
       </Modal>
     </div>
