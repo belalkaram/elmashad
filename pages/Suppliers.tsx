@@ -1,3 +1,4 @@
+import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
 import { notify } from '../store/toastStore';
 
 import React, { useState, useMemo } from 'react';
@@ -275,12 +276,8 @@ const Suppliers: React.FC = () => {
                       </select>
                   </div>
                   <div className="space-y-2">
-                      <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">من تاريخ</label>
-                      <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="h-[56px]" />
-                  </div>
-                  <div className="space-y-2">
-                      <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">إلى تاريخ</label>
-                      <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-[56px]" />
+                      <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">الفترة</label>
+                      <DateRangeFilter from={dateFrom} to={dateTo} onChange={(f, t) => { setDateFrom(f); setDateTo(t); }} />
                   </div>
                   <div className="flex items-end">
                       <Button variant="outline" fullWidth onClick={resetFilters} className="h-[56px] gap-2 border-dashed border-cardAccent hover:text-red-500">

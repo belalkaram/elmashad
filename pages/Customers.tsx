@@ -1,3 +1,4 @@
+import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
 import { notify } from '../store/toastStore';
 
 import React, { useState } from 'react';
@@ -117,8 +118,11 @@ const Customers: React.FC = () => {
                         onChange={(e) => setSearchQuery(e.target.value)}
                     />
                 </div>
-                <input type="date" className="px-3 py-3 bg-background border border-cardAccent rounded-xl text-sm font-bold text-textPrimary outline-none" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
-                <input type="date" className="px-3 py-3 bg-background border border-cardAccent rounded-xl text-sm font-bold text-textPrimary outline-none" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+                <DateRangeFilter
+                    from={dateFrom}
+                    to={dateTo}
+                    onChange={(f, t) => { setDateFrom(f); setDateTo(t); }}
+                />
             </div>
 
             {/* Grid View */}

@@ -1,3 +1,4 @@
+import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
 import { confirmAsync } from '../store/confirmStore';
 
 import React, { useState, useMemo } from 'react';
@@ -261,8 +262,11 @@ const Sales: React.FC = () => {
                 value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
               />
             </div>
-            <input type="date" className="px-3 py-2.5 bg-background border border-cardAccent rounded-xl text-sm font-bold text-textPrimary outline-none focus:border-primary" value={dateFrom} onChange={e => setDateFrom(e.target.value)} />
-            <input type="date" className="px-3 py-2.5 bg-background border border-cardAccent rounded-xl text-sm font-bold text-textPrimary outline-none focus:border-primary" value={dateTo} onChange={e => setDateTo(e.target.value)} />
+            <DateRangeFilter
+              from={dateFrom}
+              to={dateTo}
+              onChange={(f, t) => { setDateFrom(f); setDateTo(t); }}
+            />
             <button onClick={resetFilters} className="flex items-center justify-center gap-2 px-3 py-2.5 border border-dashed border-cardAccent rounded-xl text-secondary hover:text-red-400 font-black text-sm transition-all">
               <RotateCcw size={14} /> مسح الفلاتر
             </button>

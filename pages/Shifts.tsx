@@ -1,3 +1,4 @@
+import { DatePicker } from '../components/ui/filters/DatePicker';
 
 import React, { useMemo, useState } from 'react';
 import { orderTypeLabel } from '../utils/orderType';
@@ -159,15 +160,7 @@ const Shifts: React.FC = () => {
         </div>
 
         {/* Date Filter */}
-        <div className="relative">
-          <Calendar size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-secondary z-10" />
-          <input
-            type="date"
-            className="w-full h-11 pr-10 pl-3 bg-background border-2 border-cardAccent rounded-xl text-sm text-textPrimary font-bold outline-none focus:border-primary transition-all"
-            value={dateFilter}
-            onChange={e => setDateFilter(e.target.value)}
-          />
-        </div>
+        <DatePicker value={dateFilter} onChange={setDateFilter} className="w-full" placeholder="كل التواريخ" />
 
         {/* Status Filter */}
         <div className="relative">
