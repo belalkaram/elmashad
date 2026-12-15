@@ -1,0 +1,397 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { startTestServer } from '../helpers/server.mjs';
+import { startPgTestServer } from '../helpers/pg.mjs';
+
+const DRIVERS = [
+  { name: 'SQLite', start: startTestServer },
+  { name: 'PGlite', start: startPgTestServer },
+];
+
+for (const driver of DRIVERS) {
+  test(`[${driver.name}] Batch 1 Acceptance — Money scenario (210, 10, 50, 40, 120) & idempotency`, async () => {
+    const srv = await driver.start({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    try {
+      const login = await srv.request('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'elmashad', password: 'TestAdmin!123' },
+      });
+      assert.equal(login.status, 200, `login failed: ${login.text}`);
+
+      const dev = await srv.request('/api/devices/register', {
+        method: 'POST',
+        body: { deviceKey: crypto.randomUUID(), label: 'ACC-POS' },
+      });
+      assert.equal(dev.status, 200);
+      const code = dev.json.code;
+
+      const item100 = { id: 'acc-m-100', nameAr: 'صنف 100', nameEn: 'Item 100', basePrice: 100, cost: 0, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] };
+      const item50 = { id: 'acc-m-50', nameAr: 'صنف 50', nameEn: 'Item 50', basePrice: 50, cost: 0, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] };
+      const item70 = { id: 'acc-m-70', nameAr: 'صنف 70', nameEn: 'Item 70', basePrice: 70, cost: 0, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] };
+      for (const it of [item100, item50, item70]) {
+        const r = await srv.request('/api/menu', { method: 'POST', body: it });
+        assert.equal(r.status, 200);
+      }
+      const custRes = await srv.request('/api/customers', {
+        method: 'POST',
+        body: { id: 'acc-cust-1', name: 'عميل قبول', phone: '01000000001', balance: 0 },
+      });
+      assert.equal(custRes.status, 200);
+
+      const baseSummary = await srv.request('/api/treasury/summary');
+      assert.equal(baseSummary.status, 200);
+      const baseCash = baseSummary.json.cashBalance;
+      const baseInstapay = baseSummary.json.instapayBalance;
+
+      // Open shift with float 200
+      const shiftRes = await srv.request('/api/shifts/open', {
+        method: 'POST',
+        body: { id: crypto.randomUUID(), startBalance: 200 },
+      });
+      assert.equal(shiftRes.status, 200);
+      const shiftId = shiftRes.json.id;
+
+      // Sale 1: Cash 100 (+ idempotent replay)
+      const saleCashId = crypto.randomUUID();
+      const saleCashPayload = {
+        id: saleCashId,
+        orderNumber: `${code}-000001`,
+        createdAt: new Date().toISOString(),
+        source: 'pos',
+        lines: [{ menuItemId: 'acc-m-100', quantity: 1, unitPriceShown: 100 }],
+        payment: { method: 'cash', received: 100 },
+        orderType: 'takeaway',
+        shiftId,
+      };
+      const s1 = await srv.request('/api/sales', { method: 'POST', body: saleCashPayload });
+      assert.equal(s1.status, 200);
+      const s1Replay = await srv.request('/api/sales', { method: 'POST', body: saleCashPayload });
+      assert.equal(s1Replay.status, 200);
+
+      // Sale 2: InstaPay 50
+      const s2 = await srv.request('/api/sales', {
+        method: 'POST',
+        body: {
+          id: crypto.randomUUID(),
+          orderNumber: `${code}-000002`,
+          createdAt: new Date().toISOString(),
+          source: 'pos',
+          lines: [{ menuItemId: 'acc-m-50', quantity: 1, unitPriceShown: 50 }],
+          payment: { method: 'instapay', received: 50 },
+          orderType: 'takeaway',
+          shiftId,
+        },
+      });
+      assert.equal(s2.status, 200);
+
+      // Sale 3: Credit 70
+      const s3 = await srv.request('/api/sales', {
+        method: 'POST',
+        body: {
+          id: crypto.randomUUID(),
+          orderNumber: `${code}-000003`,
+          createdAt: new Date().toISOString(),
+          source: 'pos',
+          lines: [{ menuItemId: 'acc-m-70', quantity: 1, unitPriceShown: 70 }],
+          payment: { method: 'credit' },
+          customerId: 'acc-cust-1',
+          orderType: 'takeaway',
+          shiftId,
+        },
+      });
+      assert.equal(s3.status, 200);
+
+      // Collect 30 cash (+ replay)
+      const collectPayload = { id: crypto.randomUUID(), amount: 30, paymentMethod: 'cash', shiftId, note: 'تحصيل' };
+      const col = await srv.request('/api/customers/acc-cust-1/collect', { method: 'POST', body: collectPayload });
+      assert.equal(col.status, 200);
+      const colReplay = await srv.request('/api/customers/acc-cust-1/collect', { method: 'POST', body: collectPayload });
+      assert.equal(colReplay.status, 200);
+
+      // Cash expense 20
+      const exp = await srv.request('/api/cash/expense', {
+        method: 'POST',
+        body: { id: crypto.randomUUID(), shiftId, amount: 20, note: 'مصروف قبول' },
+      });
+      assert.equal(exp.status, 200);
+
+      // Void the 100 cash sale (+ replay)
+      const voidPayload = { id: crypto.randomUUID(), reason: 'مرتجع قبول', restock: false, shiftId };
+      const vd = await srv.request(`/api/sales/${saleCashId}/void`, { method: 'POST', body: voidPayload });
+      assert.equal(vd.status, 200);
+      const vdReplay = await srv.request(`/api/sales/${saleCashId}/void`, { method: 'POST', body: voidPayload });
+      assert.equal(vdReplay.status, 200);
+
+      // Close shift with blind count 210
+      const closeRes = await srv.request(`/api/shifts/${shiftId}/close`, {
+        method: 'POST',
+        body: { id: crypto.randomUUID(), actualBalance: 210 },
+      });
+      assert.equal(closeRes.status, 200);
+      assert.equal(closeRes.json.expectedBalance, 210);
+      assert.equal(closeRes.json.variance, 0);
+      assert.equal(closeRes.json.netSales, 120);
+
+      const afterSummary = await srv.request('/api/treasury/summary');
+      assert.equal(afterSummary.status, 200);
+      assert.equal(Math.round((afterSummary.json.cashBalance - baseCash) * 100) / 100, 10);
+      assert.equal(Math.round((afterSummary.json.instapayBalance - baseInstapay) * 100) / 100, 50);
+
+      const custs = await srv.request('/api/customers');
+      assert.equal(custs.json.find(c => c.id === 'acc-cust-1').balance, 40);
+    } finally {
+      await srv.stop();
+    }
+  });
+
+  test(`[${driver.name}] Batch 1 Acceptance — Inventory scenario (820, 856, 1356, 996, cost 0.6106)`, async () => {
+    const srv = await driver.start({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    try {
+      const login = await srv.request('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'elmashad', password: 'TestAdmin!123' },
+      });
+      assert.equal(login.status, 200);
+
+      const dev = await srv.request('/api/devices/register', {
+        method: 'POST',
+        body: { deviceKey: crypto.randomUUID(), label: 'INV-POS' },
+      });
+      assert.equal(dev.status, 200);
+      const code = dev.json.code;
+
+      const whRes = await srv.request('/api/warehouses', {
+        method: 'POST',
+        body: { id: 'wh-acc', name: 'مخزن القبول', location: 'Main' },
+      });
+      assert.equal(whRes.status, 200);
+
+      const setRes = await srv.request('/api/settings', {
+        method: 'POST',
+        body: { salesWarehouseId: 'wh-acc' },
+      });
+      assert.equal(setRes.status, 200);
+
+      const invRes = await srv.request('/api/inventory', {
+        method: 'POST',
+        body: {
+          id: 'inv-beans',
+          nameAr: 'بن قبول',
+          nameEn: 'Acceptance Beans',
+          unit: 'g',
+          minLevel: 100,
+          costPerUnit: 0.5,
+          warehouseQuantities: { 'wh-acc': 1000 },
+        },
+      });
+      assert.equal(invRes.status, 200);
+
+      const coffeeRes = await srv.request('/api/menu', {
+        method: 'POST',
+        body: {
+          id: 'menu-acc-coffee',
+          nameAr: 'قهوة قبول',
+          nameEn: 'Acceptance Coffee',
+          basePrice: 25,
+          cost: 9,
+          categoryId: 'cat-001',
+          available: true,
+          variants: [],
+          addons: [],
+          recipe: [{ inventoryItemId: 'inv-beans', quantity: 18 }],
+        },
+      });
+      assert.equal(coffeeRes.status, 200);
+
+      const supRes = await srv.request('/api/suppliers', {
+        method: 'POST',
+        body: { id: 'sup-acc', name: 'مورد بن', phone: '01000000002', balance: 0 },
+      });
+      assert.equal(supRes.status, 200);
+
+      const shiftRes = await srv.request('/api/shifts/open', {
+        method: 'POST',
+        body: { id: crypto.randomUUID(), startBalance: 0 },
+      });
+      assert.equal(shiftRes.status, 200);
+      const shiftId = shiftRes.json.id;
+
+      const checkLedgerMatchesQty = async expectedQty => {
+        const invList = await srv.request('/api/inventory');
+        const beans = invList.json.find(i => i.id === 'inv-beans');
+        assert.equal(beans.warehouseQuantities['wh-acc'], expectedQty);
+
+        const movs = await srv.request('/api/stock-movements');
+        const sumDelta = movs.json
+          .filter(m => m.itemId === 'inv-beans' && m.warehouseId === 'wh-acc')
+          .reduce((s, m) => s + Number(m.delta ?? m.quantity ?? 0), 0);
+        assert.equal(Math.round(sumDelta * 1000) / 1000, expectedQty);
+        return beans;
+      };
+
+      // Sell 8 + 2 coffees (= 10 coffees, cost 72 + 18 = 90) -> 820g
+      const sale8 = await srv.request('/api/sales', {
+        method: 'POST',
+        body: {
+          id: crypto.randomUUID(),
+          orderNumber: `${code}-000001`,
+          createdAt: new Date().toISOString(),
+          source: 'pos',
+          lines: [{ menuItemId: 'menu-acc-coffee', quantity: 8, unitPriceShown: 25 }],
+          payment: { method: 'cash', received: 200 },
+          orderType: 'takeaway',
+          shiftId,
+        },
+      });
+      assert.equal(sale8.status, 200);
+
+      const sale2Id = crypto.randomUUID();
+      const sale2 = await srv.request('/api/sales', {
+        method: 'POST',
+        body: {
+          id: sale2Id,
+          orderNumber: `${code}-000002`,
+          createdAt: new Date().toISOString(),
+          source: 'pos',
+          lines: [{ menuItemId: 'menu-acc-coffee', quantity: 2, unitPriceShown: 25 }],
+          payment: { method: 'cash', received: 50 },
+          orderType: 'takeaway',
+          shiftId,
+        },
+      });
+      assert.equal(sale2.status, 200);
+      assert.equal(Math.round((sale8.json.costTotal + sale2.json.costTotal) * 100) / 100, 90);
+      await checkLedgerMatchesQty(820);
+
+      // Void 2-coffee order with restock -> 856g
+      const voidRes = await srv.request(`/api/sales/${sale2Id}/void`, {
+        method: 'POST',
+        body: { id: crypto.randomUUID(), reason: 'إلغاء مع إرجاع', restock: true, shiftId },
+      });
+      assert.equal(voidRes.status, 200);
+      await checkLedgerMatchesQty(856);
+
+      // Credit purchase 500g @ 0.8 -> 1356g, supplier +400, treasury unchanged, cost 0.6106
+      const beforeTreasury = await srv.request('/api/treasury/summary');
+      const purRes = await srv.request('/api/purchases', {
+        method: 'POST',
+        body: {
+          id: crypto.randomUUID(),
+          supplierId: 'sup-acc',
+          warehouseId: 'wh-acc',
+          invoiceNumber: 'PUR-ACC-1',
+          paymentMethod: 'credit',
+          items: [{ inventoryItemId: 'inv-beans', quantity: 500, cost: 0.8 }],
+        },
+      });
+      assert.equal(purRes.status, 200);
+
+      const afterTreasury = await srv.request('/api/treasury/summary');
+      assert.equal(afterTreasury.json.cashBalance, beforeTreasury.json.cashBalance);
+      assert.equal(afterTreasury.json.instapayBalance, beforeTreasury.json.instapayBalance);
+
+      const sups = await srv.request('/api/suppliers');
+      assert.equal(sups.json.find(s => s.id === 'sup-acc').balance, 400);
+
+      const beansAfterPur = await checkLedgerMatchesQty(1356);
+      assert.ok(Math.abs(beansAfterPur.costPerUnit - 0.6106) <= 0.0002, `expected ~0.6106, got ${beansAfterPur.costPerUnit}`);
+
+      // 2 concurrent clients selling 10 coffees each simultaneously -> 996g
+      const [c1, c2] = await Promise.all([
+        srv.request('/api/sales', {
+          method: 'POST',
+          body: {
+            id: crypto.randomUUID(),
+            orderNumber: `${code}-000003`,
+            createdAt: new Date().toISOString(),
+            source: 'pos',
+            lines: [{ menuItemId: 'menu-acc-coffee', quantity: 10, unitPriceShown: 25 }],
+            payment: { method: 'cash', received: 250 },
+            orderType: 'takeaway',
+            shiftId,
+          },
+        }),
+        srv.request('/api/sales', {
+          method: 'POST',
+          body: {
+            id: crypto.randomUUID(),
+            orderNumber: `${code}-000004`,
+            createdAt: new Date().toISOString(),
+            source: 'pos',
+            lines: [{ menuItemId: 'menu-acc-coffee', quantity: 10, unitPriceShown: 25 }],
+            payment: { method: 'cash', received: 250 },
+            orderType: 'takeaway',
+            shiftId,
+          },
+        }),
+      ]);
+      assert.equal(c1.status, 200);
+      assert.equal(c2.status, 200);
+      await checkLedgerMatchesQty(996);
+    } finally {
+      await srv.stop();
+    }
+  });
+}
+
+test('[SQLite] Batch 1 Acceptance — .data copy upgrade preserves 13 orders (2722) and balances across restarts', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'elmashad-b1-data-'));
+  const copyDb = path.join(tmpDir, 'copy.db');
+  for (const s of ['', '-wal', '-shm']) {
+    if (fs.existsSync('.data/elmashad.db' + s)) {
+      fs.copyFileSync('.data/elmashad.db' + s, copyDb + s);
+    }
+  }
+
+  let srv1;
+  let srv2;
+  try {
+    srv1 = await startTestServer({ seedDbPath: copyDb, env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    const login1 = await srv1.request('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'elmashad', password: 'TestAdmin!123' },
+    });
+    assert.equal(login1.status, 200);
+
+    const o1 = await srv1.request('/api/orders');
+    const c1 = await srv1.request('/api/customers');
+    const s1 = await srv1.request('/api/suppliers');
+    assert.equal(o1.json.length, 13);
+    assert.equal(o1.json.reduce((sum, o) => sum + o.total, 0), 2722);
+    assert.equal(c1.json.reduce((sum, c) => sum + c.balance, 0), 34250);
+    assert.equal(s1.json.reduce((sum, s) => sum + s.balance, 0), 34000);
+
+    // Copy persisted DB and restart a second time (H7 idempotency)
+    const restartDb = path.join(tmpDir, 'restart.db');
+    for (const s of ['', '-wal', '-shm']) {
+      if (fs.existsSync(srv1.dbPath + s)) {
+        fs.copyFileSync(srv1.dbPath + s, restartDb + s);
+      }
+    }
+    await srv1.stop();
+    srv1 = null;
+
+    srv2 = await startTestServer({ seedDbPath: restartDb, env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    const login2 = await srv2.request('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'elmashad', password: 'TestAdmin!123' },
+    });
+    assert.equal(login2.status, 200);
+
+    const o2 = await srv2.request('/api/orders');
+    const c2 = await srv2.request('/api/customers');
+    const s2 = await srv2.request('/api/suppliers');
+    assert.equal(o2.json.length, 13);
+    assert.equal(o2.json.reduce((sum, o) => sum + o.total, 0), 2722);
+    assert.equal(c2.json.reduce((sum, c) => sum + c.balance, 0), 34250);
+    assert.equal(s2.json.reduce((sum, s) => sum + s.balance, 0), 34000);
+  } finally {
+    if (srv1) await srv1.stop();
+    if (srv2) await srv2.stop();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

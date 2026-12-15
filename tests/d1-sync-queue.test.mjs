@@ -552,3 +552,34 @@ test('D1-R2-4: only ORDER_NUMBER_CONFLICT allows reassigning, and reassignQueued
     await srv.stop();
   }
 });
+
+test('D1-R3-1: createSyncDrainRunner schedules retry when one item succeeds and another gets 503 in the same pass', async () => {
+  const store = makeMemoryStore([
+    { id: 'sq-ok', recordKey: 'orders:ok', entity: 'orders', operation: 'create', data: { id: 'ok' }, timestamp: 1, retries: 0, status: 'pending' },
+    { id: 'sq-503', recordKey: 'orders:503', entity: 'orders', operation: 'create', data: { id: '503' }, timestamp: 2, retries: 0, status: 'pending' },
+  ]);
+  let transientCalls = 0;
+
+  const runner = createSyncDrainRunner({
+    isOnline: () => true,
+    runPass: () =>
+      processQueueItems(
+        store.all(),
+        async it => {
+          if (it.id === 'sq-503') {
+            const err = new Error('Service Unavailable');
+            err.status = 503;
+            throw err;
+          }
+        },
+        store
+      ),
+    onTransientFailure: () => {
+      transientCalls += 1;
+    },
+  });
+
+  await runner.trigger();
+  assert.equal(store.all().length, 1);
+  assert.equal(transientCalls, 1, 'onTransientFailure must fire whenever any transient failure remains');
+});

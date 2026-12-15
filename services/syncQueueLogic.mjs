@@ -153,14 +153,17 @@ export function createSyncDrainRunner({ isOnline, runPass, onTransientFailure })
     isSyncing = true;
     activePromise = (async () => {
       try {
+        let lastResult = null;
         do {
           rerunRequested = false;
-          const result = await runPass();
-          if (result && result.transientFailures > 0 && result.processed === 0) {
-            onTransientFailure?.(result);
+          lastResult = await runPass();
+          if (lastResult && lastResult.transientFailures > 0 && lastResult.processed === 0) {
             break;
           }
         } while (rerunRequested && isOnline());
+        if (lastResult && lastResult.transientFailures > 0) {
+          onTransientFailure?.(lastResult);
+        }
       } finally {
         isSyncing = false;
         activePromise = null;
