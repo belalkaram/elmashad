@@ -1,3 +1,4 @@
+import { DatePicker } from '../../components/ui/filters/DatePicker';
 // @ts-nocheck
 // الخزينة - إدارة الشيكات
 import React, { useState, useMemo } from 'react';
@@ -15,7 +16,7 @@ const CheckManagement: React.FC = () => {
     const [checks, setChecks] = useState<Check[]>(() => JSON.parse(localStorage.getItem('checks') || '[]'));
     const [showModal, setShowModal] = useState(false);
     const [filterType, setFilterType] = useState<string>('all');
-    const [formData, setFormData] = useState({ number: '', bank: '', amount: 0, dueDate: '', type: 'received' as const, party: '' });
+    const [formData, setFormData] = useState({ number: '', bank: '', amount: 0, dueDate: '', type: 'received' as 'received' | 'issued', party: '' });
 
     const save = (data: Check[]) => { localStorage.setItem('checks', JSON.stringify(data)); setChecks(data); };
 
@@ -96,7 +97,7 @@ const CheckManagement: React.FC = () => {
                         <input placeholder={language === 'ar' ? 'رقم الشيك' : 'Check Number'} className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold" value={formData.number} onChange={e => setFormData({ ...formData, number: e.target.value })} />
                         <input placeholder={language === 'ar' ? 'اسم الطرف' : 'Party Name'} className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold" value={formData.party} onChange={e => setFormData({ ...formData, party: e.target.value })} />
                         <input type="number" placeholder={language === 'ar' ? 'المبلغ' : 'Amount'} className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold" value={formData.amount || ''} onChange={e => setFormData({ ...formData, amount: Number(e.target.value) })} />
-                        <input type="date" className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold" value={formData.dueDate} onChange={e => setFormData({ ...formData, dueDate: e.target.value })} />
+                        <DatePicker value={formData.dueDate} onChange={(v: string) => setFormData({ ...formData, dueDate: v })} className="w-full" />
                         <button onClick={handleAdd} className="w-full bg-primary text-background py-5 rounded-2xl font-black text-lg glow-primary">{language === 'ar' ? 'إضافة' : 'Add'}</button>
                     </div>
                 </div>

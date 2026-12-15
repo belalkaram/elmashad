@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // @ts-nocheck
 // إدارة العملاء - خصومات العملاء
 // تحديد الخصومات المسموحة لكل عميل
@@ -53,7 +55,7 @@ const CustomerDiscounts: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.customerId || formData.discountValue <= 0) {
-            alert(language === 'ar' ? 'يرجى اختيار العميل وإدخال قيمة الخصم' : 'Please select customer and enter discount value');
+            notify.warning(language === 'ar' ? 'يرجى اختيار العميل وإدخال قيمة الخصم' : 'Please select customer and enter discount value');
             return;
         }
 
@@ -110,8 +112,8 @@ const CustomerDiscounts: React.FC = () => {
         setFormData({ customerId: '', discountType: 'percentage', discountValue: 0, minPurchase: 0, maxDiscount: 0 });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذا الخصم؟' : 'Delete this discount?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذا الخصم؟' : 'Delete this discount?')) {
             saveDiscounts(discounts.filter(d => d.id !== id));
         }
     };

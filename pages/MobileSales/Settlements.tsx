@@ -1,3 +1,4 @@
+import { notify } from '../../store/toastStore';
 // المبيعات المتنقلة - التسويات
 // تسوية حسابات السيارات والمندوبين
 
@@ -65,7 +66,7 @@ const Settlements: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.vehicleId) {
-            alert(language === 'ar' ? 'يرجى اختيار السيارة' : 'Please select vehicle');
+            notify.warning(language === 'ar' ? 'يرجى اختيار السيارة' : 'Please select vehicle');
             return;
         }
 

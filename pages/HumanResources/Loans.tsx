@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // @ts-nocheck
 // الموارد البشرية - السلف
 // إدارة سلف الموظفين والأقساط
@@ -54,7 +56,7 @@ const Loans: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.employeeId || formData.amount <= 0 || formData.monthlyInstallment <= 0) {
-            alert(language === 'ar' ? 'يرجى إدخال جميع البيانات' : 'Please fill all fields');
+            notify.warning(language === 'ar' ? 'يرجى إدخال جميع البيانات' : 'Please fill all fields');
             return;
         }
 
@@ -98,8 +100,8 @@ const Loans: React.FC = () => {
         setFormData({ employeeId: '', amount: 0, monthlyInstallment: 0 });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذه السلفة؟' : 'Delete this loan?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذه السلفة؟' : 'Delete this loan?')) {
             saveLoans(loans.filter(l => l.id !== id));
         }
     };

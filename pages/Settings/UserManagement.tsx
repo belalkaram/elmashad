@@ -1,3 +1,4 @@
+import { confirmAsync } from '../../store/confirmStore';
 import React, { useMemo, useState } from 'react';
 import { Edit3, Plus, Search, Trash2, XCircle } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
@@ -101,8 +102,8 @@ const UserManagement: React.FC = () => {
     updateEmployee({ ...user, status: user.status === 'active' ? 'inactive' : 'active' });
   };
 
-  const handleDelete = (id: string) => {
-    if (confirm(language === 'ar' ? 'حذف المستخدم؟' : 'Delete user?')) deleteEmployee(id);
+  const handleDelete = async (id: string) => {
+    if (await confirmAsync(language === 'ar' ? 'حذف المستخدم؟' : 'Delete user?')) deleteEmployee(id);
   };
 
   return (

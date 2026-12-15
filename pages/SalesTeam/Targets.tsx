@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // فريق المبيعات - أهداف المندوبين
 // تعريف وإدارة الأهداف الشهرية للمندوبين
 
@@ -53,7 +55,7 @@ const SalesTargets: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.agentName || formData.targetAmount <= 0) {
-            alert(language === 'ar' ? 'يرجى إدخال اسم المندوب والهدف' : 'Please enter agent name and target');
+            notify.warning(language === 'ar' ? 'يرجى إدخال اسم المندوب والهدف' : 'Please enter agent name and target');
             return;
         }
 
@@ -101,8 +103,8 @@ const SalesTargets: React.FC = () => {
         setFormData({ agentName: '', month: new Date().toISOString().slice(0, 7), targetAmount: 0, notes: '' });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذا الهدف؟' : 'Delete this target?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذا الهدف؟' : 'Delete this target?')) {
             saveTargets(targets.filter(t => t.id !== id));
         }
     };

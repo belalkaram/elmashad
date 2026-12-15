@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // المبيعات المتنقلة - خط السير
 // تعريف وإدارة خطوط سير المندوبين
 
@@ -59,7 +61,7 @@ const Routes: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.name || !formData.vehicleId) {
-            alert(language === 'ar' ? 'يرجى إدخال اسم الخط واختيار السيارة' : 'Please enter route name and select vehicle');
+            notify.warning(language === 'ar' ? 'يرجى إدخال اسم الخط واختيار السيارة' : 'Please enter route name and select vehicle');
             return;
         }
 
@@ -120,8 +122,8 @@ const Routes: React.FC = () => {
         setFormData({ name: '', vehicleId: '', dayOfWeek: 0, customerIds: [] });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذا الخط؟' : 'Delete this route?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذا الخط؟' : 'Delete this route?')) {
             saveRoutes(routes.filter(r => r.id !== id));
         }
     };

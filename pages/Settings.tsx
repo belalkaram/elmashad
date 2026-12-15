@@ -1,3 +1,4 @@
+import { confirmAsync } from '../store/confirmStore';
 
 import React, { useState, useEffect } from 'react';
 import { useData } from '../context/DataContext';
@@ -74,7 +75,7 @@ const Settings: React.FC = () => {
     };
 
     const handleRestoreBackup = async () => {
-        if (!confirm('هل أنت متأكد؟ سيتم استبدال البيانات الحالية بالنسخة الاحتياطية.')) {
+        if (!await confirmAsync('هل أنت متأكد؟ سيتم استبدال البيانات الحالية بالنسخة الاحتياطية.')) {
             return;
         }
         setIsRestoring(true);
@@ -268,9 +269,9 @@ const Settings: React.FC = () => {
                     </p>
                 </div>
                 <button
-                    onClick={() => {
-                        if (confirm('تحذير هام جداً!\n\nهل أنت متأكد تماماً أنك تريد مسح جميع البيانات؟\nلن تتمكن من استرجاع البيانات بعد هذا الإجراء.')) {
-                            if (confirm('تأكيد نهائي: هل تريد حقاً تصفير النظام بالكامل؟')) {
+                    onClick={async () => {
+                        if (await confirmAsync('تحذير هام جداً!\n\nهل أنت متأكد تماماً أنك تريد مسح جميع البيانات؟\nلن تتمكن من استرجاع البيانات بعد هذا الإجراء.')) {
+                            if (await confirmAsync('تأكيد نهائي: هل تريد حقاً تصفير النظام بالكامل؟')) {
                                 localStorage.clear();
                                 window.location.reload();
                             }

@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // @ts-nocheck
 // التصنيع - قوائم المواد (BOM)
 // إدارة وصفات التصنيع والمكونات
@@ -61,13 +63,13 @@ const BOM: React.FC = () => {
     // إضافة وصفة جديدة
     const handleAdd = () => {
         if (!formData.name || !formData.outputItemId) {
-            alert(language === 'ar' ? 'يرجى إدخال اسم الوصفة والمنتج النهائي' : 'Please enter recipe name and output item');
+            notify.warning(language === 'ar' ? 'يرجى إدخال اسم الوصفة والمنتج النهائي' : 'Please enter recipe name and output item');
             return;
         }
 
         const validIngredients = formData.ingredients.filter(i => i.itemId && i.quantity > 0);
         if (validIngredients.length === 0) {
-            alert(language === 'ar' ? 'يرجى إضافة مكون واحد على الأقل' : 'Please add at least one ingredient');
+            notify.warning(language === 'ar' ? 'يرجى إضافة مكون واحد على الأقل' : 'Please add at least one ingredient');
             return;
         }
 
@@ -128,8 +130,8 @@ const BOM: React.FC = () => {
         });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذه الوصفة؟' : 'Delete this recipe?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذه الوصفة؟' : 'Delete this recipe?')) {
             saveRecipes(recipes.filter(r => r.id !== id));
         }
     };

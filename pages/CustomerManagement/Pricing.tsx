@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // @ts-nocheck
 // إدارة العملاء - أسعار العملاء
 // تخصيص أسعار خاصة لكل عميل
@@ -53,7 +55,7 @@ const CustomerPricing: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.customerId || !formData.itemId || formData.customPrice <= 0) {
-            alert(language === 'ar' ? 'يرجى اختيار العميل والصنف وإدخال السعر' : 'Please select customer, item and enter price');
+            notify.warning(language === 'ar' ? 'يرجى اختيار العميل والصنف وإدخال السعر' : 'Please select customer, item and enter price');
             return;
         }
 
@@ -89,8 +91,8 @@ const CustomerPricing: React.FC = () => {
         setFormData({ customerId: '', itemId: '', customPrice: 0 });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذا السعر؟' : 'Delete this price?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذا السعر؟' : 'Delete this price?')) {
             savePrices(prices.filter(p => p.id !== id));
         }
     };

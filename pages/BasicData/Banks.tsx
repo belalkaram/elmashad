@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // البيانات الأساسية - البنوك
 // إدارة الحسابات البنكية
 
@@ -53,7 +55,7 @@ const Banks: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.name || !formData.accountNumber) {
-            alert(language === 'ar' ? 'يرجى إدخال اسم البنك ورقم الحساب' : 'Please enter bank name and account number');
+            notify.warning(language === 'ar' ? 'يرجى إدخال اسم البنك ورقم الحساب' : 'Please enter bank name and account number');
             return;
         }
 
@@ -103,8 +105,8 @@ const Banks: React.FC = () => {
         setFormData({ name: '', accountNumber: '', iban: '', balance: 0, branch: '' });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذا البنك؟' : 'Delete this bank?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذا البنك؟' : 'Delete this bank?')) {
             saveBanks(banks.filter(b => b.id !== id));
         }
     };

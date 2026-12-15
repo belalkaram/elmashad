@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // المبيعات المتنقلة - السيارات
 // تعريف وإدارة مركبات التوصيل
 
@@ -51,7 +53,7 @@ const Vehicles: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.plateNumber || !formData.model) {
-            alert(language === 'ar' ? 'يرجى إدخال رقم اللوحة والموديل' : 'Please enter plate number and model');
+            notify.warning(language === 'ar' ? 'يرجى إدخال رقم اللوحة والموديل' : 'Please enter plate number and model');
             return;
         }
 
@@ -103,8 +105,8 @@ const Vehicles: React.FC = () => {
         setFormData({ plateNumber: '', model: '', driverName: '', status: 'active', notes: '' });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذه السيارة؟' : 'Delete this vehicle?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذه السيارة؟' : 'Delete this vehicle?')) {
             saveVehicles(vehicles.filter(v => v.id !== id));
         }
     };

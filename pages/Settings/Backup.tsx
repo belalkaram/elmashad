@@ -1,3 +1,4 @@
+import { notify } from '../../store/toastStore';
 // الإعدادات - النسخ الاحتياطي
 import React, { useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
@@ -31,8 +32,8 @@ const Backup: React.FC = () => {
             try {
                 const data = JSON.parse(event.target?.result as string);
                 Object.keys(data).forEach(key => { if (key !== 'timestamp') localStorage.setItem(key, data[key]); });
-                setTimeout(() => { setRestoring(false); alert(language === 'ar' ? 'تم استعادة البيانات بنجاح. سيتم تحديث الصفحة.' : 'Data restored. Page will refresh.'); window.location.reload(); }, 1000);
-            } catch { setRestoring(false); alert(language === 'ar' ? 'خطأ في الملف' : 'Invalid file'); }
+                setTimeout(() => { setRestoring(false); notify.success(language === 'ar' ? 'تم استعادة البيانات بنجاح. سيتم تحديث الصفحة.' : 'Data restored. Page will refresh.'); setTimeout(() => window.location.reload(), 1800); }, 1000);
+            } catch { setRestoring(false); notify.error(language === 'ar' ? 'خطأ في الملف' : 'Invalid file'); }
         };
         reader.readAsText(file);
     };

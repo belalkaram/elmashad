@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // المحاسبة - مراكز التكلفة
 // إدارة وتتبع مراكز التكلفة
 
@@ -51,7 +53,7 @@ const CostCenters: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.code || !formData.name) {
-            alert(language === 'ar' ? 'يرجى إدخال الكود والاسم' : 'Please enter code and name');
+            notify.warning(language === 'ar' ? 'يرجى إدخال الكود والاسم' : 'Please enter code and name');
             return;
         }
 
@@ -99,8 +101,8 @@ const CostCenters: React.FC = () => {
         setFormData({ code: '', name: '', description: '', budget: 0 });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف مركز التكلفة؟' : 'Delete this cost center?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف مركز التكلفة؟' : 'Delete this cost center?')) {
             saveCostCenters(costCenters.filter(c => c.id !== id));
         }
     };

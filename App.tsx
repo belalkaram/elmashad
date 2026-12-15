@@ -10,6 +10,7 @@ import { FeaturesProvider, useFeatures } from './context/FeaturesContext';
 import { useLanguage } from './context/LanguageContext';
 import { PAGES } from './core/modules.mjs';
 import { ToastContainer } from './components/ui/ToastContainer';
+import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import Layout from './components/Layout';
 import { AlertTriangle, RefreshCw, WifiOff, ShieldAlert, Lock, PowerOff } from 'lucide-react';
 
@@ -283,6 +284,7 @@ const App: React.FC = () => {
             </Router>
             </AppErrorBoundary>
             <ToastContainer />
+            <ConfirmDialog />
           </DataProvider>
           </FeaturesProvider>
         </LanguageProvider>

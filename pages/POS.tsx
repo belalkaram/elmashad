@@ -1,3 +1,4 @@
+import { confirmAsync } from '../store/confirmStore';
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -546,7 +547,7 @@ const POS: React.FC = () => {
 
       await withTable(true, async table => {
         const cooking = kitchenOn && table.tab?.batches.some(b => b.status === 'pending' || b.status === 'preparing');
-        if (cooking && !window.confirm(ar ? 'فيه أصناف لسه ما خلصتش في المطبخ وهتختفي من شاشته. تقفل الحساب؟' : 'Some items are not ready yet and will leave the kitchen screen. Close the bill?')) return;
+        if (cooking && !await confirmAsync(ar ? 'فيه أصناف لسه ما خلصتش في المطبخ وهتختفي من شاشته. تقفل الحساب؟' : 'Some items are not ready yet and will leave the kitchen screen. Close the bill?')) return;
         const saved = await buildAndSaveOrder();
         if (!saved) return;
         if (hasTab(table)) updateTable(freeTable(table));

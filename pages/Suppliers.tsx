@@ -1,3 +1,4 @@
+import { notify } from '../store/toastStore';
 
 import React, { useState, useMemo } from 'react';
 import { useData } from '../context/DataContext';
@@ -62,7 +63,7 @@ const Suppliers: React.FC = () => {
 
   const handleSave = () => {
       if(!formSupplier.name) {
-          alert(language === 'ar' ? 'يرجى إدخال اسم المورد' : 'Please enter supplier name');
+          notify.warning(language === 'ar' ? 'يرجى إدخال اسم المورد' : 'Please enter supplier name');
           return;
       }
       if (isEdit && formSupplier.id) {

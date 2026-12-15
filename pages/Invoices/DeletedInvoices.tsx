@@ -1,3 +1,4 @@
+import { confirmAsync } from '../../store/confirmStore';
 // الفواتير - الفواتير المحذوفة
 import React, { useState, useMemo } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
@@ -16,16 +17,16 @@ const DeletedInvoices: React.FC = () => {
 
     const filtered = deleted.filter(d => d.number.includes(searchQuery));
 
-    const restore = (id: string) => {
-        if (confirm(language === 'ar' ? 'استعادة هذه الفاتورة؟' : 'Restore this invoice?')) {
+    const restore = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'استعادة هذه الفاتورة؟' : 'Restore this invoice?')) {
             const remaining = deleted.filter(d => d.id !== id);
             localStorage.setItem('deleted_invoices', JSON.stringify(remaining));
             setDeleted(remaining);
         }
     };
 
-    const permanentDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'حذف نهائي؟ لا يمكن التراجع!' : 'Permanently delete? Cannot undo!')) {
+    const permanentDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'حذف نهائي؟ لا يمكن التراجع!' : 'Permanently delete? Cannot undo!')) {
             const remaining = deleted.filter(d => d.id !== id);
             localStorage.setItem('deleted_invoices', JSON.stringify(remaining));
             setDeleted(remaining);

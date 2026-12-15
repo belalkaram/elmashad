@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // التصنيع - أوامر التصنيع
 // إدارة أوامر الإنتاج والتصنيع
 
@@ -60,7 +62,7 @@ const ManufacturingOrders: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.recipeName || formData.quantity <= 0) {
-            alert(language === 'ar' ? 'يرجى اختيار الوصفة وإدخال الكمية' : 'Please select recipe and enter quantity');
+            notify.warning(language === 'ar' ? 'يرجى اختيار الوصفة وإدخال الكمية' : 'Please select recipe and enter quantity');
             return;
         }
 
@@ -99,8 +101,8 @@ const ManufacturingOrders: React.FC = () => {
         setFormData({ recipeName: '', quantity: 1, notes: '' });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذا الأمر؟' : 'Delete this order?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذا الأمر؟' : 'Delete this order?')) {
             saveOrders(orders.filter(o => o.id !== id));
         }
     };

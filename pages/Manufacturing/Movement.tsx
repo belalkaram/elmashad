@@ -1,3 +1,4 @@
+import { DatePicker } from '../../components/ui/filters/DatePicker';
 // التصنيع - حركة التصنيع
 // متابعة حركة المواد الخام والمنتجات النهائية
 
@@ -118,12 +119,7 @@ const ManufacturingMovement: React.FC = () => {
                         />
                     </div>
 
-                    <input
-                        type="date"
-                        value={selectedDate}
-                        onChange={(e) => setSelectedDate(e.target.value)}
-                        className="bg-surface border border-cardAccent rounded-2xl py-3 px-4 text-sm font-bold text-textPrimary"
-                    />
+                    <DatePicker value={selectedDate} onChange={(v: string) => setSelectedDate(v)} />
 
                     <select
                         className="bg-surface border border-cardAccent rounded-2xl py-3 px-4 text-sm font-bold text-textPrimary"

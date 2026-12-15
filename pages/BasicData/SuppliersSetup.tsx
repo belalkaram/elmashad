@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // البيانات الأساسية - تعريف الموردين
 // صفحة كاملة مع CRUD operations
 
@@ -35,7 +37,7 @@ const SuppliersSetup: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.name) {
-            alert(language === 'ar' ? 'يرجى إدخال اسم المورد' : 'Please enter supplier name');
+            notify.warning(language === 'ar' ? 'يرجى إدخال اسم المورد' : 'Please enter supplier name');
             return;
         }
         addSupplier({
@@ -80,8 +82,8 @@ const SuppliersSetup: React.FC = () => {
         setFormData({ name: '', phone: '', address: '', companyName: '', balance: 0 });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذا المورد؟' : 'Delete this supplier?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذا المورد؟' : 'Delete this supplier?')) {
             deleteSupplier(id);
         }
     };

@@ -1,3 +1,4 @@
+import { notify } from '../../store/toastStore';
 // @ts-nocheck
 // الموارد البشرية - المرتبات
 // إعداد وإدارة مرتبات الموظفين
@@ -65,7 +66,7 @@ const Payroll: React.FC = () => {
             }));
 
         if (newRecords.length === 0) {
-            alert(language === 'ar' ? 'تم إعداد مرتبات جميع الموظفين لهذا الشهر' : 'Payroll already generated for all employees');
+            notify.warning(language === 'ar' ? 'تم إعداد مرتبات جميع الموظفين لهذا الشهر' : 'Payroll already generated for all employees');
             return;
         }
 

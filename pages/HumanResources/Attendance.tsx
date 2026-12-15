@@ -1,3 +1,5 @@
+import { DatePicker } from '../../components/ui/filters/DatePicker';
+import { notify } from '../../store/toastStore';
 // الموارد البشرية - الحضور والانصراف
 // متابعة مواعيد العمل والانضباط
 
@@ -65,7 +67,7 @@ const Attendance: React.FC = () => {
     // تسجيل حضور
     const handleAdd = () => {
         if (!formData.employeeId) {
-            alert(language === 'ar' ? 'يرجى اختيار الموظف' : 'Please select employee');
+            notify.warning(language === 'ar' ? 'يرجى اختيار الموظف' : 'Please select employee');
             return;
         }
 
@@ -74,7 +76,7 @@ const Attendance: React.FC = () => {
             a.employeeId === formData.employeeId && a.date === selectedDate
         );
         if (exists) {
-            alert(language === 'ar' ? 'تم تسجيل حضور هذا الموظف مسبقاً' : 'This employee already has attendance record for today');
+            notify.warning(language === 'ar' ? 'تم تسجيل حضور هذا الموظف مسبقاً' : 'This employee already has attendance record for today');
             return;
         }
 
@@ -169,12 +171,7 @@ const Attendance: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-3 flex-wrap">
-                    <input
-                        type="date"
-                        value={selectedDate}
-                        onChange={(e) => setSelectedDate(e.target.value)}
-                        className="bg-surface border border-cardAccent rounded-2xl py-3 px-4 text-sm font-bold text-textPrimary"
-                    />
+                    <DatePicker value={selectedDate} onChange={(v: string) => setSelectedDate(v)} />
 
                     <button onClick={() => setShowModal(true)} className="flex items-center gap-2 bg-primary text-background px-6 py-3 rounded-2xl hover:scale-105 transition-all glow-primary font-black text-sm">
                         <Plus size={20} />

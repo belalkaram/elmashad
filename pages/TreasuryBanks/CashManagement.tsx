@@ -1,3 +1,4 @@
+import { notify } from '../../store/toastStore';
 // @ts-nocheck
 // الخزينة والبنوك - إدارة النقدية
 // Cash Management
@@ -54,7 +55,7 @@ const CashManagement: React.FC = () => {
 
     const handleAdd = () => {
         if (formData.amount <= 0 || !formData.description) {
-            alert(language === 'ar' ? 'يرجى إدخال المبلغ والوصف' : 'Please enter amount and description');
+            notify.warning(language === 'ar' ? 'يرجى إدخال المبلغ والوصف' : 'Please enter amount and description');
             return;
         }
 

@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // البيانات الأساسية - المندوبين
 // إدارة مندوبي المبيعات
 
@@ -48,7 +50,7 @@ const Agents: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.name || !formData.phone) {
-            alert(language === 'ar' ? 'يرجى إدخال اسم المندوب ورقم الهاتف' : 'Please enter agent name and phone');
+            notify.warning(language === 'ar' ? 'يرجى إدخال اسم المندوب ورقم الهاتف' : 'Please enter agent name and phone');
             return;
         }
 
@@ -95,8 +97,8 @@ const Agents: React.FC = () => {
         setFormData({ name: '', phone: '', area: '', commissionRate: 5 });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذا المندوب؟' : 'Delete this agent?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذا المندوب؟' : 'Delete this agent?')) {
             saveAgents(agents.filter(a => a.id !== id));
         }
     };

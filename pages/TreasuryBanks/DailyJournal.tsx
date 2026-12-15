@@ -1,3 +1,4 @@
+import { DatePicker } from '../../components/ui/filters/DatePicker';
 // الخزينة والبنوك - اليومية
 // Daily Journal
 
@@ -59,12 +60,7 @@ const DailyJournal: React.FC = () => {
 
                 <div className="flex items-center gap-3">
                     <Calendar className="text-secondary" size={20} />
-                    <input
-                        type="date"
-                        value={selectedDate}
-                        onChange={(e) => setSelectedDate(e.target.value)}
-                        className="bg-surface border border-cardAccent rounded-2xl py-3 px-4 text-sm font-bold text-textPrimary"
-                    />
+                    <DatePicker value={selectedDate} onChange={(v: string) => setSelectedDate(v)} />
                 </div>
             </div>
 

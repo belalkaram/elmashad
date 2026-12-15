@@ -1,3 +1,4 @@
+import { notify } from '../../store/toastStore';
 // @ts-nocheck
 // المبيعات المتنقلة - جرد السيارات
 // متابعة مخزون كل سيارة
@@ -54,7 +55,7 @@ const VehicleInventoryPage: React.FC = () => {
 
     const addItemToVehicle = () => {
         if (!selectedVehicle || !formData.itemId || formData.quantity <= 0) {
-            alert(language === 'ar' ? 'يرجى اختيار الصنف والكمية' : 'Please select item and quantity');
+            notify.warning(language === 'ar' ? 'يرجى اختيار الصنف والكمية' : 'Please select item and quantity');
             return;
         }
 

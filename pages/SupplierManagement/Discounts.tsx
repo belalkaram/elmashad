@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // إدارة الموردين - الخصم المكتسب
 // تسجيل الخصومات المكتسبة من الموردين
 
@@ -49,7 +51,7 @@ const SupplierDiscounts: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.supplierId || formData.amount <= 0) {
-            alert(language === 'ar' ? 'يرجى اختيار المورد وإدخال قيمة الخصم' : 'Please select supplier and enter discount amount');
+            notify.warning(language === 'ar' ? 'يرجى اختيار المورد وإدخال قيمة الخصم' : 'Please select supplier and enter discount amount');
             return;
         }
 
@@ -75,8 +77,8 @@ const SupplierDiscounts: React.FC = () => {
         setFormData({ supplierId: '', amount: 0, reason: '', type: 'volume' });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذا الخصم؟' : 'Delete this discount?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذا الخصم؟' : 'Delete this discount?')) {
             saveDiscounts(discounts.filter(d => d.id !== id));
         }
     };

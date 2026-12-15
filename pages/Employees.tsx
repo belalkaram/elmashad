@@ -1,3 +1,4 @@
+import { notify } from '../store/toastStore';
 
 import React, { useState } from 'react';
 import { useData } from '../context/DataContext';
@@ -62,12 +63,12 @@ const Employees: React.FC = () => {
 
   const handleSaveEmployee = () => {
     if (!formEmployee.nameAr || !formEmployee.role) {
-      alert(language === 'ar' ? 'يرجى إكمال البيانات الأساسية' : 'Please complete basic info');
+      notify.warning(language === 'ar' ? 'يرجى إكمال البيانات الأساسية' : 'Please complete basic info');
       return;
     }
 
     if (!formEmployee.username || !formEmployee.password) {
-      alert(language === 'ar' ? 'يرجى إدخال بيانات الدخول (اسم المستخدم وكلمة المرور)' : 'Please enter login credentials');
+      notify.warning(language === 'ar' ? 'يرجى إدخال بيانات الدخول (اسم المستخدم وكلمة المرور)' : 'Please enter login credentials');
       return;
     }
 

@@ -5,13 +5,15 @@ import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import {
   FileText, TrendingDown, DollarSign, Truck, Landmark,
-  Users, ArrowRightLeft, Wallet, Package, Calendar,
+  Users, ArrowRightLeft, Wallet, Package,
   XCircle, Printer, Download, Eye, TrendingUp, BarChart3,
   ChevronLeft, ChevronRight, Zap
 } from 'lucide-react';
 import { Order, Purchase, TreasuryTransaction, InventoryItem } from '../types';
 import { printTable, printFinancialReport } from '../utils/printService';
 import { getOrderDisplayNumber } from '../services/deviceIdentity';
+import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
+import { isInRange } from '../utils/dateRange';
 
 const Reports: React.FC = () => {
   const { orders, purchases, treasury, inventory, settings } = useData();
@@ -27,29 +29,8 @@ const Reports: React.FC = () => {
 
   const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
 
-  // دوال تحديد الفترات السريعة
-  const setQuickRange = (range: 'today' | 'week' | 'month' | 'year') => {
-    const end = new Date().toISOString().split('T')[0];
-    let start = new Date();
-
-    if (range === 'today') {
-      start = new Date();
-    } else if (range === 'week') {
-      start.setDate(start.getDate() - 7);
-    } else if (range === 'month') {
-      start = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-    } else if (range === 'year') {
-      start = new Date(new Date().getFullYear(), 0, 1);
-    }
-
-    setDateRange({ start: start.toISOString().split('T')[0], end });
-  };
-
   const filterByDate = (items: any[], dateField: string = 'createdAt') => {
-    return items.filter(item => {
-      const itemDate = item[dateField].split('T')[0];
-      return itemDate >= dateRange.start && itemDate <= dateRange.end;
-    });
+    return items.filter(item => isInRange(item[dateField], { from: dateRange.start, to: dateRange.end }));
   };
 
   const reportTypes = [
@@ -218,46 +199,12 @@ const Reports: React.FC = () => {
         </div>
 
         <div className="flex flex-col sm:flex-row items-center gap-6 w-full xl:w-auto relative z-10">
-          {/* Quick Range Selector */}
-          <div className="flex bg-background/60 p-1.5 rounded-2xl border border-white/5 w-full sm:w-auto">
-            {[
-              { id: 'today', label: 'اليوم' },
-              { id: 'week', label: 'الأسبوع' },
-              { id: 'month', label: 'الشهر' },
-              { id: 'year', label: 'العام' }
-            ].map((r) => (
-              <button
-                key={r.id}
-                onClick={() => setQuickRange(r.id as any)}
-                className="flex-1 sm:px-4 py-2 text-[11px] font-black text-secondary hover:text-white rounded-xl transition-all hover:bg-white/5 active:scale-95"
-              >
-                {r.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-4 bg-background/80 px-6 py-3 rounded-2xl border border-white/10 shadow-inner group hover:border-primary/30 transition-all w-full sm:w-auto">
-            <div className="flex flex-col">
-              <span className="text-[9px] font-black text-primary uppercase mb-1">من تاريخ</span>
-              <input
-                type="date"
-                className="bg-transparent text-sm font-black text-white border-none outline-none focus:ring-0 p-0 cursor-pointer"
-                value={dateRange.start}
-                onChange={e => setDateRange({ ...dateRange, start: e.target.value })}
-              />
-            </div>
-            <div className="h-8 w-px bg-white/10 mx-2" />
-            <div className="flex flex-col">
-              <span className="text-[9px] font-black text-primary uppercase mb-1">إلى تاريخ</span>
-              <input
-                type="date"
-                className="bg-transparent text-sm font-black text-white border-none outline-none focus:ring-0 p-0 cursor-pointer"
-                value={dateRange.end}
-                onChange={e => setDateRange({ ...dateRange, end: e.target.value })}
-              />
-            </div>
-            <Calendar size={20} className="text-secondary group-hover:text-primary transition-colors ml-4" />
-          </div>
+          <DateRangeFilter
+            label="الفترة"
+            from={dateRange.start}
+            to={dateRange.end}
+            onChange={(from, to) => setDateRange({ start: from, end: to })}
+          />
         </div>
         <div className="absolute top-0 right-0 w-64 h-64 bg-primary/5 rounded-full blur-[100px] -mr-32 -mt-32" />
       </div>

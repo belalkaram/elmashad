@@ -1,3 +1,5 @@
+import { DatePicker } from '../../components/ui/filters/DatePicker';
+import { notify } from '../../store/toastStore';
 // إدارة العملاء - مقبوضات العملاء
 // صفحة كاملة لتسجيل سندات القبض
 
@@ -52,7 +54,7 @@ const CustomerReceipts: React.FC = () => {
     // تسجيل سند قبض
     const handleAddReceipt = () => {
         if (!selectedCustomer || formData.amount <= 0) {
-            alert(language === 'ar' ? 'يرجى اختيار العميل وإدخال المبلغ' : 'Please select customer and enter amount');
+            notify.warning(language === 'ar' ? 'يرجى اختيار العميل وإدخال المبلغ' : 'Please select customer and enter amount');
             return;
         }
 
@@ -321,12 +323,7 @@ const CustomerReceipts: React.FC = () => {
                                 <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-2">
                                     {language === 'ar' ? 'التاريخ' : 'Date'}
                                 </label>
-                                <input
-                                    type="date"
-                                    className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold focus:border-primary outline-none transition-colors"
-                                    value={formData.date}
-                                    onChange={e => setFormData({ ...formData, date: e.target.value })}
-                                />
+                                <DatePicker value={formData.date} onChange={(v: string) => setFormData({ ...formData, date: v })} className="w-full" />
                             </div>
 
                             {/* البيان */}

@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // الحسابات العامة - شجرة الحسابات
 // إدارة الحسابات المحاسبية وتصنيفها
 
@@ -96,13 +98,13 @@ const ChartOfAccounts: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.code || !formData.nameAr) {
-            alert(language === 'ar' ? 'يرجى إدخال الكود والاسم' : 'Please enter code and name');
+            notify.warning(language === 'ar' ? 'يرجى إدخال الكود والاسم' : 'Please enter code and name');
             return;
         }
 
         // التحقق من عدم تكرار الكود
         if (accounts.some(a => a.code === formData.code)) {
-            alert(language === 'ar' ? 'هذا الكود مستخدم مسبقاً' : 'This code is already in use');
+            notify.warning(language === 'ar' ? 'هذا الكود مستخدم مسبقاً' : 'This code is already in use');
             return;
         }
 
@@ -163,13 +165,13 @@ const ChartOfAccounts: React.FC = () => {
         setFormData({ code: '', nameAr: '', nameEn: '', type: 'asset', parentId: null });
     };
 
-    const handleDelete = (id: string) => {
+    const handleDelete = async (id: string) => {
         const hasChildren = accounts.some(a => a.parentId === id);
         if (hasChildren) {
-            alert(language === 'ar' ? 'لا يمكن حذف حساب له حسابات فرعية' : 'Cannot delete account with sub-accounts');
+            notify.error(language === 'ar' ? 'لا يمكن حذف حساب له حسابات فرعية' : 'Cannot delete account with sub-accounts');
             return;
         }
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذا الحساب؟' : 'Delete this account?')) {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذا الحساب؟' : 'Delete this account?')) {
             saveAccounts(accounts.filter(a => a.id !== id));
         }
     };

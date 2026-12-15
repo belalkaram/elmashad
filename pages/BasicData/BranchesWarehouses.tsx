@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // البيانات الأساسية - الفروع والمخازن
 // صفحة كاملة مع CRUD operations
 
@@ -44,7 +46,7 @@ const BranchesWarehouses: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.name) {
-            alert(language === 'ar' ? 'يرجى إدخال اسم المخزن' : 'Please enter warehouse name');
+            notify.warning(language === 'ar' ? 'يرجى إدخال اسم المخزن' : 'Please enter warehouse name');
             return;
         }
         addWarehouse({
@@ -80,8 +82,8 @@ const BranchesWarehouses: React.FC = () => {
         setFormData({ name: '', location: '' });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذا المخزن؟' : 'Delete this warehouse?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذا المخزن؟' : 'Delete this warehouse?')) {
             deleteWarehouse(id);
         }
     };

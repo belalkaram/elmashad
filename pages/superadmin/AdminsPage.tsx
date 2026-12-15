@@ -1,3 +1,4 @@
+import { confirmAsync } from '../../store/confirmStore';
 import React, { useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Modal } from '../../components/ui/Modal';
@@ -13,7 +14,7 @@ const AdminsPage: React.FC<{ myEmail: string }> = ({ myEmail }) => {
   if (!data) return <LoadState error={error} onRetry={reload} />;
 
   const toggle = async (a: AdminRow) => {
-    if (a.isActive && !window.confirm(t(`إيقاف ${a.name}؟ هيخرج من كل الأجهزة فورًا.`, `Disable ${a.name}? They will be signed out everywhere.`))) return;
+    if (a.isActive && !await confirmAsync(t(`إيقاف ${a.name}؟ هيخرج من كل الأجهزة فورًا.`, `Disable ${a.name}? They will be signed out everywhere.`))) return;
     try {
       await platformApi.setAdminActive(a.id, !a.isActive);
       await reload();

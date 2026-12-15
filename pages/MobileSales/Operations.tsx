@@ -1,3 +1,4 @@
+import { DatePicker } from '../../components/ui/filters/DatePicker';
 // المبيعات المتنقلة - العمليات
 // متابعة عمليات البيع والتوصيل
 
@@ -104,12 +105,7 @@ const Operations: React.FC = () => {
                         />
                     </div>
 
-                    <input
-                        type="date"
-                        value={selectedDate}
-                        onChange={(e) => setSelectedDate(e.target.value)}
-                        className="bg-surface border border-cardAccent rounded-2xl py-3 px-4 text-sm font-bold text-textPrimary"
-                    />
+                    <DatePicker value={selectedDate} onChange={(v: string) => setSelectedDate(v)} />
 
                     <select
                         className="bg-surface border border-cardAccent rounded-2xl py-3 px-4 text-sm font-bold text-textPrimary"

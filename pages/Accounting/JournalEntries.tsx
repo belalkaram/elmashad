@@ -1,3 +1,6 @@
+import { DatePicker } from '../../components/ui/filters/DatePicker';
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // الحسابات - قيود اليومية
 // تسجيل القيود المحاسبية
 
@@ -66,7 +69,7 @@ const JournalEntries: React.FC = () => {
     const handleAdd = () => {
         const validLines = formData.lines.filter(l => l.accountName && (l.debit > 0 || l.credit > 0));
         if (validLines.length < 2) {
-            alert(language === 'ar' ? 'يجب إضافة سطرين على الأقل' : 'At least 2 lines required');
+            notify.warning(language === 'ar' ? 'يجب إضافة سطرين على الأقل' : 'At least 2 lines required');
             return;
         }
 
@@ -74,7 +77,7 @@ const JournalEntries: React.FC = () => {
         const totalCredit = validLines.reduce((sum, l) => sum + l.credit, 0);
 
         if (totalDebit !== totalCredit) {
-            alert(language === 'ar' ? 'القيد غير متوازن! المدين يجب أن يساوي الدائن' : 'Entry not balanced! Debit must equal Credit');
+            notify.error(language === 'ar' ? 'القيد غير متوازن! المدين يجب أن يساوي الدائن' : 'Entry not balanced! Debit must equal Credit');
             return;
         }
 
@@ -108,13 +111,13 @@ const JournalEntries: React.FC = () => {
         });
     };
 
-    const handleDelete = (id: string) => {
+    const handleDelete = async (id: string) => {
         const entry = entries.find(e => e.id === id);
         if (entry?.status === 'posted') {
-            alert(language === 'ar' ? 'لا يمكن حذف قيد مرحّل' : 'Cannot delete posted entry');
+            notify.error(language === 'ar' ? 'لا يمكن حذف قيد مرحّل' : 'Cannot delete posted entry');
             return;
         }
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذا القيد؟' : 'Delete this entry?')) {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذا القيد؟' : 'Delete this entry?')) {
             saveEntries(entries.filter(e => e.id !== id));
         }
     };
@@ -303,12 +306,7 @@ const JournalEntries: React.FC = () => {
                                     <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-2">
                                         {language === 'ar' ? 'التاريخ' : 'Date'}
                                     </label>
-                                    <input
-                                        type="date"
-                                        className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold focus:border-primary outline-none"
-                                        value={formData.date}
-                                        onChange={e => setFormData({ ...formData, date: e.target.value })}
-                                    />
+                                    <DatePicker value={formData.date} onChange={(v: string) => setFormData({ ...formData, date: v })} className="w-full" />
                                 </div>
                                 <div className="space-y-2">
                                     <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-2">

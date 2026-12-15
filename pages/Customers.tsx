@@ -1,3 +1,4 @@
+import { notify } from '../store/toastStore';
 
 import React, { useState } from 'react';
 import { useData } from '../context/DataContext';
@@ -22,7 +23,7 @@ const Customers: React.FC = () => {
 
     const handleAdd = () => {
         if (!formCustomer.name) {
-            alert(language === 'ar' ? 'يرجى إدخال اسم العميل' : 'Please enter customer name');
+            notify.warning(language === 'ar' ? 'يرجى إدخال اسم العميل' : 'Please enter customer name');
             return;
         }
         addCustomer({

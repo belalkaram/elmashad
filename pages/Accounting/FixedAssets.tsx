@@ -1,3 +1,6 @@
+import { DatePicker } from '../../components/ui/filters/DatePicker';
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // المحاسبة - الأصول الثابتة
 // إدارة وتتبع الأصول الثابتة والإهلاك
 
@@ -63,7 +66,7 @@ const FixedAssets: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.code || !formData.name || formData.purchaseValue <= 0) {
-            alert(language === 'ar' ? 'يرجى إدخال البيانات المطلوبة' : 'Please fill required fields');
+            notify.warning(language === 'ar' ? 'يرجى إدخال البيانات المطلوبة' : 'Please fill required fields');
             return;
         }
 
@@ -120,8 +123,8 @@ const FixedAssets: React.FC = () => {
         setFormData({ code: '', name: '', category: CATEGORIES[0], purchaseDate: new Date().toISOString().split('T')[0], purchaseValue: 0, depreciationRate: 10, location: '' });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذا الأصل؟' : 'Delete this asset?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذا الأصل؟' : 'Delete this asset?')) {
             saveAssets(assets.filter(a => a.id !== id));
         }
     };
@@ -358,12 +361,7 @@ const FixedAssets: React.FC = () => {
                                     <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-2">
                                         {language === 'ar' ? 'تاريخ الشراء' : 'Purchase Date'}
                                     </label>
-                                    <input
-                                        type="date"
-                                        className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold focus:border-primary outline-none"
-                                        value={formData.purchaseDate}
-                                        onChange={e => setFormData({ ...formData, purchaseDate: e.target.value })}
-                                    />
+                                    <DatePicker value={formData.purchaseDate} onChange={(v: string) => setFormData({ ...formData, purchaseDate: v })} className="w-full" />
                                 </div>
                                 <div className="space-y-2">
                                     <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-2">

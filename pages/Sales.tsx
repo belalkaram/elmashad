@@ -1,3 +1,4 @@
+import { confirmAsync } from '../store/confirmStore';
 
 import React, { useState, useMemo } from 'react';
 import { ORDER_TYPES, orderTypeLabel } from '../utils/orderType';
@@ -191,8 +192,8 @@ const Sales: React.FC = () => {
     return invoiceEditLogs;
   }, [invoiceEditLogs, userRole, user]);
 
-  const handleDeleteOrder = (order: Order) => {
-    if (window.confirm(`حذف فاتورة #${getOrderDisplayNumber(order)}؟`)) {
+  const handleDeleteOrder = async (order: Order) => {
+    if (await confirmAsync(`حذف فاتورة #${getOrderDisplayNumber(order)}؟`)) {
       deleteOrder(order.id);
     }
   };

@@ -1,3 +1,4 @@
+import { confirmAsync } from '../../store/confirmStore';
 import React, { useState, useEffect, useRef } from 'react';
 import { useData } from '../../context/DataContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -323,8 +324,8 @@ const Billiard: React.FC = () => {
     setEditInvoiceSession(null);
   };
 
-  const handleDeleteInvoice = (session: GamingSession) => {
-    if (!window.confirm(`حذف فاتورة ${session.deviceName}؟`)) return;
+  const handleDeleteInvoice = async (session: GamingSession) => {
+    if (!await confirmAsync(`حذف فاتورة ${session.deviceName}؟`)) return;
     deleteOrder(`GAME-${session.id}`);
     addToast('تم حذف فاتورة الجلسة', 'info');
   };

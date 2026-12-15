@@ -103,13 +103,41 @@
         outline: none;
       }
 
-      .animate-toast-in {
-        animation: toast-in 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+      /* Top-centre alert list: drops down from the top, then slides back up */
+      .toast-enter {
+        animation: toast-drop-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
       }
 
-      @keyframes toast-in {
-        from { transform: translateY(100%) scale(0.9); opacity: 0; }
+      .toast-leave {
+        animation: toast-drop-out 0.3s cubic-bezier(0.4, 0, 1, 1) both;
+      }
+
+      .toast-progress {
+        width: 100%;
+        transform-origin: right center;
+        animation-name: toast-shrink;
+        animation-timing-function: linear;
+        animation-fill-mode: forwards;
+      }
+
+      @keyframes toast-drop-in {
+        from { transform: translateY(-120%) scale(0.92); opacity: 0; }
+        60% { opacity: 1; }
         to { transform: translateY(0) scale(1); opacity: 1; }
+      }
+
+      @keyframes toast-drop-out {
+        from { transform: translateY(0) scale(1); opacity: 1; }
+        to { transform: translateY(-120%) scale(0.92); opacity: 0; }
+      }
+
+      @keyframes toast-shrink {
+        from { transform: scaleX(1); }
+        to { transform: scaleX(0); }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .toast-enter, .toast-leave, .toast-progress { animation-duration: 1ms !important; }
       }
 
       /* Helper Classes for better visibility in light mode */

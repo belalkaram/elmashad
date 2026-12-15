@@ -1,3 +1,4 @@
+import { notify } from '../../store/toastStore';
 // الإعدادات - إعدادات النظام
 import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
@@ -42,7 +43,7 @@ const SystemSettings: React.FC = () => {
 
     const handleSave = () => {
         updateSettings({ ...settings, ...formData, taxRate: 0, serviceRate: 0 });
-        alert(language === 'ar' ? 'تم حفظ الإعدادات' : 'Settings saved');
+        notify.success(language === 'ar' ? 'تم حفظ الإعدادات' : 'Settings saved');
     };
 
     return (

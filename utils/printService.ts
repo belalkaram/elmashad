@@ -1,3 +1,4 @@
+import { notify } from '../store/toastStore';
 // خدمة الطباعة الشاملة
 // Print Service - يوفر وظائف طباعة متنوعة لجميع أنواع التقارير والمستندات
 
@@ -462,7 +463,7 @@ export function printDocument(options: PrintOptions) {
 
   const printWindow = window.open('', '_blank', 'width=800,height=600');
   if (!printWindow) {
-    alert('يرجى السماح بالنوافذ المنبثقة لاستخدام خاصية الطباعة');
+    notify.warning('يرجى السماح بالنوافذ المنبثقة لاستخدام خاصية الطباعة');
     return;
   }
 
@@ -697,7 +698,7 @@ export function printTaxInvoiceA4(options: {
 
   const printWindow = window.open('', '_blank', 'width=800,height=600');
   if (!printWindow) {
-    alert('يرجى السماح بالنوافذ المنبثقة لاستخدام خاصية الطباعة');
+    notify.warning('يرجى السماح بالنوافذ المنبثقة لاستخدام خاصية الطباعة');
     return;
   }
 
@@ -836,7 +837,7 @@ export function printThermalReceipt(options: {
 
   const printWindow = window.open('', '_blank', 'width=320,height=600');
   if (!printWindow) {
-    alert('يرجى السماح بالنوافذ المنبثقة لاستخدام خاصية الطباعة');
+    notify.warning('يرجى السماح بالنوافذ المنبثقة لاستخدام خاصية الطباعة');
     return;
   }
 

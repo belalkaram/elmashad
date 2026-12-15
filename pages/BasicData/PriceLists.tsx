@@ -1,3 +1,5 @@
+import { confirmAsync } from '../../store/confirmStore';
+import { notify } from '../../store/toastStore';
 // البيانات الأساسية - قوائم الأسعار
 // إدارة قوائم أسعار مختلفة
 
@@ -88,7 +90,7 @@ const PriceLists: React.FC = () => {
 
     const handleAdd = () => {
         if (!formData.name) {
-            alert(language === 'ar' ? 'يرجى إدخال اسم القائمة' : 'Please enter list name');
+            notify.warning(language === 'ar' ? 'يرجى إدخال اسم القائمة' : 'Please enter list name');
             return;
         }
 
@@ -133,8 +135,8 @@ const PriceLists: React.FC = () => {
         setFormData({ name: '', description: '', discountPercent: 0 });
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm(language === 'ar' ? 'هل تريد حذف هذه القائمة؟' : 'Delete this price list?')) {
+    const handleDelete = async (id: string) => {
+        if (await confirmAsync(language === 'ar' ? 'هل تريد حذف هذه القائمة؟' : 'Delete this price list?')) {
             savePriceLists(priceLists.filter(p => p.id !== id));
         }
     };

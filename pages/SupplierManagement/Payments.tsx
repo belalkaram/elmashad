@@ -1,3 +1,5 @@
+import { DatePicker } from '../../components/ui/filters/DatePicker';
+import { notify } from '../../store/toastStore';
 // إدارة الموردين - مدفوعات الموردين
 // صفحة كاملة لتسجيل سندات الصرف للموردين
 
@@ -53,7 +55,7 @@ const SupplierPayments: React.FC = () => {
     // تسجيل سند صرف
     const handleAddPayment = () => {
         if (!selectedSupplier || formData.amount <= 0) {
-            alert(language === 'ar' ? 'يرجى اختيار المورد وإدخال المبلغ' : 'Please select supplier and enter amount');
+            notify.warning(language === 'ar' ? 'يرجى اختيار المورد وإدخال المبلغ' : 'Please select supplier and enter amount');
             return;
         }
 
@@ -338,12 +340,7 @@ const SupplierPayments: React.FC = () => {
                                 <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-2">
                                     {language === 'ar' ? 'التاريخ' : 'Date'}
                                 </label>
-                                <input
-                                    type="date"
-                                    className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold focus:border-primary outline-none transition-colors"
-                                    value={formData.date}
-                                    onChange={e => setFormData({ ...formData, date: e.target.value })}
-                                />
+                                <DatePicker value={formData.date} onChange={(v: string) => setFormData({ ...formData, date: v })} className="w-full" />
                             </div>
 
                             {/* البيان */}

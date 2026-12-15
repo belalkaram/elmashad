@@ -1,3 +1,4 @@
+import { confirmAsync } from '../../store/confirmStore';
 import React, { useState } from 'react';
 import {
     Wrench, Database, Download, Upload, RefreshCw, AlertTriangle,
@@ -34,9 +35,9 @@ const MaintenancePage: React.FC = () => {
         activeSessions: 127
     };
 
-    const handleToggleMaintenance = () => {
+    const handleToggleMaintenance = async () => {
         if (!isMaintenanceMode) {
-            if (window.confirm('هل أنت متأكد من تفعيل وضع الصيانة؟ سيتم تعليق جميع خدمات النظام.')) {
+            if (await confirmAsync('هل أنت متأكد من تفعيل وضع الصيانة؟ سيتم تعليق جميع خدمات النظام.')) {
                 setIsMaintenanceMode(true);
             }
         } else {

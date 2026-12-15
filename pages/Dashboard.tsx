@@ -1,15 +1,19 @@
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Order } from '../types';
 import { getOrderDisplayNumber } from '../services/deviceIdentity';
-import { 
-  TrendingUp, ShoppingBag, AlertTriangle, DollarSign, 
+import {
+  TrendingUp, ShoppingBag, AlertTriangle, DollarSign,
   PieChart as PieIcon, Zap, Package, CheckCircle2,
-  Trophy, ArrowUpRight, BarChart3
+  Trophy, ArrowUpRight, BarChart3, CreditCard
 } from 'lucide-react';
+import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
+import { SelectField } from '../components/ui/filters/SelectField';
+import { FilterBar } from '../components/ui/filters/FilterBar';
+import { DATE_PRESETS, DateRange, addDaysToKey, isInRange, toDateKey, todayKey } from '../utils/dateRange';
 
 // Palette mapping for consistent visualization
 const CHART_COLORS = ['#FF9F43', '#374151', '#28C76F', '#EA5455', '#7367F0', '#F1C40F'];
@@ -30,10 +34,25 @@ const StatCard = ({ title, value, icon: Icon, colorClass, subtitle }: any) => (
   </div>
 );
 
+const PAYMENT_KEYS = ['cash', 'instapay', 'credit'] as const;
+
 const Dashboard: React.FC = () => {
-  const { orders, inventory, settings, categories } = useData();
+  const { orders: allOrders, inventory, settings, categories } = useData();
   const { t, language } = useLanguage();
   const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
+
+  const [range, setRange] = useState<DateRange>(() => DATE_PRESETS.find((p) => p.id === 'month')!.range());
+  const [payment, setPayment] = useState('');
+
+  // Every stat, chart and list below works on `orders`, which is already filtered.
+  const orders = useMemo(
+    () => allOrders.filter((o) => isInRange(o.createdAt, range) && (!payment || o.paymentMethod === payment)),
+    [allOrders, range, payment]
+  );
+
+  const defaultRange = DATE_PRESETS.find((p) => p.id === 'month')!.range();
+  const filtersDirty = !!payment || range.from !== defaultRange.from || range.to !== defaultRange.to;
+  const resetFilters = () => { setRange(defaultRange); setPayment(''); };
 
   const totalSales = useMemo(() => orders.reduce((sum: number, o: Order) => sum + o.total, 0), [orders]);
   const ordersCount = orders.length;
@@ -43,23 +62,39 @@ const Dashboard: React.FC = () => {
     return totalQty <= i.minLevel;
   }).length, [inventory]);
 
-  const salesData = useMemo(() => {
-    const dates = Array.from({ length: 7 }, (_, i) => {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      return d.toISOString().split('T')[0];
-    }).reverse();
+  // Days shown in the sales chart: the selected range (max 62 days), or the last 7 days when all time.
+  const chartDays = useMemo(() => {
+    const to = range.to || todayKey();
+    let cursor = range.from || addDaysToKey(to, -6);
+    const days: string[] = [];
+    while (cursor <= to && days.length < 400) {
+      days.push(cursor);
+      cursor = addDaysToKey(cursor, 1);
+    }
+    return days.slice(-62);
+  }, [range]);
 
-    return dates.map(date => {
-      const dayTotal = orders
-        .filter(o => o.createdAt.startsWith(date))
-        .reduce((sum: number, o: Order) => sum + o.total, 0);
-      return { 
-        name: new Date(date).toLocaleDateString(language === 'ar' ? 'ar-EG' : 'en-US', { weekday: 'short' }), 
-        total: dayTotal 
+  const salesData = useMemo(() => {
+    const totals = new Map<string, number>();
+    orders.forEach((o) => {
+      const key = toDateKey(o.createdAt);
+      totals.set(key, (totals.get(key) || 0) + o.total);
+    });
+    const locale = language === 'ar' ? 'ar-EG' : 'en-US';
+    const short = chartDays.length <= 10;
+    return chartDays.map((date) => {
+      const [y, m, d] = date.split('-').map(Number);
+      const dateObj = new Date(y, m - 1, d);
+      return {
+        name: short
+          ? dateObj.toLocaleDateString(locale, { weekday: 'short' })
+          : dateObj.toLocaleDateString(locale, { day: '2-digit', month: '2-digit' }),
+        total: totals.get(date) || 0,
       };
     });
-  }, [orders, language]);
+  }, [orders, chartDays, language]);
+
+  const chartTitle = !range.from && !range.to ? 'مبيعات آخر ٧ أيام' : 'مبيعات الفترة المحددة';
 
   // تحليل توزيع الأقسام
   const categoryDistribution = useMemo(() => {
@@ -126,6 +161,18 @@ const Dashboard: React.FC = () => {
         </div>
       </div>
 
+      <FilterBar resultCount={orders.length} resultLabel="فاتورة" onReset={resetFilters} dirty={filtersDirty}>
+        <DateRangeFilter label="الفترة" from={range.from} to={range.to} onChange={(from, to) => setRange({ from, to })} />
+        <SelectField
+          label="طريقة الدفع"
+          icon={CreditCard}
+          value={payment}
+          onChange={setPayment}
+          placeholder="كل الطرق"
+          options={PAYMENT_KEYS.map((k) => ({ value: k, label: t(k as any) }))}
+        />
+      </FilterBar>
+
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <StatCard title={t('totalSales')} value={`${totalSales.toLocaleString()} ${currency}`} icon={DollarSign} colorClass="text-accentGreen" subtitle="إجمالي الدخل" />
         <StatCard title={t('totalOrders')} value={ordersCount} icon={ShoppingBag} colorClass="text-primary" subtitle="عدد الفواتير" />
@@ -137,7 +184,7 @@ const Dashboard: React.FC = () => {
         {/* شارت المبيعات الرئيسي */}
         <div className="lg:col-span-8 bg-surface p-8 rounded-[40px] border border-cardAccent shadow-sm">
           <div className="flex justify-between items-center mb-8">
-            <h3 className="text-lg font-black text-textPrimary flex items-center gap-3"><TrendingUp className="text-primary" /> مبيعات آخر ٧ أيام</h3>
+            <h3 className="text-lg font-black text-textPrimary flex items-center gap-3"><TrendingUp className="text-primary" /> {chartTitle}</h3>
           </div>
           <div className="h-[320px] w-full">
             <ResponsiveContainer width="100%" height="100%">
