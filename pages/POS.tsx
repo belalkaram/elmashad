@@ -23,6 +23,8 @@ import {
 import { printTaxInvoiceA4, printThermalReceipt } from '../utils/printService';
 import { generateZatcaBase64 } from '../utils/zatca';
 import { api } from '../services/api';
+import { allocateOrderIdentity, getOrderDisplayNumber } from '../services/deviceIdentity';
+import { calculateLineTotal, calculateLineUnitPrice, convertCustomerOrderToCartItems } from '../features/pos/pricing.mjs';
 import { cashTender, isQuickKey, KEYPAD, pressCashKey, sanitizeCash } from '../features/pos/cashTender';
 import '../features/pos/pos.css';
 import {
@@ -46,7 +48,7 @@ const CATEGORY_COLORS = [
 ];
 
 const POS: React.FC = () => {
-  const { menuItems, addOrder, categories, settings, nextOrderNumber, customers, addCustomer, activeShift, openShift, closeShift, customerOrders, refreshCustomerOrders, tables, updateTable, refreshTables } = useData();
+  const { menuItems, addOrder, categories, settings, nextOrderPreview, customers, addCustomer, activeShift, openShift, closeShift, customerOrders, refreshCustomerOrders, tables, updateTable, refreshTables } = useData();
   const { t, language, setLanguage } = useLanguage();
   const ar = language === 'ar';
   const { user, userRole, logout } = useAuth();
@@ -213,13 +215,15 @@ const POS: React.FC = () => {
       menuItem.nameEn === item?.nameEn
     );
 
-    const basePrice = Number(item?.basePrice ?? item?.price ?? matchedMenuItem?.basePrice ?? 0);
-    const variantPrice = Number(item?.selectedVariant?.price ?? 0);
-    const addonsPrice = Array.isArray(item?.selectedAddons)
-      ? item.selectedAddons.reduce((sum: number, addon: any) => sum + Number(addon?.price || 0), 0)
-      : 0;
+    const resolvedVariant = item?.selectedVariant
+      ? (matchedMenuItem?.variants || []).find(v => v.id === item.selectedVariant.id) || item.selectedVariant
+      : null;
+    const resolvedAddons = Array.isArray(item?.selectedAddons)
+      ? item.selectedAddons.map((a: any) => (matchedMenuItem?.addons || []).find(ma => ma.id === a.id) || a)
+      : [];
+    const unitPrice = calculateLineUnitPrice(matchedMenuItem || item, resolvedVariant, resolvedAddons);
 
-    return (basePrice + variantPrice + addonsPrice) * quantity;
+    return calculateLineTotal(unitPrice, quantity);
   };
 
   const getCustomerOrderTotal = (order: any) => {
@@ -446,15 +450,22 @@ const POS: React.FC = () => {
   /** Pay the picked part of the table's bill as its own invoice; the rest stays on the table. */
   const paySplit = (method: Order['paymentMethod'], taken: CartItem[]) => {
     if (!activeShift && userRole !== 'admin') { setTableModal(null); setShowShiftModal(true); return; }
-    void withTable(true, current => {
+    void withTable(true, async current => {
       const table = withCart(current);
       if (!table) return;
       const after = removeFromTab(table, taken);
       if (after.ok === false) { tabError(after.error); return; }
+      let identity: { id: string; orderNumber: string };
+      try {
+        identity = allocateOrderIdentity();
+      } catch {
+        addToast(ar ? 'الجهاز غير مسجل. يلزم الاتصال بالسيرفر أول مرة قبل البيع.' : 'Device not registered. Connect to server first.', 'error');
+        return;
+      }
       const part = linesTotal(taken);
       const now = new Date().toISOString();
       const order: Order = {
-        id: nextOrderNumber.toString(), items: taken,
+        id: identity.id, orderNumber: identity.orderNumber, items: taken,
         subtotal: part, discount: 0, serviceCharge: 0, tax: 0, total: part,
         paymentMethod: method, amountReceived: part, changeAmount: 0,
         type: 'dine-in', ...tableFields(table),
@@ -462,11 +473,11 @@ const POS: React.FC = () => {
         status: 'completed', createdAt: now, completedAt: now,
         performedBy: { name: user || 'Anonymous', role: userRole || 'Unknown' }
       };
-      addOrder(order);
+      const saved = await addOrder(order);
       updateTable(after.value);
       clearCart();
       setTableModal(null);
-      setLastOrder(order);
+      setLastOrder(saved);
       setShowSuccessModal(true);
     });
   };
@@ -479,8 +490,17 @@ const POS: React.FC = () => {
     if (method === 'credit' && !selectedCustomerId) { addToast(ar ? 'اختر العميل أولاً للبيع الآجل' : 'Select a customer first for credit sale', 'error'); return; }
     if (method === 'cash' && tender.shortfall > 0) { addToast(ar ? `المبلغ المستلم ناقص ${tender.shortfall.toFixed(2)}` : `Received amount is short by ${tender.shortfall.toFixed(2)}`, 'error'); return; }
 
+    let identity: { id: string; orderNumber: string };
+    try {
+      identity = allocateOrderIdentity();
+    } catch {
+      addToast(ar ? 'الجهاز غير مسجل. يلزم الاتصال بالسيرفر أول مرة قبل البيع.' : 'Device not registered. Connect to server first.', 'error');
+      return;
+    }
+
     const order: Order = {
-      id: nextOrderNumber.toString(),
+      id: identity.id,
+      orderNumber: identity.orderNumber,
       items: [...billLines],
       subtotal, discount: 0, serviceCharge, tax, total,
       paymentMethod: method,
@@ -495,17 +515,17 @@ const POS: React.FC = () => {
       completedAt: new Date().toISOString(),
       performedBy: { name: user || 'Anonymous', role: userRole || 'Unknown' }
     };
-    const save = () => {
-      addOrder(order);
-      setLastOrder(order);
+    const save = async () => {
+      const saved = await addOrder(order);
+      setLastOrder(saved);
       setShowSuccessModal(true);
     };
-    if (!selectedTable) { save(); return; }
+    if (!selectedTable) { void save(); return; }
     void withTable(true, table => {
       const cooking = kitchenOn && table.tab?.batches.some(b => b.status === 'pending' || b.status === 'preparing');
       if (cooking && !window.confirm(ar ? 'فيه أصناف لسه ما خلصتش في المطبخ وهتختفي من شاشته. تقفل الحساب؟' : 'Some items are not ready yet and will leave the kitchen screen. Close the bill?')) return;
       if (hasTab(table)) updateTable(freeTable(table));
-      save();
+      void save();
     });
   };
 
@@ -549,9 +569,10 @@ const POS: React.FC = () => {
   const handleConvertCustomerOrder = async (order: any) => {
     try {
       clearCart();
-      order.items.forEach((i: any) => {
-        addToCart(i, i.selectedVariant || null, i.selectedAddons || [], i.notes || i.note || '');
-      });
+      const entries = convertCustomerOrderToCartItems(order, menuItems);
+      for (const entry of entries) {
+        addToCart(entry.menuItem, entry.variant, entry.addons, entry.note, entry.quantity);
+      }
       const table = tabsOn ? findTableByNumber(tables, order.tableNumber) : undefined;
       setOrderType(table ? 'dine-in' : 'customer');
       setSelectedTableId(table?.id || '');
@@ -729,7 +750,7 @@ const POS: React.FC = () => {
         <button onClick={() => setMobileView('items')} className="pos-pill pos-only-narrow">{ar ? '→ الرجوع للأصناف' : '← Back to items'}</button>
 
         <div className="pos-between">
-          <h2 className="font-black text-base">{ar ? 'فاتورة' : 'Invoice'} <span className="text-primary">#{nextOrderNumber}</span></h2>
+          <h2 className="font-black text-base">{ar ? 'فاتورة' : 'Invoice'} <span className="text-primary">#{nextOrderPreview || '--'}</span></h2>
           {holdOn && <button className="pos-pill is-small" disabled={cart.length === 0} onClick={handleHold}><PauseCircle size={15} /> {ar ? 'تعليق F4' : 'Hold F4'}</button>}
         </div>
 
@@ -1130,7 +1151,7 @@ const POS: React.FC = () => {
               <CheckCircle2 size={32} className="text-accentGreen" />
             </div>
             <h3 className="text-xl font-black text-textPrimary mb-1">تم بنجاح!</h3>
-            <p className="text-secondary font-bold text-xs mb-1">فاتورة: <span className="text-primary font-black">#{lastOrder.id}</span></p>
+            <p className="text-secondary font-bold text-xs mb-1">فاتورة: <span className="text-primary font-black">#{getOrderDisplayNumber(lastOrder)}</span></p>
             {lastOrder.customerName && (
               <p className="text-accentBlue font-bold text-xs mb-1 flex items-center justify-center gap-1">
                 <User size={10} /> {lastOrder.customerName}

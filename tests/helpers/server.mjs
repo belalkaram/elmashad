@@ -36,10 +36,12 @@ async function removeDirWithRetries(dirPath, attempts = 8) {
 }
 
 export async function startTestServer(options = {}) {
-  const envToCheck = options.env ?? process.env;
+  const optEnv = options.env || {};
   const hasPg = Boolean(
-    String(envToCheck.DATABASE_URL || '').trim() ||
-    String(envToCheck.NEON_DATABASE_URL || '').trim()
+    String(optEnv.DATABASE_URL || '').trim() ||
+    String(optEnv.NEON_DATABASE_URL || '').trim() ||
+    String(process.env.DATABASE_URL || '').trim() ||
+    String(process.env.NEON_DATABASE_URL || '').trim()
   );
   if (hasPg) {
     throw new Error(

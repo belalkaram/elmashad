@@ -5,6 +5,7 @@ import { Button, Input, Badge, EmptyState } from '../../components/ui/Atoms';
 import { Modal } from '../../components/ui/Modal';
 import { MenuItem, CartItem, ProductVariant, ProductAddon, CustomerOrder } from '../../types';
 import { api } from '../../services/api';
+import { calculateLineTotal, calculateLineUnitPrice } from '../../features/pos/pricing.mjs';
 import {
   ShoppingBag, CheckCircle2, AlertCircle, Plus, Minus,
   Trash2, Search, ArrowRight, User, Phone, MapPin,
@@ -156,9 +157,7 @@ export const CustomerOrderPage: React.FC = () => {
   const handleAddToCart = () => {
     if (!selectionModal.product) return;
     const p = selectionModal.product;
-    const base = selectedVar ? selectedVar.price : p.basePrice;
-    const adsTotal = selectedAds.reduce((sum, a) => sum + a.price, 0);
-    const itemTotal = base + adsTotal;
+    const unitPrice = calculateLineUnitPrice(p, selectedVar, selectedAds);
 
     const cartItem: CartItem = {
       ...p,
@@ -166,7 +165,7 @@ export const CustomerOrderPage: React.FC = () => {
       selectedVariant: selectedVar || undefined,
       selectedAddons: selectedAds,
       notes: itemNote,
-      totalItemPrice: itemTotal
+      totalItemPrice: unitPrice
     };
 
     setCart(prev => {
@@ -181,7 +180,7 @@ export const CustomerOrderPage: React.FC = () => {
         const next = [...prev];
         const updatedItem = { ...next[existingIdx] };
         updatedItem.quantity = updatedItem.quantity + 1;
-        updatedItem.totalItemPrice = updatedItem.quantity * itemTotal;
+        updatedItem.totalItemPrice = calculateLineTotal(unitPrice, updatedItem.quantity);
         next[existingIdx] = updatedItem;
         return next;
       }
@@ -202,11 +201,15 @@ export const CustomerOrderPage: React.FC = () => {
       if (newQty <= 0) {
         next.splice(index, 1);
       } else {
-        const unitPrice = currentItem.totalItemPrice / currentItem.quantity;
+        const unitPrice = calculateLineUnitPrice(
+          currentItem,
+          currentItem.selectedVariant || null,
+          currentItem.selectedAddons || []
+        );
         next[index] = {
           ...currentItem,
           quantity: newQty,
-          totalItemPrice: newQty * unitPrice
+          totalItemPrice: calculateLineTotal(unitPrice, newQty)
         };
       }
       return next;

@@ -34,7 +34,7 @@ app.use('/api/settings', require('./routes/settings'));
 app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/tables', require('./routes/tables'));
 app.use('/api/gaming', require('./routes/gaming'));
-app.use('/api/counters', require('./routes/counters'));
+app.use('/api/devices', require('./routes/devices'));
 app.use('/api/sync', require('./routes/syncRoute'));
 app.use('/api/customer-orders', require('./routes/customerOrders'));
 

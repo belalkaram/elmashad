@@ -44,8 +44,11 @@ CREATE TABLE IF NOT EXISTS orders (
   performed_by JSONB,
   table_id VARCHAR(100),
   table_name VARCHAR(100),
+  order_number VARCHAR(100),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_order_number ON orders(order_number) WHERE order_number IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS warehouses (
   id VARCHAR(100) PRIMARY KEY,
@@ -237,6 +240,14 @@ CREATE TABLE IF NOT EXISTS app_counters (
   key VARCHAR(50) PRIMARY KEY,
   value INTEGER DEFAULT 1,
   updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS pos_devices (
+  device_key VARCHAR(100) PRIMARY KEY,
+  code VARCHAR(16) UNIQUE NOT NULL,
+  label VARCHAR(100),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS customer_orders (

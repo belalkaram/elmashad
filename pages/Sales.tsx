@@ -18,6 +18,7 @@ import { Modal } from '../components/ui/Modal';
 import * as XLSX from 'xlsx';
 import { printTaxInvoiceA4, printThermalReceipt } from '../utils/printService';
 import { generateZatcaBase64 } from '../utils/zatca';
+import { getOrderDisplayNumber } from '../services/deviceIdentity';
 
 const SALES_EDITS_KEY = 'elmashad-sales-invoice-edits';
 
@@ -113,8 +114,10 @@ const Sales: React.FC = () => {
     return [...orders]
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .filter(order => {
+        const q = searchQuery.toLowerCase();
         const matchesSearch =
-          order.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          getOrderDisplayNumber(order).toLowerCase().includes(q) ||
+          order.id.toLowerCase().includes(q) ||
           (order.customerName || '').includes(searchQuery) ||
           (order.performedBy?.name || '').includes(searchQuery);
         const matchesType = typeFilter === 'all' || order.type === typeFilter;
@@ -167,7 +170,7 @@ const Sales: React.FC = () => {
     if (changed.length > 0) {
       const newLog: InvoiceEditLog = {
         id: `edit_${Date.now()}`,
-        orderId: editOrder.id,
+        orderId: getOrderDisplayNumber(editOrder),
         editedBy: user || 'مستخدم',
         editedByRole: userRole || 'cashier',
         editedAt: new Date().toISOString(),
@@ -189,14 +192,14 @@ const Sales: React.FC = () => {
   }, [invoiceEditLogs, userRole, user]);
 
   const handleDeleteOrder = (order: Order) => {
-    if (window.confirm(`حذف فاتورة #${order.id}؟`)) {
+    if (window.confirm(`حذف فاتورة #${getOrderDisplayNumber(order)}؟`)) {
       deleteOrder(order.id);
     }
   };
 
   const handleExportExcel = () => {
     const data = filteredOrders.map(o => ({
-      'رقم الطلب': o.id,
+      'رقم الطلب': getOrderDisplayNumber(o),
       'التاريخ': new Date(o.createdAt).toLocaleDateString('ar-EG'),
       'الوقت': new Date(o.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
       'المسؤول': o.performedBy?.name || '',
@@ -338,7 +341,7 @@ const Sales: React.FC = () => {
                     {/* Order Number */}
                     <td className="px-5 py-4">
                       <div className="space-y-1">
-                        <span className="bg-primary/10 text-primary px-2.5 py-1 rounded-lg font-black text-xs">#{order.id}</span>
+                        <span className="bg-primary/10 text-primary px-2.5 py-1 rounded-lg font-black text-xs">#{getOrderDisplayNumber(order)}</span>
                         <div className="flex items-center gap-1 text-[9px] text-secondary font-bold">
                           <Calendar size={9} />
                           {new Date(order.createdAt).toLocaleDateString('ar-EG')}
@@ -463,7 +466,7 @@ const Sales: React.FC = () => {
       {viewOrder && (
         <Modal isOpen={!!viewOrder} onClose={() => setViewOrder(null)}>
           <Modal.Header
-            title={`فاتورة #${viewOrder.id}`}
+            title={`فاتورة #${getOrderDisplayNumber(viewOrder)}`}
             subtitle={`${new Date(viewOrder.createdAt).toLocaleString('ar-EG')} · ${paymentLabel(viewOrder.paymentMethod)}`}
           />
           <Modal.Body>
@@ -537,7 +540,7 @@ const Sales: React.FC = () => {
       {/* Edit Order Modal */}
       {editOrder && (
         <Modal isOpen={!!editOrder} onClose={() => setEditOrder(null)}>
-          <Modal.Header title={`تعديل فاتورة #${editOrder.id}`} />
+          <Modal.Header title={`تعديل فاتورة #${getOrderDisplayNumber(editOrder)}`} />
           <Modal.Body>
             <div className="space-y-4">
               <div>

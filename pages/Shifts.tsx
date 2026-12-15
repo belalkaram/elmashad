@@ -4,6 +4,7 @@ import { orderTypeLabel } from '../utils/orderType';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { printDocument } from '../utils/printService';
+import { getOrderDisplayNumber } from '../services/deviceIdentity';
 import { 
   Calendar, User, Clock, Banknote, Landmark, AlertTriangle, 
   CheckCircle2, Search, TrendingUp, Printer, FileText, Filter, Eye, X 
@@ -94,7 +95,7 @@ const Shifts: React.FC = () => {
           <tbody>
             ${shiftOrders.map(order => `
               <tr>
-                <td style="padding: 8px; border: 1px solid #ddd;">#${order.id}</td>
+                <td style="padding: 8px; border: 1px solid #ddd;">#${getOrderDisplayNumber(order)}</td>
                 <td style="padding: 8px; border: 1px solid #ddd;">${new Date(order.createdAt).toLocaleTimeString('ar-EG', {hour: '2-digit', minute: '2-digit'})}</td>
                 <td style="padding: 8px; border: 1px solid #ddd;">${orderTypeLabel(order)}</td>
                 <td style="padding: 8px; border: 1px solid #ddd;">${order.paymentMethod === 'cash' ? 'نقدي' : order.paymentMethod === 'instapay' ? 'InstaPay' : 'آجل'}</td>

@@ -8,10 +8,15 @@ import {
 import { api, isOnline } from '../services/api';
 import {
   getAllOfflineData, saveAllToOfflineDB,
-  idbPut, idbDelete, idbGetAll, idbClear, idbGetMeta, idbSetMeta
+  idbPut, idbDelete, idbGetAll, idbClear
 } from '../services/offlineDB';
 import { tabSignature } from '../features/pos/tableTabs';
-import { getSyncStatus, queueOperation, initSyncService, onSyncStatusChange, SyncStatus } from '../services/syncService';
+import {
+  getSyncStatus, queueOperation, processSyncQueue, initSyncService, onSyncStatusChange, SyncStatus
+} from '../services/syncService';
+import {
+  registerDeviceWithServer, getDeviceCode, getNextOrderNumberPreview, getOrderDisplayNumber
+} from '../services/deviceIdentity';
 
 const DEFAULT_SETTINGS: AppSettings = {
   restaurantNameEn: "M4D CAFE",
@@ -47,13 +52,14 @@ interface DataContextType {
 
   orders: Order[];
   setOrders: React.Dispatch<React.SetStateAction<Order[]>>;
-  addOrder: (order: Order) => void;
+  addOrder: (order: Order) => Promise<Order>;
   updateOrder: (id: string, updates: Partial<Order>) => void;
   deleteOrder: (id: string) => void;
   updateOrderStatus: (id: string, status: Order['status']) => void;
   recallLastOrder: () => void;
   lastCompletedOrderId: string | null;
-  nextOrderNumber: number;
+  deviceCode: string | null;
+  nextOrderPreview: string | null;
 
   customerOrders: CustomerOrder[];
   refreshCustomerOrders: () => Promise<void>;
@@ -243,7 +249,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isUsingOfflineData, setIsUsingOfflineData] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>({
-    online: navigator.onLine, syncing: false, pendingCount: 0, lastSyncAt: null, error: null
+    online: navigator.onLine, syncing: false, pendingCount: 0, needsReviewCount: 0, lastSyncAt: null, error: null
   });
 
   const [categories, setCategories] = useState<Category[]>([]);
@@ -254,7 +260,8 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   tablesRef.current = tables;
   const tableWrites = useRef(0);
   const tableQueue = useRef<Promise<void>>(Promise.resolve());
-  const [nextOrderNumber, setNextOrderNumber] = useState(1);
+  const [deviceCode, setDeviceCode] = useState<string | null>(() => getDeviceCode());
+  const [nextOrderPreview, setNextOrderPreview] = useState<string | null>(() => getNextOrderNumberPreview());
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
@@ -310,7 +317,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           const [
             cats, menu, ords, whs, inv, smov, custs, sups, purs, treas,
             emps, att, lns, shfts, tbls, notifs, gDevices, gSessions,
-            settingsData, orderNum, custOrders
+            settingsData, custOrders
           ] = await Promise.all([
             api.categories.list(),
             api.menu.list(),
@@ -331,7 +338,6 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             api.gaming.listDevices(),
             api.gaming.listSessions(),
             api.settings.get(),
-            api.counters.getOrderNumber(),
             api.customerOrders.list(),
           ]);
 
@@ -356,8 +362,16 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           if (settingsData && Object.keys(settingsData).length > 0) {
           setSettings({ ...DEFAULT_SETTINGS, ...settingsData });
           }
-          setNextOrderNumber(orderNum.value);
           setIsUsingOfflineData(false);
+
+          try {
+            const dev = await registerDeviceWithServer();
+            setDeviceCode(dev.deviceCode);
+            setNextOrderPreview(getNextOrderNumberPreview());
+          } catch {
+            setDeviceCode(getDeviceCode());
+            setNextOrderPreview(getNextOrderNumberPreview());
+          }
 
           const openShiftData = shfts.find(s => s.status === 'open') || null;
           const closedShifts = shfts.filter(s => s.status === 'closed');
@@ -385,7 +399,6 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             gamingDevices: gDevices as unknown[],
             gamingSessions: gSessions as unknown[],
             settings: settingsData,
-            nextOrderNumber: orderNum.value,
           });
         } else {
           throw new Error('offline');
@@ -413,7 +426,8 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setNotifications(data.notifications as Notification[]);
         setGamingDevices(data.gamingDevices as GamingDevice[]);
         setGamingSessions(data.gamingSessions as GamingSession[]);
-        setNextOrderNumber(data.nextOrderNumber || 1);
+        setDeviceCode(getDeviceCode());
+        setNextOrderPreview(getNextOrderNumberPreview());
 
         const shifts = data.shifts as Shift[];
         setActiveShift(shifts.find(s => s.status === 'open') || null);
@@ -460,46 +474,46 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, []);
 
   // ── Orders ────────────────────────────────────────────────────────────────
-  const addOrder = useCallback((order: Order) => {
+  const addOrder = useCallback(async (order: Order): Promise<Order> => {
     const normalizedStatus: Order['status'] = order.status === 'pending' ? 'completed' : order.status;
     const finalOrder: Order = {
       ...order,
+      orderNumber: order.orderNumber || order.id,
       status: normalizedStatus,
       completedAt: normalizedStatus === 'completed' ? (order.completedAt || new Date().toISOString()) : order.completedAt,
       shiftId: activeShift ? activeShift.id : undefined,
     };
+
+    // Persist locally and enqueue BEFORE reporting success to the UI (C6)
+    await idbPut('orders', finalOrder);
+    await queueOperation('orders', 'create', finalOrder, { skipImmediateSync: true });
+
     setOrders(prev => [finalOrder, ...prev]);
-    setNextOrderNumber(prev => {
-      const next = prev + 1;
-      void idbSetMeta('nextOrderNumber', next);
-      if (isOnline()) {
-        api.counters.incrementOrderNumber().then(res => {
-          if (res && res.value) {
-            setNextOrderNumber(res.value);
-            void idbSetMeta('nextOrderNumber', res.value);
-          }
-        }).catch(() => {});
-      }
-      return next;
-    });
+    setDeviceCode(getDeviceCode());
+    setNextOrderPreview(getNextOrderNumberPreview());
+
     if (activeShift) {
-      const updatedShift = { ...activeShift, totalSales: activeShift.totalSales + order.total };
+      const updatedShift = { ...activeShift, totalSales: activeShift.totalSales + finalOrder.total };
       setActiveShift(updatedShift);
       void writeAndSync('shifts', 'shifts', 'update', updatedShift);
     }
     const txn: TreasuryTransaction = {
-      id: Date.now().toString(),
+      id: crypto.randomUUID(),
       type: 'income',
       category: 'sales',
-      amount: order.total,
+      amount: finalOrder.total,
       date: new Date().toISOString(),
-      description: `Order #${order.id}`,
-      referenceId: order.id,
-      performedBy: order.performedBy,
+      description: `Order #${getOrderDisplayNumber(finalOrder)}`,
+      referenceId: finalOrder.id,
+      performedBy: finalOrder.performedBy,
     };
     setTreasury(prev => [txn, ...prev]);
     void writeAndSync('treasury', 'treasury', 'create', txn);
-    void writeAndSync('orders', 'orders', 'create', finalOrder);
+
+    if (isOnline()) {
+      void processSyncQueue();
+    }
+    return finalOrder;
   }, [activeShift]);
 
   const updateOrder = useCallback((id: string, updates: Partial<Order>) => {
@@ -833,7 +847,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       categories, addCategory, updateCategory, deleteCategory,
       menuItems, setMenuItems, addMenuItem, updateMenuItem, deleteMenuItem,
       orders, setOrders, addOrder, updateOrder, deleteOrder, updateOrderStatus, recallLastOrder,
-      lastCompletedOrderId, nextOrderNumber,
+      lastCompletedOrderId, deviceCode, nextOrderPreview,
       customerOrders, refreshCustomerOrders,
       tables, addTable, updateTable, deleteTable, refreshTables,
       inventory, setInventory, addInventoryItem, editInventoryItem, deleteInventoryItem, transferStock,

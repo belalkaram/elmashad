@@ -12,6 +12,7 @@ import {
 import { Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Atoms';
 import { api } from '../../services/api';
+import { allocateOrderIdentity } from '../../services/deviceIdentity';
 import { idbPut, idbDelete } from '../../services/offlineDB';
 import { queueOperation } from '../../services/syncService';
 import { isOnline } from '../../services/api';
@@ -206,8 +207,15 @@ const PlayStation: React.FC = () => {
     const minutes = getElapsedMinutes(endSession.startTime);
     const amount = parseFloat(calcAmount(seconds, endSession.hourlyRate).toFixed(2));
     const updatedSession: GamingSession = { ...endSession, endTime, durationMinutes: minutes, totalAmount: amount, status: 'paid', paymentMethod };
+    let orderNumber = `GAME-${endSession.id}`;
+    try {
+      orderNumber = allocateOrderIdentity().orderNumber;
+    } catch {
+      // Fallback to GAME-${endSession.id} if device not yet registered
+    }
     const order: Order = {
       id: `GAME-${endSession.id}`,
+      orderNumber,
       items: [{
         id: `item-${endSession.id}`,
         nameAr: `جلسة بلايستيشن - ${endSession.deviceName}`,

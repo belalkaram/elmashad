@@ -11,6 +11,7 @@ import {
     LayoutGrid, List
 } from 'lucide-react';
 import { useToastStore } from '../store/toastStore';
+import { validateVariantPrices } from '../features/pos/pricing.mjs';
 import * as XLSX from 'xlsx';
 
 const Menu: React.FC = () => {
@@ -55,7 +56,7 @@ const Menu: React.FC = () => {
     };
 
     const addVariantField = () => {
-        const newVariant: ProductVariant = { id: Date.now().toString() + Math.random(), nameAr: '', nameEn: '', price: 0 };
+        const newVariant: ProductVariant = { id: Date.now().toString() + Math.random(), nameAr: '', nameEn: '', price: formData.basePrice || 0 };
         setFormData({ ...formData, variants: [...formData.variants, newVariant] });
     };
 
@@ -530,7 +531,15 @@ const Menu: React.FC = () => {
                             </div>
                         )}
 
-                        <button onClick={() => { if (isEdit) updateMenuItem(formData); else addMenuItem(formData); setShowModal(false); }} className="w-full bg-primary text-background py-5 rounded-2xl font-black text-lg glow-primary mt-6 hover:scale-[1.02] transition-all">
+                        <button onClick={() => {
+                            const check = validateVariantPrices(formData.variants);
+                            if (check.ok === false) {
+                                addToast(check.error, 'error');
+                                return;
+                            }
+                            if (isEdit) updateMenuItem(formData); else addMenuItem(formData);
+                            setShowModal(false);
+                        }} className="w-full bg-primary text-background py-5 rounded-2xl font-black text-lg glow-primary mt-6 hover:scale-[1.02] transition-all">
                             {t('save')}
                         </button>
                     </div>

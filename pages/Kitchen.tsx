@@ -11,6 +11,7 @@ import { Order } from '../types';
 import { orderTypeLabel } from '../utils/orderType';
 import { setBatchStatus } from '../features/pos/tableTabs';
 import { EmptyState } from '../components/ui/Atoms';
+import { getOrderDisplayNumber } from '../services/deviceIdentity';
 
 const NEW_ORDER_SOUND = "https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3";
 
@@ -60,7 +61,7 @@ const KitchenTicket = React.memo(({
                 <div className="flex justify-between items-start mb-3">
                     <div className="space-y-0.5">
                         <div className="flex items-center gap-1.5">
-                            <span className={`${isCompact ? 'text-lg' : 'text-xl'} font-black text-white`}>#{order.id.slice(-4)}</span>
+                            <span className={`${isCompact ? 'text-lg' : 'text-xl'} font-black text-white`}>#{order.orderNumber || order.id.slice(-4)}</span>
                             {isLate && <AlertTriangle size={14} className="text-red-500" />}
                         </div>
                         <p className="text-[9px] font-black text-secondary uppercase tracking-widest truncate max-w-[80px]">

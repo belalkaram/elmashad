@@ -2,6 +2,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { CartItem, ProductVariant, ProductAddon, MenuItem, Order } from '../types';
+import { calculateLineUnitPrice } from '../features/pos/pricing.mjs';
 
 export interface HeldOrder {
   id: string;
@@ -17,7 +18,7 @@ export interface HeldOrder {
 interface CartState {
   cart: CartItem[];
   heldOrders: HeldOrder[];
-  addToCart: (item: MenuItem, variant: ProductVariant | null, addons: ProductAddon[], note?: string) => void;
+  addToCart: (item: MenuItem, variant: ProductVariant | null, addons: ProductAddon[], note?: string, quantity?: number) => void;
   removeFromCart: (index: number) => void;
   updateQuantity: (index: number, delta: number) => void;
   updateItemNote: (index: number, note: string) => void;
@@ -34,10 +35,9 @@ export const useCartStore = create<CartState>()(
       cart: [],
       heldOrders: [],
 
-      addToCart: (item, variant, addons, note = '') => set((state) => {
-        const itemPrice = variant ? variant.price : item.basePrice;
-        const addonsPrice = addons.reduce((sum, a) => sum + a.price, 0);
-        const finalPrice = itemPrice + addonsPrice;
+      addToCart: (item, variant, addons, note = '', quantity = 1) => set((state) => {
+        const qty = Math.max(1, Math.floor(Number(quantity) || 1));
+        const finalPrice = calculateLineUnitPrice(item, variant, addons);
 
         const existingIdx = state.cart.findIndex(i =>
           i.id === item.id &&
@@ -48,13 +48,13 @@ export const useCartStore = create<CartState>()(
 
         if (existingIdx > -1) {
           const newCart = [...state.cart];
-          newCart[existingIdx] = { ...newCart[existingIdx], quantity: newCart[existingIdx].quantity + 1 };
+          newCart[existingIdx] = { ...newCart[existingIdx], quantity: newCart[existingIdx].quantity + qty };
           return { cart: newCart };
         }
 
         const newItem: CartItem = {
           ...item,
-          quantity: 1,
+          quantity: qty,
           notes: note,
           selectedVariant: variant || undefined,
           selectedAddons: addons,

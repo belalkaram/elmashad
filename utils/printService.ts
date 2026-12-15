@@ -3,6 +3,12 @@
 
 import { AppSettings, Order } from '../types';
 import { orderTypeLabel } from './orderType';
+import { getOrderDisplayNumber } from '../services/deviceIdentity';
+
+function formatTaxPercent(rate: number): number {
+  const n = Number(rate || 0);
+  return n > 1 ? n : Math.round(n * 10000) / 100;
+}
 
 // أنماط الطباعة المضغوطة (للطباعة في صفحة واحدة)
 const compactPrintStyles = `
@@ -700,7 +706,7 @@ export function printTaxInvoiceA4(options: {
     <html lang="ar" dir="rtl">
     <head>
       <meta charset="UTF-8">
-      <title>فاتورة ضريبية #${order.id}</title>
+      <title>فاتورة #${getOrderDisplayNumber(order)}</title>
       <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
       <style>${a4InvoiceStyles}</style>
     </head>
@@ -719,7 +725,7 @@ export function printTaxInvoiceA4(options: {
       <div class="invoice-info">
         <div class="invoice-info-group">
           <h4>معلومات الفاتورة</h4>
-          <p>رقم الفاتورة: #${order.id}</p>
+          <p>رقم الفاتورة: #${getOrderDisplayNumber(order)}</p>
           <p>التاريخ: ${new Date(order.createdAt).toLocaleDateString('ar-EG')}</p>
           <p>الوقت: ${new Date(order.createdAt).toLocaleTimeString('ar-EG')}</p>
         </div>
@@ -765,10 +771,12 @@ export function printTaxInvoiceA4(options: {
             <span>${order.serviceCharge.toFixed(2)} ${currency}</span>
           </div>
         ` : ''}
-        <div class="invoice-total-row">
-          <span>ضريبة القيمة المضافة (${(settings.taxRate * 100)}%):</span>
-          <span>${order.tax.toFixed(2)} ${currency}</span>
-        </div>
+        ${order.tax > 0 ? `
+          <div class="invoice-total-row">
+            <span>ضريبة القيمة المضافة (${formatTaxPercent(settings.taxRate)}%):</span>
+            <span>${order.tax.toFixed(2)} ${currency}</span>
+          </div>
+        ` : ''}
         ${order.discount > 0 ? `
           <div class="invoice-total-row">
             <span>الخصم:</span>
@@ -794,7 +802,7 @@ export function printTaxInvoiceA4(options: {
       </div>
       
       <div class="invoice-footer">
-        <p style="font-size: 10px; color: #666;">* جميع الأسعار تشمل ضريبة القيمة المضافة</p>
+        ${order.tax > 0 ? `<p style="font-size: 10px; color: #666;">* جميع الأسعار تشمل ضريبة القيمة المضافة</p>` : ''}
         <div class="invoice-thanks">شكراً لزيارتكم ✨</div>
         <div class="invoice-powered">M4D CAFE POS System © ${new Date().getFullYear()}</div>
       </div>
@@ -837,7 +845,7 @@ export function printThermalReceipt(options: {
     <html lang="ar" dir="rtl">
     <head>
       <meta charset="UTF-8">
-      <title>إيصال #${order.id}</title>
+      <title>إيصال #${getOrderDisplayNumber(order)}</title>
       <style>${thermalReceiptStyles}</style>
     </head>
     <body>
@@ -852,7 +860,7 @@ export function printThermalReceipt(options: {
         <div class="receipt-info">
           <div class="receipt-info-row">
             <span>رقم الفاتورة:</span>
-            <span style="font-weight: bold; font-size: 12px;">#${order.id}</span>
+            <span style="font-weight: bold; font-size: 12px;">#${getOrderDisplayNumber(order)}</span>
           </div>
           <div class="receipt-info-row">
             <span>التاريخ:</span>
@@ -889,10 +897,12 @@ export function printThermalReceipt(options: {
               <span>${order.serviceCharge.toFixed(2)}</span>
             </div>
           ` : ''}
-          <div class="receipt-total-row">
-            <span>الضريبة:</span>
-            <span>${order.tax.toFixed(2)}</span>
-          </div>
+          ${order.tax > 0 ? `
+            <div class="receipt-total-row">
+              <span>الضريبة:</span>
+              <span>${order.tax.toFixed(2)}</span>
+            </div>
+          ` : ''}
           <div class="receipt-total-row">
             <span>طريقة الدفع:</span>
             <span>${paymentMethodLabel}</span>

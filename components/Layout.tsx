@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LogOut, Menu as MenuIcon, X, PanelLeftClose, PanelLeft, Search, Sun, Moon
+  LogOut, Menu as MenuIcon, X, PanelLeftClose, PanelLeft, Search, Sun, Moon, Wifi, WifiOff, RefreshCw, AlertTriangle
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
@@ -12,6 +12,8 @@ import { useFeatures } from '../context/FeaturesContext';
 import { moduleIcon } from './moduleIcons';
 import { Button, Input } from './ui/Atoms';
 import { Modal } from './ui/Modal';
+import { getSyncQueueItems, processSyncQueue, retryQueueItem, dismissQueueItem } from '../services/syncService';
+import type { SyncQueueItem } from '../services/api';
 
 interface SubMenuItem {
   path: string;
@@ -184,7 +186,7 @@ const CollapsibleMenuItem = ({ menu, isCollapsed, language, onNavigate, expanded
 
 const Layout: React.FC = () => {
   const { language, setLanguage } = useLanguage();
-  const { settings, activeShift, closeShift } = useData();
+  const { settings, activeShift, closeShift, syncStatus } = useData();
   const { logout, user, userRole } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { nav } = useFeatures();
@@ -197,6 +199,19 @@ const Layout: React.FC = () => {
   const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
   const [showCloseShiftModal, setShowCloseShiftModal] = useState(false);
   const [closingBalance, setClosingBalance] = useState('');
+  const [showSyncModal, setShowSyncModal] = useState(false);
+  const [queueItems, setQueueItems] = useState<SyncQueueItem[]>([]);
+
+  const loadQueueItems = async () => {
+    const items = await getSyncQueueItems();
+    setQueueItems(items);
+  };
+
+  useEffect(() => {
+    if (showSyncModal) {
+      void loadQueueItems();
+    }
+  }, [showSyncModal, syncStatus.pendingCount, syncStatus.needsReviewCount]);
 
   const effectiveRole = userRole === 'cashier' ? 'cashier' : 'admin';
   // Built from core/modules.mjs plus whatever the super admin switched off, renamed or moved.
@@ -359,6 +374,40 @@ const Layout: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setShowSyncModal(true)}
+              title={language === 'ar' ? 'حالة المزامنة وطابور الأوفلاين' : 'Sync status & offline queue'}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-black transition-colors ${
+                syncStatus.needsReviewCount > 0
+                  ? 'bg-red-500/10 border-red-500/40 text-red-400 hover:bg-red-500/20'
+                  : !syncStatus.online
+                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-400'
+                  : syncStatus.pendingCount > 0
+                  ? 'bg-primary/10 border-primary/40 text-primary'
+                  : 'bg-background border-cardAccent text-secondary hover:text-primary'
+              }`}
+            >
+              {syncStatus.needsReviewCount > 0 ? (
+                <AlertTriangle size={14} />
+              ) : !syncStatus.online ? (
+                <WifiOff size={14} />
+              ) : syncStatus.syncing ? (
+                <RefreshCw size={14} className="animate-spin" />
+              ) : (
+                <Wifi size={14} />
+              )}
+              {syncStatus.needsReviewCount > 0 ? (
+                <span>
+                  {language === 'ar' ? `محتاج مراجعة (${syncStatus.needsReviewCount})` : `Needs Review (${syncStatus.needsReviewCount})`}
+                </span>
+              ) : syncStatus.pendingCount > 0 ? (
+                <span>
+                  {language === 'ar' ? `معلّق (${syncStatus.pendingCount})` : `Pending (${syncStatus.pendingCount})`}
+                </span>
+              ) : !syncStatus.online ? (
+                <span className="hidden sm:inline">{language === 'ar' ? 'أوفلاين' : 'Offline'}</span>
+              ) : null}
+            </button>
             <button onClick={toggleTheme} className="p-2 rounded-lg bg-background text-secondary hover:text-primary transition-colors border border-cardAccent">
               {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
             </button>
@@ -382,6 +431,98 @@ const Layout: React.FC = () => {
           <Outlet />
         </main>
       </div>
+
+      {showSyncModal && (
+        <Modal isOpen onClose={() => setShowSyncModal(false)}>
+          <Modal.Header
+            title={language === 'ar' ? 'طابور المزامنة والأوفلاين' : 'Offline Sync Queue'}
+            subtitle={
+              syncStatus.online
+                ? (language === 'ar' ? 'متصل بالسيرفر' : 'Online')
+                : (language === 'ar' ? 'غير متصل — محفوظ محليًا' : 'Offline — saved locally')
+            }
+          />
+          <Modal.Body className="space-y-3 max-h-[60vh]">
+            {queueItems.length === 0 ? (
+              <p className="text-xs font-bold text-secondary text-center py-6">
+                {language === 'ar' ? 'لا توجد عمليات معلّقة أو تحتاج مراجعة.' : 'No pending or failed operations.'}
+              </p>
+            ) : (
+              queueItems.map(item => {
+                const isNeedsReview = item.status === 'needs_review';
+                const dataId = (item.data as { orderNumber?: string; id?: string })?.orderNumber || (item.data as { id?: string })?.id || item.id;
+                return (
+                  <div
+                    key={item.id}
+                    className={`p-3 rounded-xl border text-xs space-y-2 ${
+                      isNeedsReview ? 'bg-red-500/5 border-red-500/30' : 'bg-background border-cardAccent'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-textPrimary">
+                        {item.entity} · {item.operation} ({dataId})
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                        isNeedsReview ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-400'
+                      }`}>
+                        {isNeedsReview
+                          ? (language === 'ar' ? 'محتاج مراجعة' : 'Needs Review')
+                          : (language === 'ar' ? `محاولات: ${item.retries}` : `Retries: ${item.retries}`)}
+                      </span>
+                    </div>
+                    {item.lastError && (
+                      <p className="text-[11px] font-bold text-red-400 break-words">
+                        {item.lastStatus ? `HTTP ${item.lastStatus}: ` : ''}{item.lastError}
+                      </p>
+                    )}
+                    {isNeedsReview && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={async () => {
+                            await retryQueueItem(item.id);
+                            await loadQueueItems();
+                          }}
+                        >
+                          {language === 'ar' ? 'إعادة المحاولة' : 'Retry'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={async () => {
+                            await dismissQueueItem(item.id);
+                            await loadQueueItems();
+                          }}
+                        >
+                          {language === 'ar' ? 'حذف من الطابور' : 'Dismiss'}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </Modal.Body>
+          <Modal.Footer>
+            <div className="flex items-center justify-between gap-2 w-full">
+              <Button variant="outline" onClick={() => setShowSyncModal(false)}>
+                {language === 'ar' ? 'إغلاق' : 'Close'}
+              </Button>
+              {syncStatus.online && syncStatus.pendingCount > 0 && (
+                <Button
+                  onClick={async () => {
+                    await processSyncQueue();
+                    await loadQueueItems();
+                  }}
+                >
+                  {language === 'ar' ? 'مزامنة الآن' : 'Sync Now'}
+                </Button>
+              )}
+            </div>
+          </Modal.Footer>
+        </Modal>
+      )}
 
       {showCloseShiftModal && activeShift && (
         <Modal isOpen onClose={() => setShowCloseShiftModal(false)}>

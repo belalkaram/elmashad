@@ -1,17 +1,20 @@
-import { api, FeatureBlockedError, SyncQueueItem, isOnline } from './api';
+import { api, SyncQueueItem, isOnline } from './api';
 import {
   idbGetAllSyncQueue, idbAddToSyncQueue, idbRemoveFromSyncQueue,
   idbGetMeta, idbSetMeta, idbBulkPut, saveAllToOfflineDB
 } from './offlineDB';
+import { getRecordKey, processQueueItems } from './syncQueueLogic.mjs';
 
-const MAX_RETRIES = 5;
 let isSyncing = false;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let consecutiveTransientFailures = 0;
 let syncListeners: Array<(status: SyncStatus) => void> = [];
 
 export interface SyncStatus {
   online: boolean;
   syncing: boolean;
   pendingCount: number;
+  needsReviewCount: number;
   lastSyncAt: string | null;
   error: string | null;
 }
@@ -20,6 +23,7 @@ let currentStatus: SyncStatus = {
   online: navigator.onLine,
   syncing: false,
   pendingCount: 0,
+  needsReviewCount: 0,
   lastSyncAt: null,
   error: null,
 };
@@ -30,7 +34,55 @@ function notifyListeners() {
   }
 }
 
+function updateCountsFromQueue(queue: SyncQueueItem[]) {
+  currentStatus.pendingCount = queue.filter(i => i.status !== 'needs_review').length;
+  currentStatus.needsReviewCount = queue.filter(i => i.status === 'needs_review').length;
+}
+
+function scheduleRetry() {
+  if (retryTimer) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+  if (!isOnline() || currentStatus.pendingCount === 0) return;
+  const delayMs = Math.min(60000, 2000 * Math.pow(2, Math.min(consecutiveTransientFailures, 5)));
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (isOnline()) void processSyncQueue();
+  }, delayMs);
+}
+
 export const getSyncStatus = (): SyncStatus => currentStatus;
+
+export async function getSyncQueueItems(): Promise<SyncQueueItem[]> {
+  const queue = await idbGetAllSyncQueue();
+  return [...queue].sort((a, b) => a.timestamp - b.timestamp);
+}
+
+export async function retryQueueItem(id: string): Promise<void> {
+  const queue = await idbGetAllSyncQueue();
+  const item = queue.find(q => q.id === id);
+  if (!item) return;
+  await idbAddToSyncQueue({
+    ...item,
+    status: 'pending',
+    lastError: undefined,
+    lastStatus: undefined,
+  });
+  const updated = await idbGetAllSyncQueue();
+  updateCountsFromQueue(updated);
+  notifyListeners();
+  if (isOnline()) {
+    await processSyncQueue();
+  }
+}
+
+export async function dismissQueueItem(id: string): Promise<void> {
+  await idbRemoveFromSyncQueue(id);
+  const updated = await idbGetAllSyncQueue();
+  updateCountsFromQueue(updated);
+  notifyListeners();
+}
 
 export function onSyncStatusChange(fn: (status: SyncStatus) => void) {
   syncListeners.push(fn);
@@ -43,23 +95,27 @@ export function onSyncStatusChange(fn: (status: SyncStatus) => void) {
 export async function queueOperation(
   entity: string,
   operation: 'create' | 'update' | 'delete',
-  data: unknown
+  data: unknown,
+  options?: { skipImmediateSync?: boolean }
 ): Promise<void> {
   const item: SyncQueueItem = {
     id: `sq-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    recordKey: `${entity}:${(data as { id?: string })?.id ?? ''}`,
     entity,
     operation,
     data,
     timestamp: Date.now(),
     retries: 0,
+    status: 'pending',
   };
+  item.recordKey = getRecordKey(item);
   await idbAddToSyncQueue(item);
   const queue = await idbGetAllSyncQueue();
   currentStatus.online = isOnline();
-  currentStatus.pendingCount = queue.length;
+  updateCountsFromQueue(queue);
   notifyListeners();
 
-  if (isOnline()) {
+  if (isOnline() && !options?.skipImmediateSync) {
     void processSyncQueue();
   }
 }
@@ -75,32 +131,28 @@ export async function processSyncQueue(): Promise<void> {
     const queue = await idbGetAllSyncQueue();
     if (queue.length === 0) {
       currentStatus.pendingCount = 0;
+      currentStatus.needsReviewCount = 0;
+      consecutiveTransientFailures = 0;
       return;
     }
 
-    const sorted = [...queue].sort((a, b) => a.timestamp - b.timestamp);
+    const result = await processQueueItems(queue, executeQueueItem, {
+      all: () => idbGetAllSyncQueue(),
+      save: item => idbAddToSyncQueue(item),
+      remove: id => idbRemoveFromSyncQueue(id),
+    });
 
-    for (const item of sorted) {
-      try {
-        await executeQueueItem(item);
-        await idbRemoveFromSyncQueue(item.id);
-      } catch (err) {
-        // Refused by the super admin, not broken: keep it until the store or section is switched back on.
-        if (err instanceof FeatureBlockedError) continue;
-        item.retries += 1;
-        if (item.retries >= MAX_RETRIES) {
-          console.error(`Dropping sync item after ${MAX_RETRIES} retries:`, item.entity, item.operation);
-          await idbRemoveFromSyncQueue(item.id);
-        } else {
-          await idbAddToSyncQueue(item);
-        }
-      }
-    }
-
-    const remaining = await idbGetAllSyncQueue();
-    currentStatus.pendingCount = remaining.length;
+    currentStatus.pendingCount = result.pendingCount;
+    currentStatus.needsReviewCount = result.needsReviewCount;
     currentStatus.lastSyncAt = new Date().toISOString();
     await idbSetMeta('lastSyncAt', currentStatus.lastSyncAt);
+
+    if (result.transientFailures > 0 && result.pendingCount > 0) {
+      consecutiveTransientFailures += 1;
+      scheduleRetry();
+    } else {
+      consecutiveTransientFailures = 0;
+    }
   } catch (err) {
     currentStatus.error = (err as Error).message;
   } finally {
@@ -258,7 +310,7 @@ export async function pullServerChanges(): Promise<boolean> {
 
 export function initSyncService() {
   idbGetAllSyncQueue().then(q => {
-    currentStatus.pendingCount = q.length;
+    updateCountsFromQueue(q);
     currentStatus.online = navigator.onLine;
     notifyListeners();
   });

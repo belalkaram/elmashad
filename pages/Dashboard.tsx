@@ -4,6 +4,7 @@ import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Order } from '../types';
+import { getOrderDisplayNumber } from '../services/deviceIdentity';
 import { 
   TrendingUp, ShoppingBag, AlertTriangle, DollarSign, 
   PieChart as PieIcon, Zap, Package, CheckCircle2,
@@ -266,7 +267,7 @@ const Dashboard: React.FC = () => {
                          <ShoppingBag size={18} />
                       </div>
                       <div>
-                         <p className="text-[10px] font-black text-secondary">فاتورة #{order.id.slice(-4)}</p>
+                         <p className="text-[10px] font-black text-secondary">فاتورة #{getOrderDisplayNumber(order)}</p>
                          <p className="text-xs font-black text-textPrimary">{new Date(order.createdAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</p>
                       </div>
                    </div>

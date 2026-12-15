@@ -12,6 +12,21 @@ test('startTestServer refuses to start when DATABASE_URL or NEON_DATABASE_URL is
     () => startTestServer({ env: { NEON_DATABASE_URL: 'postgresql://localhost/fake' } }),
     /Refusing to start test server/
   );
+
+  const prevDbUrl = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = 'postgres://localhost/from-process-env';
+  try {
+    await assert.rejects(
+      () => startTestServer({ env: { CUSTOM_FLAG: '1' } }),
+      /Refusing to start test server/
+    );
+  } finally {
+    if (prevDbUrl === undefined) {
+      delete process.env.DATABASE_URL;
+    } else {
+      process.env.DATABASE_URL = prevDbUrl;
+    }
+  }
 });
 
 test('startTestServer boots on temporary SQLite and cleans up on stop', async () => {
@@ -29,7 +44,7 @@ test('startTestServer boots on temporary SQLite and cleans up on stop', async ()
   assert.equal(cleanedUp, true, 'temp directory should be deleted after stop()');
 });
 
-test('C1: posting a new order with an existing id must not overwrite the old order', { todo: 'C1 — fixed in D1' }, async () => {
+test('C1: posting a new order with an existing id must not overwrite the old order', async () => {
   const srv = await startTestServer();
   try {
     const first = await srv.request('/api/orders', {
@@ -123,7 +138,7 @@ test('B4: deleting an order must also remove or reverse its treasury transaction
   }
 });
 
-test('B15: server must reject negative order total and force QR customer order status to pending', { todo: 'B15 — fixed in D2' }, async () => {
+test('B15a: server must reject negative order total', { todo: 'B15 — fixed in D2' }, async () => {
   const srv = await startTestServer();
   try {
     const negOrder = await srv.request('/api/orders', {
@@ -145,7 +160,14 @@ test('B15: server must reject negative order total and force QR customer order s
       negOrder.status === 400 || negOrder.status === 422,
       `negative total must be rejected with 400 or 422, got ${negOrder.status}`
     );
+  } finally {
+    await srv.stop();
+  }
+});
 
+test('B15b: QR customer order must always start as pending', { todo: 'B15 — fixed in D2' }, async () => {
+  const srv = await startTestServer();
+  try {
     const qrOrder = await srv.request('/api/customer-orders', {
       method: 'POST',
       body: {

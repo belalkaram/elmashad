@@ -148,7 +148,7 @@ router.put('/store', wrap(async req => {
 const BACKUP_TABLES = [
   'app_settings', 'categories', 'menu_items', 'orders', 'customer_orders', 'customers', 'suppliers', 'warehouses', 'inventory_items',
   'stock_movements', 'purchases', 'treasury_transactions', 'employees', 'attendance_records', 'loans', 'shifts', 'tables',
-  'gaming_devices', 'gaming_sessions', 'app_counters', 'platform_config',
+  'gaming_devices', 'gaming_sessions', 'pos_devices', 'platform_config',
 ];
 router.get('/backup', wrap(async (req, res) => {
   const tables = {};

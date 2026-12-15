@@ -139,13 +139,12 @@ export async function getAllOfflineData() {
 
   const settingsArr = await idbGetAll<Record<string, unknown>>('settings');
   const settings = settingsArr[0] || null;
-  const nextOrderNumber = (await idbGetMeta('nextOrderNumber') as number) || 1;
 
   return {
     categories, menuItems, orders, warehouses, inventory, stockMovements,
     customers, suppliers, purchases, treasury, employees, attendance,
     loans, shifts, tables, notifications, gamingDevices, gamingSessions,
-    settings, nextOrderNumber,
+    settings,
   };
 }
 
@@ -169,7 +168,6 @@ export async function saveAllToOfflineDB(data: {
   gamingDevices?: unknown[];
   gamingSessions?: unknown[];
   settings?: unknown;
-  nextOrderNumber?: number;
 }): Promise<void> {
   const saves: Promise<void>[] = [];
 
@@ -202,9 +200,6 @@ export async function saveAllToOfflineDB(data: {
 
   if (data.settings) {
     saves.push(idbPut('settings', { ...(data.settings as object), id: 'main' }));
-  }
-  if (data.nextOrderNumber !== undefined) {
-    saves.push(idbSetMeta('nextOrderNumber', data.nextOrderNumber));
   }
 
   await Promise.all(saves);

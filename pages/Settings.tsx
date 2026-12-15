@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useToastStore } from '../store/toastStore';
@@ -11,7 +11,10 @@ const Settings: React.FC = () => {
     const { t } = useLanguage();
     const { addToast } = useToastStore();
 
-    const [formData, setFormData] = useState(settings);
+    const [formData, setFormData] = useState({ ...settings, taxRate: 0, serviceRate: 0 });
+    useEffect(() => {
+        setFormData({ ...settings, taxRate: 0, serviceRate: 0 });
+    }, [settings]);
     const [isBackingUp, setIsBackingUp] = useState(false);
     const [isRestoring, setIsRestoring] = useState(false);
     const [securityForm, setSecurityForm] = useState({
@@ -146,15 +149,8 @@ const Settings: React.FC = () => {
                         <Calculator className="text-primary" /> إعدادات الضرائب والخدمة
                     </h3>
                     <div className="space-y-4">
-                        <div className="grid grid-cols-2 gap-4">
-                            <div className="space-y-2">
-                                <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">{t('tax')} (%)</label>
-                                <input type="number" step="0.01" name="taxRate" value={formData.taxRate} onChange={handleChange} className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold" />
-                            </div>
-                            <div className="space-y-2">
-                                <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">رسوم الخدمة (%)</label>
-                                <input type="number" step="0.01" name="serviceRate" value={formData.serviceRate} onChange={handleChange} className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold" />
-                            </div>
+                        <div className="p-4 bg-background border border-cardAccent rounded-2xl text-xs font-bold text-secondary">
+                            الأسعار شاملة (الضريبة ورسوم الخدمة معطّلتان حاليًا ولا تُضافان للفاتورة).
                         </div>
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-2">

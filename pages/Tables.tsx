@@ -7,12 +7,13 @@ import { useNavigate } from 'react-router-dom';
 import { useCartStore } from '../store/cartStore';
 import { useToastStore } from '../store/toastStore';
 import { api } from '../services/api';
+import { calculateLineTotal, calculateLineUnitPrice, convertCustomerOrderToCartItems } from '../features/pos/pricing.mjs';
 import { Button, Input } from '../components/ui/Atoms';
 import { Modal } from '../components/ui/Modal';
 import { Plus, Users, Utensils, X, CheckCircle, Clock, Check, ArrowRight, ShoppingBag, Phone } from 'lucide-react';
 
 const Tables: React.FC = () => {
-  const { tables, addTable, deleteTable, customerOrders, refreshCustomerOrders, refreshTables, settings } = useData();
+  const { tables, addTable, deleteTable, customerOrders, refreshCustomerOrders, refreshTables, settings, menuItems } = useData();
   const { language } = useLanguage();
   const navigate = useNavigate();
   const { addToast } = useToastStore();
@@ -87,9 +88,10 @@ const Tables: React.FC = () => {
   const handleConvertOrder = async (order: any, tableId: string) => {
     try {
       clearCart();
-      order.items.forEach((i: any) => {
-        addToCart(i, i.selectedVariant || null, i.selectedAddons || [], i.notes || '');
-      });
+      const entries = convertCustomerOrderToCartItems(order, menuItems);
+      for (const entry of entries) {
+        addToCart(entry.menuItem, entry.variant, entry.addons, entry.note, entry.quantity);
+      }
       await api.customerOrders.update(order.id, { status: 'completed' });
       addToast(language === 'ar' ? 'تم تحويل الطلب إلى شاشة البيع بنجاح' : 'Order converted to cart', 'success');
       refreshCustomerOrders();
@@ -258,7 +260,7 @@ const Tables: React.FC = () => {
                     </div>
                     <div className="text-left">
                       <span className="text-xl font-black text-primary">
-                        {order.totalAmount?.toFixed(2)} <span className="text-xs opacity-60">{language === 'ar' ? settings.currencyAr : settings.currencyEn}</span>
+                        {(order.total ?? order.totalAmount ?? 0).toFixed(2)} <span className="text-xs opacity-60">{language === 'ar' ? settings.currencyAr : settings.currencyEn}</span>
                       </span>
                       <p className="text-[10px] text-secondary font-bold mt-0.5">{new Date(order.createdAt).toLocaleTimeString()}</p>
                     </div>
@@ -282,7 +284,7 @@ const Tables: React.FC = () => {
                           </div>
                         </div>
                         <span className="font-bold text-white text-xs">
-                          {((item.price || item.basePrice || 0) * item.quantity).toFixed(2)}
+                          {calculateLineTotal(calculateLineUnitPrice(item, item.selectedVariant || null, item.selectedAddons || []), item.quantity).toFixed(2)}
                         </span>
                       </div>
                     ))}

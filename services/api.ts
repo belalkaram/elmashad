@@ -9,7 +9,28 @@ import type { StoreConfig } from '../core/modules.mjs';
 const BASE = '/api';
 
 /** The super admin closed the store or the section this write belongs to. */
-export class FeatureBlockedError extends Error {}
+export class FeatureBlockedError extends Error {
+  status = 403;
+  code = 'FEATURE_BLOCKED';
+  isNetworkError = false;
+  constructor(message?: string) {
+    super(message);
+    this.name = 'FeatureBlockedError';
+  }
+}
+
+export class ApiError extends Error {
+  status?: number;
+  code?: string;
+  isNetworkError: boolean;
+  constructor(message: string, opts?: { status?: number; code?: string; isNetworkError?: boolean }) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = opts?.status;
+    this.code = opts?.code;
+    this.isNetworkError = Boolean(opts?.isNetworkError);
+  }
+}
 
 async function http<T>(path: string, options?: RequestInit): Promise<T> {
   let res: Response;
@@ -18,22 +39,31 @@ async function http<T>(path: string, options?: RequestInit): Promise<T> {
       headers: { 'Content-Type': 'application/json' },
       ...options,
     });
-  } catch (error) {
-    throw new Error(navigator.onLine
-      ? 'تعذر الاتصال بالسيرفر. تأكد من تشغيل الباك اند وقاعدة البيانات.'
-      : 'لا يوجد اتصال بالإنترنت. سيتم استخدام البيانات المحفوظة إن وجدت.');
+  } catch {
+    throw new ApiError(
+      navigator.onLine
+        ? 'تعذر الاتصال بالسيرفر. تأكد من تشغيل الباك اند وقاعدة البيانات.'
+        : 'لا يوجد اتصال بالإنترنت. سيتم استخدام البيانات المحفوظة إن وجدت.',
+      { isNetworkError: true }
+    );
   }
   if (!res.ok) {
     const err = await res.text();
-    if (res.status === 403) {
-      let body: { code?: string; error?: string } = {};
-      try { body = JSON.parse(err); } catch { /* not JSON */ }
-      if (body.code === 'STORE_CLOSED' || body.code === 'FEATURE_DISABLED') throw new FeatureBlockedError(body.error);
+    let body: { code?: string; error?: string } = {};
+    try { body = JSON.parse(err); } catch { /* not JSON */ }
+    if (res.status === 403 && (body.code === 'STORE_CLOSED' || body.code === 'FEATURE_DISABLED')) {
+      throw new FeatureBlockedError(body.error);
     }
-    if (res.status === 401) throw new Error('انتهت الجلسة أو غير مصرح بالدخول.');
-    if (res.status === 403) throw new Error('غير مصرح لك بالدخول لهذه الصفحة.');
-    if (res.status >= 500) throw new Error('حدث خطأ أثناء جلب البيانات من قاعدة البيانات.');
-    throw new Error(`HTTP ${res.status}: ${err}`);
+    if (res.status === 401) {
+      throw new ApiError('انتهت الجلسة أو غير مصرح بالدخول.', { status: 401, code: body.code });
+    }
+    if (res.status === 403) {
+      throw new ApiError('غير مصرح لك بالدخول لهذه الصفحة.', { status: 403, code: body.code });
+    }
+    if (res.status >= 500) {
+      throw new ApiError('حدث خطأ أثناء جلب البيانات من قاعدة البيانات.', { status: res.status, code: body.code });
+    }
+    throw new ApiError(body.error || `HTTP ${res.status}: ${err}`, { status: res.status, code: body.code });
   }
   return res.json();
 }
@@ -173,9 +203,10 @@ export const api = {
     updateSession: (d: GamingSession) => put<GamingSession>(`/gaming/sessions/${d.id}`, d),
   },
 
-  counters: {
-    getOrderNumber: () => get<{ value: number }>('/counters/next-order-number'),
-    incrementOrderNumber: () => post<{ value: number }>('/counters/next-order-number/increment', {}),
+  devices: {
+    register: (deviceKey: string, label?: string) =>
+      post<{ deviceKey: string; code: string; label: string; lastSequence: number }>('/devices/register', { deviceKey, label }),
+    list: () => get<Array<{ deviceKey: string; code: string; label: string }>>('/devices'),
   },
 
   sync: {
@@ -194,11 +225,16 @@ export const api = {
 
 export interface SyncQueueItem {
   id: string;
+  recordKey?: string;
   entity: string;
   operation: 'create' | 'update' | 'delete';
   data: unknown;
   timestamp: number;
   retries: number;
+  status?: 'pending' | 'needs_review';
+  lastError?: string;
+  lastStatus?: number;
+  failedAt?: number;
 }
 
 export function isOnline(): boolean {

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Order, Purchase, TreasuryTransaction, InventoryItem } from '../types';
 import { printTable, printFinancialReport } from '../utils/printService';
+import { getOrderDisplayNumber } from '../services/deviceIdentity';
 
 const Reports: React.FC = () => {
   const { orders, purchases, treasury, inventory, settings } = useData();
@@ -96,7 +97,7 @@ const Reports: React.FC = () => {
         settings,
         headers: ['رقم الطلب', 'التاريخ', 'النوع', 'الدفع', 'الإجمالي'],
         rows: filteredOrders.map((o: Order) => [
-          `#${o.id}`,
+          `#${getOrderDisplayNumber(o)}`,
           new Date(o.createdAt).toLocaleDateString('ar-EG'),
           orderTypeLabel(o),
           o.paymentMethod === 'cash' ? 'نقدي' : o.paymentMethod === 'instapay' ? 'InstaPay' : 'آجل',
@@ -400,7 +401,7 @@ const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByD
             <tbody className={isPrint ? '' : 'divide-y divide-white/5'}>
               {filteredOrders.map((o: any) => (
                 <tr key={o.id} className={isPrint ? 'border-b border-gray-200' : 'hover:bg-white/5 transition-colors'}>
-                  <td className="px-6 py-5 font-bold">#{o.id}</td>
+                  <td className="px-6 py-5 font-bold">#{getOrderDisplayNumber(o)}</td>
                   <td className="px-6 py-5 text-center text-xs opacity-70">{new Date(o.createdAt).toLocaleString()}</td>
                   <td className="px-6 py-5 text-center text-xs font-black">{o.type}</td>
                   <td className="px-6 py-5 text-center text-xs">{o.paymentMethod}</td>
@@ -614,7 +615,7 @@ const generateReportData = (type: string, orders: any[], purchases: any[], treas
   switch (type) {
     case 'sales':
       return filterFn(orders, 'createdAt').map((o: any) => ({
-        ID: o.id,
+        ID: getOrderDisplayNumber(o),
         Date: o.createdAt,
         Type: o.type,
         Payment: o.paymentMethod,
