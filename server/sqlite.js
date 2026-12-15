@@ -21,6 +21,7 @@ function openSqlite(file) {
 
 // Translate the PostgreSQL subset used by this server.
 const toSqlite = text => text
+  .replace(/\s+FOR\s+UPDATE(?:\s+OF\s+[\w.,\s]+)?/gi, '')
   .replace(/NOW\(\)\s*-\s*INTERVAL\s*'(\d+) (minutes?|hours?|days?)'/gi, "strftime('%Y-%m-%dT%H:%M:%fZ','now','-$1 $2')")
   .replace(/DEFAULT NOW\(\)/gi, `DEFAULT (${SQLITE_NOW})`)
   .replace(/NOW\(\)/gi, SQLITE_NOW)

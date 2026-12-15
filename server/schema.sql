@@ -248,6 +248,15 @@ CREATE TABLE IF NOT EXISTS pos_devices (
   last_seen_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS request_log (
+  id VARCHAR(120) PRIMARY KEY,
+  kind VARCHAR(80) NOT NULL,
+  payload_hash VARCHAR(64) NOT NULL,
+  status_code INTEGER DEFAULT 200,
+  response JSONB,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS customer_orders (
   id VARCHAR(100) PRIMARY KEY,
   customer_name VARCHAR(255),
