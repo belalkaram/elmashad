@@ -6,6 +6,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { Button } from './ui/Atoms';
 import { Modal } from './ui/Modal';
 import { getSyncQueueItems, processSyncQueue, retryQueueItem } from '../services/syncService';
+import { canReassignOrderNumber } from '../services/syncQueueLogic.mjs';
 import type { SyncQueueItem } from '../services/api';
 
 interface SyncQueueControlProps {
@@ -145,11 +146,7 @@ export const SyncQueueControl: React.FC<SyncQueueControlProps> = ({ compact = fa
                   total?: number;
                 };
                 const dataId = d.orderNumber || d.id || item.id;
-                const isOrderConflict =
-                  isNeedsReview &&
-                  item.entity === 'orders' &&
-                  item.operation === 'create' &&
-                  item.lastStatus === 409;
+                const isOrderConflict = canReassignOrderNumber(item);
 
                 return (
                   <div

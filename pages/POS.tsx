@@ -394,7 +394,7 @@ const POS: React.FC = () => {
    * Runs one change on the selected table, using the latest copy from the server. When `sameBill` is set
    * and another device changed the bill meanwhile, nothing happens: the cashier sees the new bill first.
    */
-  const withTable = async (sameBill: boolean, run: (table: Table, all: Table[]) => void) => {
+  const withTable = async (sameBill: boolean, run: (table: Table, all: Table[]) => void | Promise<void>) => {
     if (!selectedTable || tableBusy.current) return;
     tableBusy.current = true;
     try {
@@ -407,7 +407,7 @@ const POS: React.FC = () => {
         addToast(ar ? `حساب ${table.name} اتغيّر من جهاز تاني، راجعه وجرّب تاني` : `${table.name}'s bill was changed on another device. Review it and try again`, 'error');
         return;
       }
-      run(table, all);
+      await run(table, all);
     } finally {
       tableBusy.current = false;
     }
@@ -507,43 +507,48 @@ const POS: React.FC = () => {
     checkoutLockRef.current = true;
     setIsSubmittingOrder(true);
     try {
-      let identity: { id: string; orderNumber: string };
-      try {
-        identity = allocateOrderIdentity();
-      } catch {
-        addToast(ar ? 'الجهاز غير مسجل. يلزم الاتصال بالسيرفر أول مرة قبل البيع.' : 'Device not registered. Connect to server first.', 'error');
-        return;
-      }
-
-      const order: Order = {
-        id: identity.id,
-        orderNumber: identity.orderNumber,
-        items: [...billLines],
-        subtotal, discount: 0, serviceCharge, tax, total,
-        paymentMethod: method,
-        amountReceived: method === 'cash' ? (tender.received || total) : total,
-        changeAmount: method === 'cash' ? tender.change : 0,
-        type: orderType,
-        ...(selectedTable ? tableFields(selectedTable) : {}),
-        customerId: selectedCustomerId || undefined,
-        customerName: selectedCustomerName || undefined,
-        status: 'completed',
-        createdAt: new Date().toISOString(),
-        completedAt: new Date().toISOString(),
-        performedBy: { name: user || 'Anonymous', role: userRole || 'Unknown' }
+      const buildAndSaveOrder = async () => {
+        let identity: { id: string; orderNumber: string };
+        try {
+          identity = allocateOrderIdentity();
+        } catch {
+          addToast(ar ? 'الجهاز غير مسجل. يلزم الاتصال بالسيرفر أول مرة قبل البيع.' : 'Device not registered. Connect to server first.', 'error');
+          return null;
+        }
+        const order: Order = {
+          id: identity.id,
+          orderNumber: identity.orderNumber,
+          items: [...billLines],
+          subtotal, discount: 0, serviceCharge, tax, total,
+          paymentMethod: method,
+          amountReceived: method === 'cash' ? (tender.received || total) : total,
+          changeAmount: method === 'cash' ? tender.change : 0,
+          type: orderType,
+          ...(selectedTable ? tableFields(selectedTable) : {}),
+          customerId: selectedCustomerId || undefined,
+          customerName: selectedCustomerName || undefined,
+          status: 'completed',
+          createdAt: new Date().toISOString(),
+          completedAt: new Date().toISOString(),
+          performedBy: { name: user || 'Anonymous', role: userRole || 'Unknown' }
+        };
+        return await addOrder(order);
       };
 
       if (!selectedTable) {
-        const saved = await addOrder(order);
-        setLastOrder(saved);
-        setShowSuccessModal(true);
+        const saved = await buildAndSaveOrder();
+        if (saved) {
+          setLastOrder(saved);
+          setShowSuccessModal(true);
+        }
         return;
       }
 
       await withTable(true, async table => {
         const cooking = kitchenOn && table.tab?.batches.some(b => b.status === 'pending' || b.status === 'preparing');
         if (cooking && !window.confirm(ar ? 'فيه أصناف لسه ما خلصتش في المطبخ وهتختفي من شاشته. تقفل الحساب؟' : 'Some items are not ready yet and will leave the kitchen screen. Close the bill?')) return;
-        const saved = await addOrder(order);
+        const saved = await buildAndSaveOrder();
+        if (!saved) return;
         if (hasTab(table)) updateTable(freeTable(table));
         setLastOrder(saved);
         setShowSuccessModal(true);
@@ -926,9 +931,9 @@ const POS: React.FC = () => {
       {tableModal === 'split' && selectedTable && (
         <SplitBillModal key={tabSignature(selectedTable)} ar={ar} currency={currency} table={selectedTable} lines={billLines} onPay={paySplit} onClose={() => setTableModal(null)}
           methods={[
-            ...(canCash ? [{ id: 'cash' as const }] : []),
-            ...(canInstapay ? [{ id: 'instapay' as const }] : []),
-            ...(canCredit ? [{ id: 'credit' as const, disabled: !selectedCustomerId }] : []),
+            ...(canCash ? [{ id: 'cash' as const, disabled: isSubmittingOrder }] : []),
+            ...(canInstapay ? [{ id: 'instapay' as const, disabled: isSubmittingOrder }] : []),
+            ...(canCredit ? [{ id: 'credit' as const, disabled: isSubmittingOrder || !selectedCustomerId }] : []),
           ]} />
       )}
       {(tableModal === 'merge' || tableModal === 'transfer') && selectedTable && (

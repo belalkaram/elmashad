@@ -253,14 +253,14 @@ const Billiard: React.FC = () => {
       completedAt: endTime,
       performedBy: { name: user || 'المستخدم', role: userRole || 'cashier' },
     };
-    const dev = gamingDevices.find(d => d.id === endSession.deviceId);
-    if (dev) {
-      const freed: GamingDevice = { ...dev, status: 'available' };
-      setGamingDevices(prev => prev.map(d => d.id === endSession.deviceId ? freed : d));
-      void syncDevice('update', freed);
-    }
-    setGamingSessions(prev => prev.map(s => s.id === endSession.id ? updatedSession : s));
       await addOrder(order);
+      const dev = gamingDevices.find(d => d.id === endSession.deviceId);
+      if (dev) {
+        const freed: GamingDevice = { ...dev, status: 'available' };
+        setGamingDevices(prev => prev.map(d => d.id === endSession.deviceId ? freed : d));
+        void syncDevice('update', freed);
+      }
+      setGamingSessions(prev => prev.map(s => s.id === endSession.id ? updatedSession : s));
       void syncSession('update', updatedSession);
       addToast(`انتهت جلسة ${endSession.deviceName} — ${amount.toFixed(2)} ${currency}`, 'success');
       setShowEndModal(false);

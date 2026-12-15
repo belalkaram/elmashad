@@ -15,10 +15,89 @@ export function isPermanentClientError(err) {
   return status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
 
+export function canReassignOrderNumber(item) {
+  return Boolean(
+    item &&
+      item.status === 'needs_review' &&
+      item.entity === 'orders' &&
+      item.operation === 'create' &&
+      item.lastStatus === 409 &&
+      item.lastCode === 'ORDER_NUMBER_CONFLICT'
+  );
+}
+
+/**
+ * Rewrites a conflicted order's queued create AND any queued updates/deletes
+ * for that order, plus any queued treasury transactions referencing oldOrderId,
+ * to use the newly allocated `newId` and `newOrderNumber`.
+ */
+export async function reassignQueuedOrderId(items, queueItemId, newId, newOrderNumber, store) {
+  const item = items.find(q => q.id === queueItemId);
+  if (!item || item.entity !== 'orders' || !item.data || typeof item.data !== 'object') {
+    return null;
+  }
+
+  const oldOrder = item.data;
+  const oldOrderId = String(oldOrder.id || '');
+  const oldOrderNumber = String(oldOrder.orderNumber || oldOrderId);
+  const oldRecordKey = `orders:${oldOrderId}`;
+  const newRecordKey = `orders:${newId}`;
+
+  const updatedOrder = {
+    ...oldOrder,
+    id: newId,
+    orderNumber: newOrderNumber,
+    previousOrderNumber: oldOrder.previousOrderNumber || oldOrderNumber,
+  };
+
+  await store.save({
+    ...item,
+    recordKey: newRecordKey,
+    data: updatedOrder,
+    status: 'pending',
+    retries: 0,
+    lastError: undefined,
+    lastStatus: undefined,
+    lastCode: undefined,
+  });
+
+  // Migrate any other queued operations on the same order (updates/deletes) and treasury creates
+  for (const q of items) {
+    if (q.id === queueItemId) continue;
+
+    if (q.entity === 'orders' && getRecordKey(q) === oldRecordKey) {
+      const qData = q.data && typeof q.data === 'object' ? q.data : {};
+      await store.save({
+        ...q,
+        recordKey: newRecordKey,
+        data: { ...qData, id: newId },
+      });
+    } else if (
+      q.entity === 'treasury' &&
+      q.data &&
+      typeof q.data === 'object' &&
+      q.data.referenceId === oldOrderId
+    ) {
+      await store.save({
+        ...q,
+        data: {
+          ...q.data,
+          referenceId: newId,
+          description: `Order #${newOrderNumber}`,
+        },
+      });
+    }
+  }
+
+  return { oldOrderId, newOrder: updatedOrder };
+}
+
 /**
  * Enqueues or compacts a local mutation against existing queued items for the same recordKey.
- * If a record has an unsent `create` (not currently in-flight) and is deleted, all queued
- * operations for that record are removed so the deleted record never resurrects on sync.
+ * - If a record has an unsent `create` that was NEVER attempted (retries === 0) and is NOT in-flight,
+ *   deleting it removes all queued operations for that record so it never resurrects on sync.
+ * - If the `create` had retries > 0 (lost response) or is currently in-flight, we enqueue a `delete`
+ *   so the server also deletes it if the earlier attempt succeeded.
  */
 export async function applyMutationToQueue(items, mutation, store, inFlightKeys = new Set()) {
   const key = getRecordKey(mutation);
@@ -27,10 +106,16 @@ export async function applyMutationToQueue(items, mutation, store, inFlightKeys 
   if (mutation.operation === 'delete') {
     const hasPendingCreate = matching.some(i => i.operation === 'create');
     if (hasPendingCreate && !inFlightKeys.has(key)) {
+      const wasEverAttempted = matching.some(
+        i => i.operation === 'create' && (i.retries || 0) > 0
+      );
       for (const m of matching) {
         await store.remove(m.id);
       }
-      return { action: 'compacted_removed', recordKey: key };
+      if (!wasEverAttempted) {
+        return { action: 'compacted_removed', recordKey: key };
+      }
+      // Create had been attempted before (lost response): fall through and enqueue `delete`
     }
   }
 
@@ -49,9 +134,52 @@ export async function applyMutationToQueue(items, mutation, store, inFlightKeys 
 }
 
 /**
+ * Coordinates sync passes so triggers arriving mid-flight schedule another pass
+ * immediately after the current pass finishes, while stopping when no progress
+ * is made due to transient failures (so backoff can handle offline/down servers).
+ */
+export function createSyncDrainRunner({ isOnline, runPass, onTransientFailure }) {
+  let isSyncing = false;
+  let rerunRequested = false;
+  let activePromise = null;
+
+  const drain = async () => {
+    if (!isOnline()) return;
+    if (isSyncing) {
+      rerunRequested = true;
+      return activePromise;
+    }
+
+    isSyncing = true;
+    activePromise = (async () => {
+      try {
+        do {
+          rerunRequested = false;
+          const result = await runPass();
+          if (result && result.transientFailures > 0 && result.processed === 0) {
+            onTransientFailure?.(result);
+            break;
+          }
+        } while (rerunRequested && isOnline());
+      } finally {
+        isSyncing = false;
+        activePromise = null;
+      }
+    })();
+
+    return activePromise;
+  };
+
+  return {
+    trigger: drain,
+    isRunning: () => isSyncing,
+  };
+}
+
+/**
  * Processes pending sync queue items in timestamp order while preserving
- * per-record ordering and moving permanent 4xx errors to `needs_review`.
- * Transient network/5xx errors retry without limit.
+ * per-record ordering and checking live store existence before & after execution
+ * so items deleted mid-sync are never executed or re-saved.
  */
 export async function processQueueItems(items, executor, store) {
   const sorted = [...items].sort((a, b) => a.timestamp - b.timestamp);
@@ -69,14 +197,19 @@ export async function processQueueItems(items, executor, store) {
   for (const item of sorted) {
     if (item.status === 'needs_review') continue;
 
-    const key = getRecordKey(item);
+    // D1-R2-3a: Check live store before executing in case this item was deleted while an earlier item ran
+    const currentAll = await store.all();
+    const liveItem = currentAll.find(x => x.id === item.id);
+    if (!liveItem || liveItem.status === 'needs_review') continue;
+
+    const key = getRecordKey(liveItem);
     if (blockedKeys.has(key)) {
       continue;
     }
 
     try {
-      await executor(item);
-      await store.remove(item.id);
+      await executor(liveItem);
+      await store.remove(liveItem.id);
       processed += 1;
     } catch (err) {
       if (err && err.name === 'FeatureBlockedError') {
@@ -86,9 +219,15 @@ export async function processQueueItems(items, executor, store) {
 
       blockedKeys.add(key);
 
+      // D1-R2-3a: Never re-save if the item was deleted concurrently while in-flight
+      const stillPresent = (await store.all()).some(x => x.id === liveItem.id);
+      if (!stillPresent) {
+        continue;
+      }
+
       if (isPermanentClientError(err)) {
         const updated = {
-          ...item,
+          ...liveItem,
           recordKey: key,
           status: 'needs_review',
           lastError: err?.message || `HTTP ${err?.status}`,
@@ -100,10 +239,10 @@ export async function processQueueItems(items, executor, store) {
       } else {
         transientFailures += 1;
         const updated = {
-          ...item,
+          ...liveItem,
           recordKey: key,
           status: 'pending',
-          retries: (item.retries || 0) + 1,
+          retries: (liveItem.retries || 0) + 1,
           lastError: err?.message || 'Network/Server error',
           lastStatus: err?.status ? Number(err.status) : undefined,
         };

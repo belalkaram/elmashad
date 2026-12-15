@@ -3,6 +3,17 @@ import type { SyncQueueItem } from './api';
 export function getRecordKey(item: Pick<SyncQueueItem, 'entity' | 'data' | 'recordKey'> & { id?: string }): string;
 export function hasQueuedRecord(items: SyncQueueItem[], recordKey: string): boolean;
 export function isPermanentClientError(err: unknown): boolean;
+export function canReassignOrderNumber(item: SyncQueueItem): boolean;
+
+export function reassignQueuedOrderId(
+  items: SyncQueueItem[],
+  queueItemId: string,
+  newId: string,
+  newOrderNumber: string,
+  store: {
+    save: (item: SyncQueueItem) => Promise<void>;
+  }
+): Promise<{ oldOrderId: string; newOrder: Record<string, unknown> } | null>;
 
 export function applyMutationToQueue(
   items: SyncQueueItem[],
@@ -21,6 +32,22 @@ export function applyMutationToQueue(
   inFlightKeys?: Set<string>
 ): Promise<{ action: 'compacted_removed' | 'enqueued'; recordKey: string; item?: SyncQueueItem }>;
 
+export interface SyncPassResult {
+  processed: number;
+  transientFailures: number;
+  pendingCount: number;
+  needsReviewCount: number;
+}
+
+export function createSyncDrainRunner(opts: {
+  isOnline: () => boolean;
+  runPass: () => Promise<SyncPassResult>;
+  onTransientFailure?: (result: SyncPassResult) => void;
+}): {
+  trigger: () => Promise<void>;
+  isRunning: () => boolean;
+};
+
 export function processQueueItems(
   items: SyncQueueItem[],
   executor: (item: SyncQueueItem) => Promise<void>,
@@ -29,9 +56,4 @@ export function processQueueItems(
     save: (item: SyncQueueItem) => Promise<void>;
     remove: (id: string) => Promise<void>;
   }
-): Promise<{
-  processed: number;
-  transientFailures: number;
-  pendingCount: number;
-  needsReviewCount: number;
-}>;
+): Promise<SyncPassResult>;

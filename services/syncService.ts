@@ -3,9 +3,15 @@ import {
   idbGetAllSyncQueue, idbAddToSyncQueue, idbRemoveFromSyncQueue,
   idbGetMeta, idbSetMeta, idbBulkPut, saveAllToOfflineDB, idbPut, idbDelete
 } from './offlineDB';
-import { applyMutationToQueue, getRecordKey, hasQueuedRecord, processQueueItems } from './syncQueueLogic.mjs';
+import {
+  applyMutationToQueue,
+  createSyncDrainRunner,
+  getRecordKey,
+  hasQueuedRecord,
+  processQueueItems,
+  reassignQueuedOrderId,
+} from './syncQueueLogic.mjs';
 
-let isSyncing = false;
 const inFlightRecordKeys = new Set<string>();
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let consecutiveTransientFailures = 0;
@@ -85,52 +91,13 @@ export async function reassignOrderNumberAndRetry(
   newOrderNumber: string
 ): Promise<{ oldOrderId: string; newOrder: Record<string, unknown> } | null> {
   const queue = await idbGetAllSyncQueue();
-  const item = queue.find(q => q.id === queueItemId);
-  if (!item || item.entity !== 'orders' || !item.data || typeof item.data !== 'object') return null;
-
-  const oldOrder = item.data as Record<string, unknown>;
-  const oldOrderId = String(oldOrder.id || '');
-  const oldOrderNumber = String(oldOrder.orderNumber || oldOrderId);
-  const updatedOrder = {
-    ...oldOrder,
-    id: newId,
-    orderNumber: newOrderNumber,
-    previousOrderNumber: oldOrder.previousOrderNumber || oldOrderNumber,
-  };
-
-  await idbDelete('orders', oldOrderId);
-  await idbPut('orders', updatedOrder);
-
-  const newRecordKey = `orders:${newId}`;
-  await idbAddToSyncQueue({
-    ...item,
-    recordKey: newRecordKey,
-    data: updatedOrder,
-    status: 'pending',
-    retries: 0,
-    lastError: undefined,
-    lastStatus: undefined,
-    lastCode: undefined,
+  const res = await reassignQueuedOrderId(queue, queueItemId, newId, newOrderNumber, {
+    save: item => idbAddToSyncQueue(item),
   });
+  if (!res) return null;
 
-  // Update any queued treasury transaction referencing the old order id
-  for (const q of queue) {
-    if (
-      q.entity === 'treasury' &&
-      q.data &&
-      typeof q.data === 'object' &&
-      (q.data as { referenceId?: string }).referenceId === oldOrderId
-    ) {
-      await idbAddToSyncQueue({
-        ...q,
-        data: {
-          ...(q.data as Record<string, unknown>),
-          referenceId: newId,
-          description: `Order #${newOrderNumber}`,
-        },
-      });
-    }
-  }
+  await idbDelete('orders', res.oldOrderId);
+  await idbPut('orders', res.newOrder as { id: string });
 
   const updatedQueue = await idbGetAllSyncQueue();
   updateCountsFromQueue(updatedQueue);
@@ -138,7 +105,7 @@ export async function reassignOrderNumberAndRetry(
   if (isOnline()) {
     await processSyncQueue();
   }
-  return { oldOrderId, newOrder: updatedOrder };
+  return res;
 }
 
 export async function dismissQueuedTreasuryForOrder(orderId: string): Promise<void> {
@@ -205,58 +172,72 @@ export async function queueOperation(
   }
 }
 
-export async function processSyncQueue(): Promise<void> {
-  if (isSyncing || !isOnline()) return;
-  isSyncing = true;
-  currentStatus.syncing = true;
-  currentStatus.error = null;
-  notifyListeners();
+const syncDrainRunner = createSyncDrainRunner({
+  isOnline,
+  runPass: async () => {
+    currentStatus.syncing = true;
+    currentStatus.error = null;
+    notifyListeners();
 
-  try {
-    const queue = await idbGetAllSyncQueue();
-    if (queue.length === 0) {
-      currentStatus.pendingCount = 0;
-      currentStatus.needsReviewCount = 0;
-      consecutiveTransientFailures = 0;
-      return;
-    }
-
-    const result = await processQueueItems(
-      queue,
-      async item => {
-        const key = getRecordKey(item);
-        inFlightRecordKeys.add(key);
-        try {
-          await executeQueueItem(item);
-        } finally {
-          inFlightRecordKeys.delete(key);
-        }
-      },
-      {
-        all: () => idbGetAllSyncQueue(),
-        save: item => idbAddToSyncQueue(item),
-        remove: id => idbRemoveFromSyncQueue(id),
+    try {
+      const queue = await idbGetAllSyncQueue();
+      if (queue.length === 0) {
+        currentStatus.pendingCount = 0;
+        currentStatus.needsReviewCount = 0;
+        consecutiveTransientFailures = 0;
+        return { processed: 0, transientFailures: 0, pendingCount: 0, needsReviewCount: 0 };
       }
-    );
 
-    currentStatus.pendingCount = result.pendingCount;
-    currentStatus.needsReviewCount = result.needsReviewCount;
-    currentStatus.lastSyncAt = new Date().toISOString();
-    await idbSetMeta('lastSyncAt', currentStatus.lastSyncAt);
+      const result = await processQueueItems(
+        queue,
+        async item => {
+          const key = getRecordKey(item);
+          inFlightRecordKeys.add(key);
+          try {
+            await executeQueueItem(item);
+          } finally {
+            inFlightRecordKeys.delete(key);
+          }
+        },
+        {
+          all: () => idbGetAllSyncQueue(),
+          save: item => idbAddToSyncQueue(item),
+          remove: id => idbRemoveFromSyncQueue(id),
+        }
+      );
 
-    if (result.transientFailures > 0 && result.pendingCount > 0) {
+      currentStatus.pendingCount = result.pendingCount;
+      currentStatus.needsReviewCount = result.needsReviewCount;
+      currentStatus.lastSyncAt = new Date().toISOString();
+      await idbSetMeta('lastSyncAt', currentStatus.lastSyncAt);
+
+      if (result.processed > 0) {
+        consecutiveTransientFailures = 0;
+      }
+      return result;
+    } catch (err) {
+      currentStatus.error = (err as Error).message;
+      return {
+        processed: 0,
+        transientFailures: 1,
+        pendingCount: currentStatus.pendingCount,
+        needsReviewCount: currentStatus.needsReviewCount,
+      };
+    } finally {
+      currentStatus.syncing = false;
+      notifyListeners();
+    }
+  },
+  onTransientFailure: result => {
+    if (result.pendingCount > 0) {
       consecutiveTransientFailures += 1;
       scheduleRetry();
-    } else {
-      consecutiveTransientFailures = 0;
     }
-  } catch (err) {
-    currentStatus.error = (err as Error).message;
-  } finally {
-    isSyncing = false;
-    currentStatus.syncing = false;
-    notifyListeners();
-  }
+  },
+});
+
+export async function processSyncQueue(): Promise<void> {
+  await syncDrainRunner.trigger();
 }
 
 async function executeQueueItem(item: SyncQueueItem): Promise<void> {

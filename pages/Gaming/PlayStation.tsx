@@ -251,14 +251,14 @@ const PlayStation: React.FC = () => {
       completedAt: endTime,
       performedBy: { name: user || 'المستخدم', role: userRole || 'cashier' },
     };
-    const updatedDevice = gamingDevices.find(d => d.id === endSession.deviceId);
-    if (updatedDevice) {
-      const freeDevice: GamingDevice = { ...updatedDevice, status: 'available' };
-      setGamingDevices(prev => prev.map(d => d.id === endSession.deviceId ? freeDevice : d));
-      void syncDevice('update', freeDevice);
-    }
-    setGamingSessions(prev => prev.map(s => s.id === endSession.id ? updatedSession : s));
       await addOrder(order);
+      const updatedDevice = gamingDevices.find(d => d.id === endSession.deviceId);
+      if (updatedDevice) {
+        const freeDevice: GamingDevice = { ...updatedDevice, status: 'available' };
+        setGamingDevices(prev => prev.map(d => d.id === endSession.deviceId ? freeDevice : d));
+        void syncDevice('update', freeDevice);
+      }
+      setGamingSessions(prev => prev.map(s => s.id === endSession.id ? updatedSession : s));
       void syncSession('update', updatedSession);
       addToast(`انتهت جلسة ${endSession.deviceName} — ${amount.toFixed(2)} ${currency}`, 'success');
       setShowEndModal(false);

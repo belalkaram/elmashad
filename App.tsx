@@ -198,11 +198,13 @@ const NotFound = () => (
 );
 
 const DataStatusGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { pathname } = useLocation();
   const { isLoading: isLoadingData, loadError, isUsingOfflineData, refreshData, syncStatus } = useData();
   const { ready } = useFeatures();
   const isLoading = isLoadingData || !ready;
   const hasPendingOfflineWrites = syncStatus.pendingCount > 0;
-  const shouldShowOfflineWriteNotice = !syncStatus.online || hasPendingOfflineWrites;
+  const isPos = pathname === '/pos';
+  const shouldShowOfflineWriteNotice = !isPos && (!syncStatus.online || hasPendingOfflineWrites);
   if (isLoading) {
     return (
       <div className="min-h-screen bg-background text-textPrimary flex items-center justify-center">
@@ -226,9 +228,9 @@ const DataStatusGate: React.FC<{ children: React.ReactNode }> = ({ children }) =
         <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[290] bg-[#1f2937] text-white border border-orange-400/40 rounded-xl px-4 py-2 shadow-xl flex items-center gap-2.5 max-w-[94vw]">
           <WifiOff className="text-orange-300 shrink-0" size={16} />
           <div className="text-xs font-bold leading-snug">
-            {syncStatus.syncing
-              ? 'جاري مزامنة البيانات المحفوظة أوفلاين...'
-              : 'أوفلاين — محفوظ محليًا لحين الاتصال.'}
+            {!syncStatus.online
+              ? 'أوفلاين — محفوظ محليًا لحين الاتصال.'
+              : 'جاري مزامنة العمليات مع السيرفر...'}
             {hasPendingOfflineWrites && (
               <span className="mr-2 text-orange-200">
                 (منتظرة: {syncStatus.pendingCount})
@@ -250,8 +252,8 @@ const App: React.FC = () => {
           <FeaturesProvider>
           <DataProvider>
             <AppErrorBoundary>
-            <DataStatusGate>
             <Router>
+              <DataStatusGate>
               <Routes>
                 <Route path="/super-admin/*" element={<Suspense fallback={null}><SuperAdminApp /></Suspense>} />
 
@@ -277,8 +279,8 @@ const App: React.FC = () => {
 
                 <Route path="*" element={<NotFound />} />
               </Routes>
+              </DataStatusGate>
             </Router>
-            </DataStatusGate>
             </AppErrorBoundary>
             <ToastContainer />
           </DataProvider>

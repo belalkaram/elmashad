@@ -11,7 +11,7 @@ interface SplitProps {
   table: Table;
   lines: CartItem[];
   methods: { id: Order['paymentMethod']; disabled?: boolean }[];
-  onPay: (method: Order['paymentMethod'], taken: CartItem[]) => void;
+  onPay: (method: Order['paymentMethod'], taken: CartItem[]) => void | Promise<void>;
   onClose: () => void;
 }
 
