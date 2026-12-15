@@ -8,7 +8,7 @@
 
 | المرحلة | الجولة | الحكم | ملاحظات مفتوحة |
 |---|---|---|---|
-| D1 | 1 | 🔴 محتاجة تعديل | D1-R1-1 إلى D1-R1-4 🔴 · D1-R1-5 إلى D1-R1-7 🟠 · D1-R1-8 🟡 |
+| D1 | 2 | 🟡 في انتظار المراجعة | – |
 | D0 | 1 | ✅ شغل المنفّذ مقبول | D0-1 🔴 على المالك · D0-R1-2 إلى D0-R1-4 🟡 تتعمل في أول D1 |
 
 ---
@@ -44,6 +44,59 @@
 ---
 
 ## الجولات
+
+### D1: تسليم الجولة 2 (2026-12-15)
+**الفرع والـ commits:** فرع `d1-data-safety` · `c9809fb` (توثيق مراجعة الجولة 1) · `d40c7e0` (إصلاحات `D1-R1-1` إلى `D1-R1-8`)
+
+**معالجة ملاحظات الجولة 1:**
+- **D1-R1-1 (`d40c7e0`):**
+  - **ما تم:** إضافة قفل فوري بـ `checkoutLockRef` (`useRef(false)`) في `pages/POS.tsx` قبل `allocateOrderIdentity()` وقبل `withTable()` في `finalizeOrder` و`paySplit` ومختصرات `F1–F3` مع تعطيل أزرار الدفع أثناء الحفظ وتحرير القفل في `finally`؛ وإضافة `endSessionLockRef` في `pages/Gaming/PlayStation.tsx` و`pages/Gaming/Billiard.tsx`.
+  - **الاختبار:** تجربة حية في المتصفح: ضغطتين متتاليتين بسرعة على «نقدي F1» = فاتورة واحدة (`#01-000001`)، و`F1` مرتين بسرعة = فاتورة واحدة (`#01-000002`).
+- **D1-R1-2 (`d40c7e0`):**
+  - **ما تم:** إضافة `canonicalJson` في `server/routes/orders.js` لترتيب مفاتيح الكائنات بشكل متكرر قبل المقارنة في `sameOrderPayload`.
+  - **الاختبار:** `D1-R1-2` في `tests/d1-orders-devices.test.mjs` (فشل قبل الإصلاح `409 !== 200`، ونجح بعده `200`).
+- **D1-R1-3 (`d40c7e0`):**
+  - **ما تم:** إضافة `applyMutationToQueue` و`hasQueuedRecord` في `services/syncQueueLogic.mjs`، وفحص `hasPendingOrReviewForRecord` في `writeAndSync` بـ `context/DataContext.tsx` حتى لا يتخطى أي تعديل أو حذف طابور السجل المعلّق، وحذف قيد الخزينة المعلّق في `deleteOrder` عند حذف فاتورة لم تُرسل.
+  - **الاختبار:** اختبارا `D1-R1-3` في `tests/d1-sync-queue.test.mjs` (الحذف والتعديل لفاتورة في الطابور)، وتجربة حية في المتصفح: حذف `#01-000006` وهي معلّقة أثناء توقف السيرفر، ثم تشغيل السيرفر وتحديث الصفحة = بقيت محذوفة ولم ترجع.
+- **D1-R1-4 (`d40c7e0`):**
+  - **ما تم:** إنشاء `components/SyncQueueControl.tsx` وعرضه في هيدر `pages/POS.tsx` و`components/Layout.tsx` بتنبيه ثابت أحمر (`لم تُرسل (N)`)، ودمج الطلبات المعلّقة/المرفوضة في `DataContext.tsx` حتى لا تختفي بعد التحديث، وعرض شارة `لم تُرسل` و`بانتظار المزامنة` في `pages/Sales.tsx`، وإضافة زر «إرسال برقم جديد» لتعارض `409` مع تسجيل `previousOrderNumber`، وقصر زر «حذف من الطابور» على المدير مع تأكيد يعرض رقم الفاتورة والمبلغ.
+  - **الاختبار:** تجربة حية في المتصفح: فاتورة `#01-000003` أُرفضت بـ `409` ← ظهر تنبيه `لم تُرسل (1)` في `/pos` ← بقيت في فواتير البيع بشارة `لم تُرسل` بعد `page.reload()` ← تأكيد الحذف أظهر الرقم والمبلغ وتم الإلغاء ← «إرسال برقم جديد» أعاد إرسالها برقم `#01-000004` (`السابق: #01-000003`) واختفى التنبيه.
+- **D1-R1-5 (`d40c7e0`):**
+  - **ما تم:** إزالة `CREATE UNIQUE INDEX` المنفصل من `server/schema.sql` وتشغيل `ordersRouter.ensureOrdersSchema()` في نهاية `initDB()` بـ `server/index.js` بعد التأكد من وجود عمود `order_number`.
+  - **الاختبار:** `D1-R1-5` في `tests/d1-orders-devices.test.mjs` (فشل قبل الإصلاح بـ `DB init failed: no such column: order_number`، ونجح بعده على قاعدة بجداول D0 القديمة).
+- **D1-R1-6 (`d40c7e0`):**
+  - **ما تم:** إعادة قراءة `localStorage` بعد `await` في `registerDeviceWithServer` بـ `services/deviceIdentity.ts` وأخذ الأكبر من المحلي والسيرفر وأرقام الطابور عبر `computeNextDeviceSequence`.
+  - **الاختبار:** `D1-R1-6` في `tests/d1-orders-devices.test.mjs` (`computeNextDeviceSequence(5, 2, '01', ['01-000007', '02-000099']) === 7`).
+- **D1-R1-7 (`d40c7e0`):**
+  - **ما تم:** في `finalizeOrder` بـ `pages/POS.tsx` عند الدفع لطاولة، يُستدعى `await addOrder(order)` أولاً ثم `freeTable(table)` بعد نجاح الحفظ فقط، مع `try/catch` وإظهار رسالة خطأ دون تفريغ الطاولة عند الفشل.
+  - **الاختبار:** تحقّق عبر `npm run check` واختبار بناء TypeScript (`tsc --noEmit`). (تفريغ الطاولة الفعلي عند فشل IndexedDB: **لم يُجرَّب**).
+- **D1-R1-8 (`d40c7e0`):**
+  - **ما تم:** نقل شريط حالة الأوفلاين/العمليات المنتظرة في `App.tsx` من `fixed bottom-4` إلى `fixed top-3` بحيث لا يغطي أزرار الدفع في شاشة 800px.
+  - **الاختبار:** تجربة حية في المتصفح على عرض `800×722` (لم يغطِّ أزرار الدفع). *(ملاحظة شكلية: على عرض `1036px` في وضع الأوفلاين، الشريط العلوي المتمركز قد يلامس خانة البحث عند وجود عمليات معلّقة)*.
+
+**الملفات المتغيرة:** `App.tsx`, `components/Layout.tsx`, `components/SyncQueueControl.tsx` (جديد), `context/DataContext.tsx`, `pages/POS.tsx`, `pages/Sales.tsx`, `pages/Gaming/PlayStation.tsx`, `pages/Gaming/Billiard.tsx`, `server/schema.sql`, `server/index.js`, `server/routes/orders.js`, `services/api.ts`, `services/deviceIdentity.ts`, `services/deviceSequence.mjs` (جديد), `services/deviceSequence.d.mts` (جديد), `services/syncQueueLogic.mjs`, `services/syncQueueLogic.d.mts`, `services/syncService.ts`, `types.ts`, `tests/helpers/server.mjs`, `tests/d1-orders-devices.test.mjs`, `tests/d1-sync-queue.test.mjs`.
+
+**الاختبار قبل الإصلاح:**
+- `D1-R1-2`: فشل (`409 !== 200`)
+- `D1-R1-5`: فشل (`❌ DB init failed: no such column: order_number`)
+- `D1-R1-3`: فشل لعدم وجود `applyMutationToQueue`
+
+**الاختبار بعد الإصلاح (`npm run check`):**
+- `tsc --noEmit`: نجح (exit 0)
+- `npm test`: `tests 41 | pass 38 | fail 0 | skipped 0 | todo 3` (المتبقي `todo`: `B4`, `B15a`, `B15b`)
+- `vite build`: `dist/assets/index-qVoyIOrW.js 1,513.18 kB │ gzip: 439.89 kB | ✓ built in 7.35s`
+
+**بوابة الخروج والتجربة الحية في المتصفح (على نسخة مؤقتة من `.data`):**
+1. يومين متتاليين (3 فواتير/يوم): نجح باختبار السيرفر (`18` فاتورة بـ `18` رقم فريد).
+2. متصفحين/جهازين في نفس الوقت: نجح باختبار السيرفر (`32` فاتورة بـ `32` رقم فريد).
+3. أوفلاين + تحديث الصفحة + رجوع السيرفر: نجح بالمتصفح (سُجلت `#01-000005` و`#01-000006` والسيرفر متوقف، بقيتا بعد `page.reload()` بشارة `بانتظار المزامنة`، حُذفت `#01-000006`، وبعد تشغيل السيرفر وصلت `#01-000005` بـ `0` تكرار ولم ترجع `#01-000006`؛ الإجمالي النهائي `18` فاتورة بمجموع `2,804 ج.م`).
+4. طلب QR (3 شاي + 2 قهوة): نجح باختبار المنطق الموحد (`80` ج.م).
+5. سعر الحجم (أساسي 25، كبير 35): نجح باختبار المنطق الموحد (`35` ج.م).
+6. قاعدة `.data/elmashad.db` الأصلية بعد كل التجارب: لم تتغير (`13` فاتورة، مجموع `2,722`).
+
+**تغييرات القاعدة:** بدون تغييرات جديدة عن الجولة 1 (`orders.order_number`, `idx_orders_order_number`, `pos_devices`)، مع إصلاح ترتيب الترحيل عند بدء التشغيل ليعمل على قواعد D0 القديمة.
+**لم يُجرَّب:** قاعدة Neon/PostgreSQL الحية، وفشل كتابة IndexedDB الفعلي عند إغلاق طاولة (`D1-R1-7`).
+**مختلف عن الخطة:** استخراج `computeNextDeviceSequence` إلى `services/deviceSequence.mjs` (مع `.d.mts`) ليتمكن `node --test` من اختباره مباشرة بدون محاكي متصفح.
 
 ### D1: مراجعة الجولة 1 (2026-12-15)
 **الحكم:** 🔴 محتاجة تعديل. الأساس سليم، لكن فيه أربع حالات بتكرر بيع أو بتخفيه أو بترجّع فاتورة ممسوحة.
