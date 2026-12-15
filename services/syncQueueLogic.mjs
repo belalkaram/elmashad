@@ -4,11 +4,48 @@ export function getRecordKey(item) {
   return `${item.entity}:${dataId ?? item.id}`;
 }
 
+export function hasQueuedRecord(items, recordKey) {
+  return items.some(item => getRecordKey(item) === recordKey);
+}
+
 export function isPermanentClientError(err) {
   if (!err || err.isNetworkError) return false;
   if (err.name === 'FeatureBlockedError') return false;
   const status = Number(err.status || 0);
   return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+/**
+ * Enqueues or compacts a local mutation against existing queued items for the same recordKey.
+ * If a record has an unsent `create` (not currently in-flight) and is deleted, all queued
+ * operations for that record are removed so the deleted record never resurrects on sync.
+ */
+export async function applyMutationToQueue(items, mutation, store, inFlightKeys = new Set()) {
+  const key = getRecordKey(mutation);
+  const matching = items.filter(i => getRecordKey(i) === key);
+
+  if (mutation.operation === 'delete') {
+    const hasPendingCreate = matching.some(i => i.operation === 'create');
+    if (hasPendingCreate && !inFlightKeys.has(key)) {
+      for (const m of matching) {
+        await store.remove(m.id);
+      }
+      return { action: 'compacted_removed', recordKey: key };
+    }
+  }
+
+  const item = {
+    id: mutation.id || `sq-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    recordKey: key,
+    entity: mutation.entity,
+    operation: mutation.operation,
+    data: mutation.data,
+    timestamp: mutation.timestamp || Date.now(),
+    retries: 0,
+    status: 'pending',
+  };
+  await store.save(item);
+  return { action: 'enqueued', recordKey: key, item };
 }
 
 /**
@@ -56,6 +93,7 @@ export async function processQueueItems(items, executor, store) {
           status: 'needs_review',
           lastError: err?.message || `HTTP ${err?.status}`,
           lastStatus: Number(err?.status || 400),
+          lastCode: err?.code,
           failedAt: Date.now(),
         };
         await store.save(updated);

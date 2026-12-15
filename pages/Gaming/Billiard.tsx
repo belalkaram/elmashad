@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useData } from '../../context/DataContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToastStore } from '../../store/toastStore';
@@ -202,9 +202,13 @@ const Billiard: React.FC = () => {
     setShowEndModal(true);
   };
 
-  const handleEndSession = () => {
-    if (!endSession) return;
-    const endTime = new Date().toISOString();
+  const endSessionLockRef = useRef(false);
+
+  const handleEndSession = async () => {
+    if (!endSession || endSessionLockRef.current) return;
+    endSessionLockRef.current = true;
+    try {
+      const endTime = new Date().toISOString();
     const seconds = getElapsedSeconds(endSession.startTime);
     const minutes = getElapsedMinutes(endSession.startTime);
     const amount = parseFloat(calcAmount(seconds, endSession.hourlyRate).toFixed(2));
@@ -256,11 +260,16 @@ const Billiard: React.FC = () => {
       void syncDevice('update', freed);
     }
     setGamingSessions(prev => prev.map(s => s.id === endSession.id ? updatedSession : s));
-    addOrder(order);
-    void syncSession('update', updatedSession);
-    addToast(`انتهت جلسة ${endSession.deviceName} — ${amount.toFixed(2)} ${currency}`, 'success');
-    setShowEndModal(false);
-    setEndSession(null);
+      await addOrder(order);
+      void syncSession('update', updatedSession);
+      addToast(`انتهت جلسة ${endSession.deviceName} — ${amount.toFixed(2)} ${currency}`, 'success');
+      setShowEndModal(false);
+      setEndSession(null);
+    } catch (err: any) {
+      addToast(err?.message || 'تعذر حفظ الفاتورة', 'error');
+    } finally {
+      endSessionLockRef.current = false;
+    }
   };
 
   const handleOpenEditInvoice = (session: GamingSession) => {

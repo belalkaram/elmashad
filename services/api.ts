@@ -234,6 +234,7 @@ export interface SyncQueueItem {
   status?: 'pending' | 'needs_review';
   lastError?: string;
   lastStatus?: number;
+  lastCode?: string;
   failedAt?: number;
 }
 

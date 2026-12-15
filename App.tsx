@@ -223,15 +223,15 @@ const DataStatusGate: React.FC<{ children: React.ReactNode }> = ({ children }) =
         </div>
       )}
       {shouldShowOfflineWriteNotice && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[300] bg-[#1f2937] text-white border border-orange-400/40 rounded-2xl px-5 py-3 shadow-2xl flex items-center gap-3 max-w-[94vw]">
-          <WifiOff className="text-orange-300 shrink-0" size={20} />
-          <div className="text-sm font-bold leading-relaxed">
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[290] bg-[#1f2937] text-white border border-orange-400/40 rounded-xl px-4 py-2 shadow-xl flex items-center gap-2.5 max-w-[94vw]">
+          <WifiOff className="text-orange-300 shrink-0" size={16} />
+          <div className="text-xs font-bold leading-snug">
             {syncStatus.syncing
-              ? 'جاري مزامنة البيانات المحفوظة أوفلاين مع السيرفر...'
-              : 'يتم التسجيل أوفلاين حاليا لحين الاتصال بالسيرفر.'}
+              ? 'جاري مزامنة البيانات المحفوظة أوفلاين...'
+              : 'أوفلاين — محفوظ محليًا لحين الاتصال.'}
             {hasPendingOfflineWrites && (
-              <span className="block text-xs text-orange-100 mt-0.5">
-                عدد العمليات المنتظرة للمزامنة: {syncStatus.pendingCount}
+              <span className="mr-2 text-orange-200">
+                (منتظرة: {syncStatus.pendingCount})
               </span>
             )}
           </div>

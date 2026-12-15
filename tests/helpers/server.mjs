@@ -51,6 +51,14 @@ export async function startTestServer(options = {}) {
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'elmashad-test-'));
   const dbPath = path.join(tempDir, 'test.db');
+  if (options.seedDbPath) {
+    for (const suffix of ['', '-wal', '-shm']) {
+      const src = options.seedDbPath + suffix;
+      if (fs.existsSync(src)) {
+        fs.copyFileSync(src, dbPath + suffix);
+      }
+    }
+  }
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
 
@@ -117,6 +125,9 @@ export async function startTestServer(options = {}) {
     while (Date.now() < deadline) {
       if (stdout.includes('PostgreSQL mode')) {
         throw new Error('Test server unexpectedly entered PostgreSQL mode.');
+      }
+      if (stderr.includes('DB init failed')) {
+        throw new Error(`Test server DB init failed.\nstdout:\n${stdout}\nstderr:\n${stderr}`);
       }
       if (exited) {
         throw new Error(
@@ -185,6 +196,7 @@ export async function startTestServer(options = {}) {
     port,
     dbPath,
     tempDir,
+    getLogs: () => ({ stdout, stderr }),
     request,
     stop,
   };

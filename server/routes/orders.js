@@ -46,6 +46,25 @@ const toClient = r => ({
   performedBy: typeof r.performed_by === 'string' ? JSON.parse(r.performed_by || 'null') : r.performed_by,
 });
 
+function canonicalize(value) {
+  if (Array.isArray(value)) {
+    return value.map(canonicalize);
+  }
+  if (value && typeof value === 'object') {
+    const sorted = {};
+    for (const key of Object.keys(value).sort()) {
+      const v = value[key];
+      if (v !== undefined) sorted[key] = canonicalize(v);
+    }
+    return sorted;
+  }
+  return value;
+}
+
+function canonicalJson(value) {
+  return JSON.stringify(canonicalize(value));
+}
+
 function sameOrderPayload(existingRow, d) {
   const ex = toClient(existingRow);
   const incomingOrderNumber = d.orderNumber || d.id;
@@ -58,7 +77,7 @@ function sameOrderPayload(existingRow, d) {
     (ex.type || '') === (d.type || '') &&
     (ex.customerId || null) === (d.customerId || null) &&
     (ex.tableId || null) === (d.tableId || null) &&
-    JSON.stringify(ex.items || []) === JSON.stringify(d.items || [])
+    canonicalJson(ex.items || []) === canonicalJson(d.items || [])
   );
 }
 
@@ -173,4 +192,5 @@ router.delete('/:id', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+router.ensureOrdersSchema = ensureOrdersSchema;
 module.exports = router;

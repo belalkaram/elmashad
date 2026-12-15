@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { startTestServer } from './helpers/server.mjs';
-import { processQueueItems } from '../services/syncQueueLogic.mjs';
+import { applyMutationToQueue, processQueueItems } from '../services/syncQueueLogic.mjs';
 
 function makeMemoryStore(initial = []) {
   const map = new Map(initial.map(item => [item.id, structuredClone(item)]));
@@ -182,6 +182,127 @@ test('D1 Exit Gate 3: 5 offline orders flush cleanly to server with zero duplica
 
     const serverOrders = await srv.request('/api/orders');
     assert.equal(serverOrders.json.length, beforeCount + 5);
+  } finally {
+    await srv.stop();
+  }
+});
+
+test('D1-R1-3: deleting an unsent queued order cancels its pending create so it never resurrects', async () => {
+  const srv = await startTestServer();
+  try {
+    const before = await srv.request('/api/orders');
+    const beforeCount = before.json.length;
+
+    const orderId = crypto.randomUUID();
+    const store = makeMemoryStore([
+      {
+        id: 'sq-create-1',
+        recordKey: `orders:${orderId}`,
+        entity: 'orders',
+        operation: 'create',
+        data: {
+          id: orderId,
+          orderNumber: '01-000033',
+          items: [],
+          subtotal: 30,
+          discount: 0,
+          tax: 0,
+          serviceCharge: 0,
+          total: 30,
+          paymentMethod: 'cash',
+          type: 'takeaway',
+          status: 'completed',
+          createdAt: new Date().toISOString(),
+        },
+        timestamp: 1,
+        retries: 0,
+        status: 'pending',
+      },
+    ]);
+
+    await applyMutationToQueue(
+      store.all(),
+      { entity: 'orders', operation: 'delete', data: { id: orderId } },
+      store,
+      new Set()
+    );
+
+    assert.equal(store.all().length, 0, 'unsent create must be cancelled when deleted locally');
+
+    await processQueueItems(
+      store.all(),
+      async it => {
+        await srv.request('/api/orders', { method: 'POST', body: it.data });
+      },
+      store
+    );
+
+    const after = await srv.request('/api/orders');
+    assert.equal(after.json.length, beforeCount);
+    assert.equal(after.json.some(o => o.id === orderId), false);
+  } finally {
+    await srv.stop();
+  }
+});
+
+test('D1-R1-3: updating a queued order enqueues update behind create so update reaches server', async () => {
+  const srv = await startTestServer();
+  try {
+    const orderId = crypto.randomUUID();
+    const store = makeMemoryStore([
+      {
+        id: 'sq-create-2',
+        recordKey: `orders:${orderId}`,
+        entity: 'orders',
+        operation: 'create',
+        data: {
+          id: orderId,
+          orderNumber: '01-000034',
+          items: [],
+          subtotal: 40,
+          discount: 0,
+          tax: 0,
+          serviceCharge: 0,
+          total: 40,
+          paymentMethod: 'cash',
+          type: 'takeaway',
+          status: 'completed',
+          customerName: 'Initial',
+          createdAt: new Date().toISOString(),
+        },
+        timestamp: 1,
+        retries: 0,
+        status: 'pending',
+      },
+    ]);
+
+    await applyMutationToQueue(
+      store.all(),
+      { entity: 'orders', operation: 'update', data: { id: orderId, customerName: 'Updated' } },
+      store,
+      new Set()
+    );
+
+    assert.equal(store.all().length, 2);
+
+    await processQueueItems(
+      store.all(),
+      async it => {
+        const res = it.operation === 'create'
+          ? await srv.request('/api/orders', { method: 'POST', body: it.data })
+          : await srv.request(`/api/orders/${it.data.id}`, { method: 'PUT', body: it.data });
+        if (!res.ok) {
+          const err = new Error(res.text);
+          err.status = res.status;
+          throw err;
+        }
+      },
+      store
+    );
+
+    assert.equal(store.all().length, 0);
+    const list = await srv.request('/api/orders');
+    assert.equal(list.json.find(o => o.id === orderId)?.customerName, 'Updated');
   } finally {
     await srv.stop();
   }

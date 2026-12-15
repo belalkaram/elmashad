@@ -1,4 +1,6 @@
 import { api } from './api';
+import { computeNextDeviceSequence } from './deviceSequence.mjs';
+export { computeNextDeviceSequence };
 
 const STORAGE_KEY = 'elmashad_pos_device';
 
@@ -49,13 +51,23 @@ export function getDeviceCode(): string | null {
   return readIdentity().deviceCode;
 }
 
-export async function registerDeviceWithServer(label = 'POS'): Promise<StoredDeviceIdentity> {
-  const current = readIdentity();
-  const res = await api.devices.register(current.deviceKey, label);
+export async function registerDeviceWithServer(
+  label = 'POS',
+  queuedOrderNumbers: string[] = []
+): Promise<StoredDeviceIdentity> {
+  const initial = readIdentity();
+  const res = await api.devices.register(initial.deviceKey, label);
+  // Re-read localStorage AFTER await in case another tab or checkout incremented lastSequence while in-flight (D1-R1-6)
+  const latest = readIdentity();
   const updated: StoredDeviceIdentity = {
     deviceKey: res.deviceKey,
     deviceCode: res.code,
-    lastSequence: Math.max(current.lastSequence, Number(res.lastSequence || 0)),
+    lastSequence: computeNextDeviceSequence(
+      latest.lastSequence,
+      Number(res.lastSequence || 0),
+      res.code,
+      queuedOrderNumbers
+    ),
   };
   saveIdentity(updated);
   return updated;

@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { startTestServer } from './helpers/server.mjs';
+import { computeNextDeviceSequence } from '../services/deviceSequence.mjs';
 
 function makeOrder(id, orderNumber, total, createdAt = new Date().toISOString()) {
   return {
@@ -205,4 +209,116 @@ test('D1-1: legacy orders keep their id as orderNumber and totals without loss; 
   } finally {
     await srv.stop();
   }
+});
+
+test('D1-R1-2: POST /api/orders idempotency ignores object key order in items', async () => {
+  const srv = await startTestServer();
+  try {
+    const id = crypto.randomUUID();
+    const firstPayload = {
+      id,
+      orderNumber: '01-000101',
+      items: [
+        {
+          id: 'menu-001',
+          name: 'Arabic Coffee',
+          price: 25,
+          quantity: 2,
+          selectedVariant: { id: 'v1', nameAr: 'صغير', price: 25 },
+        },
+      ],
+      subtotal: 50,
+      discount: 0,
+      tax: 0,
+      serviceCharge: 0,
+      total: 50,
+      paymentMethod: 'cash',
+      type: 'takeaway',
+      status: 'completed',
+      createdAt: '2026-12-15T10:00:00.000Z',
+    };
+
+    const res1 = await srv.request('/api/orders', { method: 'POST', body: firstPayload });
+    assert.equal(res1.status, 200);
+
+    // Same content, different key order inside items & nested objects (as PostgreSQL JSONB returns)
+    const reorderedPayload = {
+      ...firstPayload,
+      items: [
+        {
+          selectedVariant: { price: 25, nameAr: 'صغير', id: 'v1' },
+          quantity: 2,
+          price: 25,
+          name: 'Arabic Coffee',
+          id: 'menu-001',
+        },
+      ],
+    };
+
+    const res2 = await srv.request('/api/orders', { method: 'POST', body: reorderedPayload });
+    assert.equal(res2.status, 200, 'reordered keys with identical values must return 200, not 409');
+  } finally {
+    await srv.stop();
+  }
+});
+
+test('D1-R1-5: server boots cleanly on pre-D1 D0 database without DB init failed', async () => {
+  const seedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'elmashad-d0-seed-'));
+  const seedDbPath = path.join(seedDir, 'd0.db');
+  const db = new DatabaseSync(seedDbPath);
+  db.exec(`
+    CREATE TABLE categories (id VARCHAR(100) PRIMARY KEY, name_ar VARCHAR(255) NOT NULL, name_en VARCHAR(255) NOT NULL, icon VARCHAR(50), updated_at TEXT);
+    INSERT INTO categories (id, name_ar, name_en, icon) VALUES ('cat-1', 'قهوة', 'Coffee', 'coffee');
+    CREATE TABLE orders (
+      id VARCHAR(100) PRIMARY KEY,
+      items TEXT DEFAULT '[]',
+      subtotal REAL DEFAULT 0,
+      discount REAL DEFAULT 0,
+      tax REAL DEFAULT 0,
+      service_charge REAL DEFAULT 0,
+      total REAL DEFAULT 0,
+      payment_method VARCHAR(30),
+      amount_received REAL,
+      change_amount REAL,
+      customer_id VARCHAR(100),
+      customer_name VARCHAR(255),
+      type VARCHAR(30),
+      status VARCHAR(30) DEFAULT 'pending',
+      created_at TEXT,
+      completed_at TEXT,
+      shift_id VARCHAR(100),
+      performed_by TEXT,
+      table_id VARCHAR(100),
+      table_name VARCHAR(100),
+      updated_at TEXT
+    );
+    INSERT INTO orders (id, items, subtotal, total, payment_method, type, status, created_at)
+    VALUES ('501', '[]', 40, 40, 'cash', 'takeaway', 'completed', '2026-12-01T10:00:00.000Z');
+  `);
+  db.close();
+
+  let srv;
+  try {
+    srv = await startTestServer({ seedDbPath });
+    const logs = srv.getLogs();
+    assert.equal(logs.stderr.includes('DB init failed'), false, `Unexpected DB init error: ${logs.stderr}`);
+    const ordersRes = await srv.request('/api/orders');
+    assert.equal(ordersRes.status, 200);
+    assert.equal(ordersRes.json.length, 1);
+    assert.equal(ordersRes.json[0].orderNumber, '501');
+  } finally {
+    if (srv) await srv.stop();
+    fs.rmSync(seedDir, { recursive: true, force: true });
+  }
+});
+
+test('D1-R1-6: computeNextDeviceSequence takes max of post-await local sequence, server sequence, and queued orders', () => {
+  assert.equal(
+    computeNextDeviceSequence(5, 2, '01', ['01-000007', '02-000099']),
+    7
+  );
+  assert.equal(
+    computeNextDeviceSequence(8, 3, '01', ['01-000004']),
+    8
+  );
 });

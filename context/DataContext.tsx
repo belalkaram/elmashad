@@ -12,10 +12,11 @@ import {
 } from '../services/offlineDB';
 import { tabSignature } from '../features/pos/tableTabs';
 import {
-  getSyncStatus, queueOperation, processSyncQueue, initSyncService, onSyncStatusChange, SyncStatus
+  getSyncStatus, queueOperation, processSyncQueue, initSyncService, onSyncStatusChange, SyncStatus,
+  hasPendingOrReviewForRecord, getSyncQueueItems, reassignOrderNumberAndRetry, dismissQueueItem, dismissQueuedTreasuryForOrder
 } from '../services/syncService';
 import {
-  registerDeviceWithServer, getDeviceCode, getNextOrderNumberPreview, getOrderDisplayNumber
+  registerDeviceWithServer, getDeviceCode, getNextOrderNumberPreview, getOrderDisplayNumber, allocateOrderIdentity
 } from '../services/deviceIdentity';
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -140,6 +141,9 @@ interface DataContextType {
   setGamingSessions: React.Dispatch<React.SetStateAction<GamingSession[]>>;
 
   syncStatus: SyncStatus;
+  unsyncedOrdersMap: Record<string, 'pending' | 'needs_review'>;
+  retryOrderWithNewNumber: (queueItemId: string) => Promise<void>;
+  dismissFailedOrder: (queueItemId: string, orderId: string) => Promise<void>;
   isLoading: boolean;
   loadError: string | null;
   isUsingOfflineData: boolean;
@@ -161,6 +165,13 @@ async function writeAndSync<T extends { id: string }>(
     await idbDelete(store, (item as { id: string }).id);
   } else {
     await idbPut(store, item as T);
+  }
+
+  // D1-R1-3: Never bypass the queue if this record already has pending/needs_review operations
+  const recordId = (item as { id?: string })?.id;
+  if (recordId && (await hasPendingOrReviewForRecord(entity, recordId))) {
+    await queueOperation(entity, operation, item);
+    return;
   }
 
   if (isOnline()) {
@@ -251,6 +262,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [syncStatus, setSyncStatus] = useState<SyncStatus>({
     online: navigator.onLine, syncing: false, pendingCount: 0, needsReviewCount: 0, lastSyncAt: null, error: null
   });
+  const [unsyncedOrdersMap, setUnsyncedOrdersMap] = useState<Record<string, 'pending' | 'needs_review'>>({});
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
@@ -295,7 +307,21 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // ── Init sync service ──────────────────────────────────────────────────────
   useEffect(() => {
     initSyncService();
-    const unsub = onSyncStatusChange(setSyncStatus);
+    const unsub = onSyncStatusChange(status => {
+      setSyncStatus(status);
+      void getSyncQueueItems().then(items => {
+        const nextMap: Record<string, 'pending' | 'needs_review'> = {};
+        for (const it of items) {
+          if (it.entity === 'orders' && it.data && typeof it.data === 'object') {
+            const oid = (it.data as { id?: string }).id;
+            if (oid) {
+              nextMap[oid] = it.status === 'needs_review' ? 'needs_review' : 'pending';
+            }
+          }
+        }
+        setUnsyncedOrdersMap(nextMap);
+      });
+    });
     return unsub;
   }, []);
 
@@ -341,9 +367,20 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             api.customerOrders.list(),
           ]);
 
+          const queuedItems = await getSyncQueueItems();
+          const queuedOrders = queuedItems
+            .filter(q => q.entity === 'orders' && q.operation === 'create' && q.data && typeof q.data === 'object')
+            .map(q => q.data as Order);
+          const mergedOrders = [...ords];
+          for (const qo of queuedOrders) {
+            if (!mergedOrders.some(o => o.id === qo.id)) {
+              mergedOrders.unshift(qo);
+            }
+          }
+
           setCategories(cats);
           setMenuItems(menu);
-          setOrders(ords);
+          setOrders(mergedOrders);
           setWarehouses(whs);
           setInventory(inv);
           setStockMovements(smov);
@@ -365,7 +402,10 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setIsUsingOfflineData(false);
 
           try {
-            const dev = await registerDeviceWithServer();
+            const queuedNums = queuedOrders
+              .map(o => o.orderNumber)
+              .filter((n): n is string => Boolean(n));
+            const dev = await registerDeviceWithServer('POS', queuedNums);
             setDeviceCode(dev.deviceCode);
             setNextOrderPreview(getNextOrderNumberPreview());
           } catch {
@@ -524,7 +564,35 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const deleteOrder = useCallback((id: string) => {
     setOrders(prev => prev.filter(o => o.id !== id));
     setTreasury(prev => prev.filter(t => t.referenceId !== id));
+    void dismissQueuedTreasuryForOrder(id);
     void writeAndSync('orders', 'orders', 'delete', { id });
+  }, []);
+
+  const retryOrderWithNewNumber = useCallback(async (queueItemId: string) => {
+    const identity = allocateOrderIdentity();
+    const res = await reassignOrderNumberAndRetry(queueItemId, identity.id, identity.orderNumber);
+    if (!res) return;
+    setOrders(prev =>
+      prev.map(o => (o.id === res.oldOrderId ? (res.newOrder as unknown as Order) : o))
+    );
+    setTreasury(prev =>
+      prev.map(t =>
+        t.referenceId === res.oldOrderId
+          ? { ...t, referenceId: identity.id, description: `Order #${identity.orderNumber}` }
+          : t
+      )
+    );
+    setNextOrderPreview(getNextOrderNumberPreview());
+  }, []);
+
+  const dismissFailedOrder = useCallback(async (queueItemId: string, orderId: string) => {
+    await dismissQueueItem(queueItemId);
+    if (orderId) {
+      await idbDelete('orders', orderId);
+      await dismissQueuedTreasuryForOrder(orderId);
+      setOrders(prev => prev.filter(o => o.id !== orderId));
+      setTreasury(prev => prev.filter(t => t.referenceId !== orderId));
+    }
   }, []);
 
   const updateOrderStatus = useCallback((id: string, status: Order['status']) => {
@@ -864,7 +932,8 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       notifications, addNotification, markAsRead, clearNotifications,
       activeShift, shiftHistory, openShift, closeShift,
       gamingDevices, setGamingDevices, gamingSessions, setGamingSessions,
-      syncStatus, isLoading, loadError, isUsingOfflineData, refreshData,
+      syncStatus, unsyncedOrdersMap, retryOrderWithNewNumber, dismissFailedOrder,
+      isLoading, loadError, isUsingOfflineData, refreshData,
       restoreData,
     }}>
       {children}

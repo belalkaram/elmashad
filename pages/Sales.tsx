@@ -75,7 +75,7 @@ const statusConfig: Record<string, { label: string; cls: string }> = {
 };
 
 const Sales: React.FC = () => {
-  const { orders, settings, updateOrder, deleteOrder } = useData();
+  const { orders, settings, updateOrder, deleteOrder, unsyncedOrdersMap } = useData();
   const { t, language } = useLanguage();
   const { userRole, user } = useAuth();
   const { isOn } = useFeatures();
@@ -335,6 +335,7 @@ const Sales: React.FC = () => {
                 </tr>
               ) : filteredOrders.map(order => {
                 const sc = statusConfig[order.status] || { label: order.status, cls: 'text-secondary bg-cardAccent' };
+                const syncState = unsyncedOrdersMap[order.id];
                 return (
                   <tr key={order.id} className="hover:bg-background/50 transition-colors group">
 
@@ -342,15 +343,32 @@ const Sales: React.FC = () => {
                     <td className="px-5 py-4">
                       <div className="space-y-1">
                         <span className="bg-primary/10 text-primary px-2.5 py-1 rounded-lg font-black text-xs">#{getOrderDisplayNumber(order)}</span>
+                        {order.previousOrderNumber && (
+                          <div className="text-[9px] text-secondary font-bold">
+                            السابق: #{order.previousOrderNumber}
+                          </div>
+                        )}
                         <div className="flex items-center gap-1 text-[9px] text-secondary font-bold">
                           <Calendar size={9} />
                           {new Date(order.createdAt).toLocaleDateString('ar-EG')}
                           {' '}
                           {new Date(order.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}
                         </div>
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black ${sc.cls}`}>
-                          {sc.label}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black ${sc.cls}`}>
+                            {sc.label}
+                          </span>
+                          {syncState === 'needs_review' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black bg-red-500/15 text-red-400 border border-red-500/30">
+                              لم تُرسل
+                            </span>
+                          )}
+                          {syncState === 'pending' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                              بانتظار المزامنة
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </td>
 

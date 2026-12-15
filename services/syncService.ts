@@ -1,11 +1,12 @@
 import { api, SyncQueueItem, isOnline } from './api';
 import {
   idbGetAllSyncQueue, idbAddToSyncQueue, idbRemoveFromSyncQueue,
-  idbGetMeta, idbSetMeta, idbBulkPut, saveAllToOfflineDB
+  idbGetMeta, idbSetMeta, idbBulkPut, saveAllToOfflineDB, idbPut, idbDelete
 } from './offlineDB';
-import { getRecordKey, processQueueItems } from './syncQueueLogic.mjs';
+import { applyMutationToQueue, getRecordKey, hasQueuedRecord, processQueueItems } from './syncQueueLogic.mjs';
 
 let isSyncing = false;
+const inFlightRecordKeys = new Set<string>();
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let consecutiveTransientFailures = 0;
 let syncListeners: Array<(status: SyncStatus) => void> = [];
@@ -68,6 +69,7 @@ export async function retryQueueItem(id: string): Promise<void> {
     status: 'pending',
     lastError: undefined,
     lastStatus: undefined,
+    lastCode: undefined,
   });
   const updated = await idbGetAllSyncQueue();
   updateCountsFromQueue(updated);
@@ -75,6 +77,91 @@ export async function retryQueueItem(id: string): Promise<void> {
   if (isOnline()) {
     await processSyncQueue();
   }
+}
+
+export async function reassignOrderNumberAndRetry(
+  queueItemId: string,
+  newId: string,
+  newOrderNumber: string
+): Promise<{ oldOrderId: string; newOrder: Record<string, unknown> } | null> {
+  const queue = await idbGetAllSyncQueue();
+  const item = queue.find(q => q.id === queueItemId);
+  if (!item || item.entity !== 'orders' || !item.data || typeof item.data !== 'object') return null;
+
+  const oldOrder = item.data as Record<string, unknown>;
+  const oldOrderId = String(oldOrder.id || '');
+  const oldOrderNumber = String(oldOrder.orderNumber || oldOrderId);
+  const updatedOrder = {
+    ...oldOrder,
+    id: newId,
+    orderNumber: newOrderNumber,
+    previousOrderNumber: oldOrder.previousOrderNumber || oldOrderNumber,
+  };
+
+  await idbDelete('orders', oldOrderId);
+  await idbPut('orders', updatedOrder);
+
+  const newRecordKey = `orders:${newId}`;
+  await idbAddToSyncQueue({
+    ...item,
+    recordKey: newRecordKey,
+    data: updatedOrder,
+    status: 'pending',
+    retries: 0,
+    lastError: undefined,
+    lastStatus: undefined,
+    lastCode: undefined,
+  });
+
+  // Update any queued treasury transaction referencing the old order id
+  for (const q of queue) {
+    if (
+      q.entity === 'treasury' &&
+      q.data &&
+      typeof q.data === 'object' &&
+      (q.data as { referenceId?: string }).referenceId === oldOrderId
+    ) {
+      await idbAddToSyncQueue({
+        ...q,
+        data: {
+          ...(q.data as Record<string, unknown>),
+          referenceId: newId,
+          description: `Order #${newOrderNumber}`,
+        },
+      });
+    }
+  }
+
+  const updatedQueue = await idbGetAllSyncQueue();
+  updateCountsFromQueue(updatedQueue);
+  notifyListeners();
+  if (isOnline()) {
+    await processSyncQueue();
+  }
+  return { oldOrderId, newOrder: updatedOrder };
+}
+
+export async function dismissQueuedTreasuryForOrder(orderId: string): Promise<void> {
+  const queue = await idbGetAllSyncQueue();
+  for (const q of queue) {
+    if (
+      q.entity === 'treasury' &&
+      q.operation === 'create' &&
+      q.data &&
+      typeof q.data === 'object' &&
+      (q.data as { referenceId?: string }).referenceId === orderId
+    ) {
+      await idbRemoveFromSyncQueue(q.id);
+    }
+  }
+  const updated = await idbGetAllSyncQueue();
+  updateCountsFromQueue(updated);
+  notifyListeners();
+}
+
+export async function hasPendingOrReviewForRecord(entity: string, id: string): Promise<boolean> {
+  const queue = await idbGetAllSyncQueue();
+  return hasQueuedRecord(queue, `${entity}:${id}`);
 }
 
 export async function dismissQueueItem(id: string): Promise<void> {
@@ -98,18 +185,16 @@ export async function queueOperation(
   data: unknown,
   options?: { skipImmediateSync?: boolean }
 ): Promise<void> {
-  const item: SyncQueueItem = {
-    id: `sq-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    recordKey: `${entity}:${(data as { id?: string })?.id ?? ''}`,
-    entity,
-    operation,
-    data,
-    timestamp: Date.now(),
-    retries: 0,
-    status: 'pending',
-  };
-  item.recordKey = getRecordKey(item);
-  await idbAddToSyncQueue(item);
+  const existing = await idbGetAllSyncQueue();
+  await applyMutationToQueue(
+    existing,
+    { entity, operation, data },
+    {
+      save: item => idbAddToSyncQueue(item),
+      remove: id => idbRemoveFromSyncQueue(id),
+    },
+    inFlightRecordKeys
+  );
   const queue = await idbGetAllSyncQueue();
   currentStatus.online = isOnline();
   updateCountsFromQueue(queue);
@@ -136,11 +221,23 @@ export async function processSyncQueue(): Promise<void> {
       return;
     }
 
-    const result = await processQueueItems(queue, executeQueueItem, {
-      all: () => idbGetAllSyncQueue(),
-      save: item => idbAddToSyncQueue(item),
-      remove: id => idbRemoveFromSyncQueue(id),
-    });
+    const result = await processQueueItems(
+      queue,
+      async item => {
+        const key = getRecordKey(item);
+        inFlightRecordKeys.add(key);
+        try {
+          await executeQueueItem(item);
+        } finally {
+          inFlightRecordKeys.delete(key);
+        }
+      },
+      {
+        all: () => idbGetAllSyncQueue(),
+        save: item => idbAddToSyncQueue(item),
+        remove: id => idbRemoveFromSyncQueue(id),
+      }
+    );
 
     currentStatus.pendingCount = result.pendingCount;
     currentStatus.needsReviewCount = result.needsReviewCount;

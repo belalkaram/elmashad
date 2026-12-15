@@ -18,7 +18,8 @@ app.use('/api', featureGuard);
 // ── Routes ──────────────────────────────────────────────
 app.use('/api/categories', require('./routes/categories'));
 app.use('/api/menu', require('./routes/menu'));
-app.use('/api/orders', require('./routes/orders'));
+const ordersRouter = require('./routes/orders');
+app.use('/api/orders', ordersRouter);
 app.use('/api/warehouses', require('./routes/warehouses'));
 app.use('/api/inventory', require('./routes/inventory'));
 app.use('/api/stock-movements', require('./routes/stockMovements'));
@@ -72,6 +73,7 @@ async function initDB() {
   for (const stmt of statements) {
     await query(stmt);
   }
+  await ordersRouter.ensureOrdersSchema();
   console.log('✅ Database schema initialized');
 
   // Seed if empty

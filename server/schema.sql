@@ -48,8 +48,6 @@ CREATE TABLE IF NOT EXISTS orders (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_order_number ON orders(order_number) WHERE order_number IS NOT NULL;
-
 CREATE TABLE IF NOT EXISTS warehouses (
   id VARCHAR(100) PRIMARY KEY,
   name VARCHAR(255) NOT NULL,

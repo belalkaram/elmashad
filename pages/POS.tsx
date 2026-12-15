@@ -12,6 +12,7 @@ import { useToastStore } from '../store/toastStore';
 import { useCartCalculation } from '../features/pos/hooks/useCartCalculation';
 import { Button, Input } from '../components/ui/Atoms';
 import { Modal } from '../components/ui/Modal';
+import { SyncQueueControl } from '../components/SyncQueueControl';
 import { CartItem, MenuItem, Order, ProductVariant, ProductAddon, Table } from '../types';
 import { ReceiptTemplate } from '../components/ReceiptTemplate';
 import {
@@ -64,6 +65,8 @@ const POS: React.FC = () => {
   } = useCartStore();
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const checkoutLockRef = useRef(false);
   const [requestedType, setOrderType] = useState<Order['type']>('customer');
   // The super admin can switch order types off; bills already open on tables can still be settled.
   const canTakeaway = isOn('cap:pos.takeaway');
@@ -448,41 +451,52 @@ const POS: React.FC = () => {
   const tableFields = (table: Table) => ({ tableId: table.id, tableName: table.name });
 
   /** Pay the picked part of the table's bill as its own invoice; the rest stays on the table. */
-  const paySplit = (method: Order['paymentMethod'], taken: CartItem[]) => {
+  const paySplit = async (method: Order['paymentMethod'], taken: CartItem[]) => {
+    if (checkoutLockRef.current) return;
     if (!activeShift && userRole !== 'admin') { setTableModal(null); setShowShiftModal(true); return; }
-    void withTable(true, async current => {
-      const table = withCart(current);
-      if (!table) return;
-      const after = removeFromTab(table, taken);
-      if (after.ok === false) { tabError(after.error); return; }
-      let identity: { id: string; orderNumber: string };
-      try {
-        identity = allocateOrderIdentity();
-      } catch {
-        addToast(ar ? 'الجهاز غير مسجل. يلزم الاتصال بالسيرفر أول مرة قبل البيع.' : 'Device not registered. Connect to server first.', 'error');
-        return;
-      }
-      const part = linesTotal(taken);
-      const now = new Date().toISOString();
-      const order: Order = {
-        id: identity.id, orderNumber: identity.orderNumber, items: taken,
-        subtotal: part, discount: 0, serviceCharge: 0, tax: 0, total: part,
-        paymentMethod: method, amountReceived: part, changeAmount: 0,
-        type: 'dine-in', ...tableFields(table),
-        customerId: selectedCustomerId || undefined, customerName: selectedCustomerName || undefined,
-        status: 'completed', createdAt: now, completedAt: now,
-        performedBy: { name: user || 'Anonymous', role: userRole || 'Unknown' }
-      };
-      const saved = await addOrder(order);
-      updateTable(after.value);
-      clearCart();
-      setTableModal(null);
-      setLastOrder(saved);
-      setShowSuccessModal(true);
-    });
+    checkoutLockRef.current = true;
+    setIsSubmittingOrder(true);
+    try {
+      await withTable(true, async current => {
+        const table = withCart(current);
+        if (!table) return;
+        const after = removeFromTab(table, taken);
+        if (after.ok === false) { tabError(after.error); return; }
+        let identity: { id: string; orderNumber: string };
+        try {
+          identity = allocateOrderIdentity();
+        } catch {
+          addToast(ar ? 'الجهاز غير مسجل. يلزم الاتصال بالسيرفر أول مرة قبل البيع.' : 'Device not registered. Connect to server first.', 'error');
+          return;
+        }
+        const part = linesTotal(taken);
+        const now = new Date().toISOString();
+        const order: Order = {
+          id: identity.id, orderNumber: identity.orderNumber, items: taken,
+          subtotal: part, discount: 0, serviceCharge: 0, tax: 0, total: part,
+          paymentMethod: method, amountReceived: part, changeAmount: 0,
+          type: 'dine-in', ...tableFields(table),
+          customerId: selectedCustomerId || undefined, customerName: selectedCustomerName || undefined,
+          status: 'completed', createdAt: now, completedAt: now,
+          performedBy: { name: user || 'Anonymous', role: userRole || 'Unknown' }
+        };
+        const saved = await addOrder(order);
+        updateTable(after.value);
+        clearCart();
+        setTableModal(null);
+        setLastOrder(saved);
+        setShowSuccessModal(true);
+      });
+    } catch (err: any) {
+      addToast(err?.message || (ar ? 'تعذر حفظ الفاتورة' : 'Failed to save order'), 'error');
+    } finally {
+      checkoutLockRef.current = false;
+      setIsSubmittingOrder(false);
+    }
   };
 
-  const finalizeOrder = (method: 'cash' | 'instapay' | 'credit') => {
+  const finalizeOrder = async (method: 'cash' | 'instapay' | 'credit') => {
+    if (checkoutLockRef.current) return;
     if (!activeShift && userRole !== 'admin') { setShowShiftModal(true); return; }
     if (billLines.length === 0) return;
     if (orderType === 'dine-in' && !selectedTable) { addToast(ar ? 'اختر الطاولة أولاً' : 'Select a table first', 'error'); return; }
@@ -490,43 +504,56 @@ const POS: React.FC = () => {
     if (method === 'credit' && !selectedCustomerId) { addToast(ar ? 'اختر العميل أولاً للبيع الآجل' : 'Select a customer first for credit sale', 'error'); return; }
     if (method === 'cash' && tender.shortfall > 0) { addToast(ar ? `المبلغ المستلم ناقص ${tender.shortfall.toFixed(2)}` : `Received amount is short by ${tender.shortfall.toFixed(2)}`, 'error'); return; }
 
-    let identity: { id: string; orderNumber: string };
+    checkoutLockRef.current = true;
+    setIsSubmittingOrder(true);
     try {
-      identity = allocateOrderIdentity();
-    } catch {
-      addToast(ar ? 'الجهاز غير مسجل. يلزم الاتصال بالسيرفر أول مرة قبل البيع.' : 'Device not registered. Connect to server first.', 'error');
-      return;
-    }
+      let identity: { id: string; orderNumber: string };
+      try {
+        identity = allocateOrderIdentity();
+      } catch {
+        addToast(ar ? 'الجهاز غير مسجل. يلزم الاتصال بالسيرفر أول مرة قبل البيع.' : 'Device not registered. Connect to server first.', 'error');
+        return;
+      }
 
-    const order: Order = {
-      id: identity.id,
-      orderNumber: identity.orderNumber,
-      items: [...billLines],
-      subtotal, discount: 0, serviceCharge, tax, total,
-      paymentMethod: method,
-      amountReceived: method === 'cash' ? (tender.received || total) : total,
-      changeAmount: method === 'cash' ? tender.change : 0,
-      type: orderType,
-      ...(selectedTable ? tableFields(selectedTable) : {}),
-      customerId: selectedCustomerId || undefined,
-      customerName: selectedCustomerName || undefined,
-      status: 'completed',
-      createdAt: new Date().toISOString(),
-      completedAt: new Date().toISOString(),
-      performedBy: { name: user || 'Anonymous', role: userRole || 'Unknown' }
-    };
-    const save = async () => {
-      const saved = await addOrder(order);
-      setLastOrder(saved);
-      setShowSuccessModal(true);
-    };
-    if (!selectedTable) { void save(); return; }
-    void withTable(true, table => {
-      const cooking = kitchenOn && table.tab?.batches.some(b => b.status === 'pending' || b.status === 'preparing');
-      if (cooking && !window.confirm(ar ? 'فيه أصناف لسه ما خلصتش في المطبخ وهتختفي من شاشته. تقفل الحساب؟' : 'Some items are not ready yet and will leave the kitchen screen. Close the bill?')) return;
-      if (hasTab(table)) updateTable(freeTable(table));
-      void save();
-    });
+      const order: Order = {
+        id: identity.id,
+        orderNumber: identity.orderNumber,
+        items: [...billLines],
+        subtotal, discount: 0, serviceCharge, tax, total,
+        paymentMethod: method,
+        amountReceived: method === 'cash' ? (tender.received || total) : total,
+        changeAmount: method === 'cash' ? tender.change : 0,
+        type: orderType,
+        ...(selectedTable ? tableFields(selectedTable) : {}),
+        customerId: selectedCustomerId || undefined,
+        customerName: selectedCustomerName || undefined,
+        status: 'completed',
+        createdAt: new Date().toISOString(),
+        completedAt: new Date().toISOString(),
+        performedBy: { name: user || 'Anonymous', role: userRole || 'Unknown' }
+      };
+
+      if (!selectedTable) {
+        const saved = await addOrder(order);
+        setLastOrder(saved);
+        setShowSuccessModal(true);
+        return;
+      }
+
+      await withTable(true, async table => {
+        const cooking = kitchenOn && table.tab?.batches.some(b => b.status === 'pending' || b.status === 'preparing');
+        if (cooking && !window.confirm(ar ? 'فيه أصناف لسه ما خلصتش في المطبخ وهتختفي من شاشته. تقفل الحساب؟' : 'Some items are not ready yet and will leave the kitchen screen. Close the bill?')) return;
+        const saved = await addOrder(order);
+        if (hasTab(table)) updateTable(freeTable(table));
+        setLastOrder(saved);
+        setShowSuccessModal(true);
+      });
+    } catch (err: any) {
+      addToast(err?.message || (ar ? 'تعذر حفظ الفاتورة محليًا' : 'Failed to save order locally'), 'error');
+    } finally {
+      checkoutLockRef.current = false;
+      setIsSubmittingOrder(false);
+    }
   };
 
   const resetPOS = () => {
@@ -637,10 +664,10 @@ const POS: React.FC = () => {
     }
     if (!['F1', 'F2', 'F3', 'F4'].includes(e.key)) return;
     e.preventDefault();
-    if (showMenu || showHeldPanel || showShiftModal || closingShift || tableModal || showCustomerOrdersModal || showNewCustomerModal || noteModal.show || selectionModal.show) return;
-    if (e.key === 'F1' && canCash) finalizeOrder('cash');
-    else if (e.key === 'F2' && canInstapay) finalizeOrder('instapay');
-    else if (e.key === 'F3' && canCredit) finalizeOrder('credit');
+    if (showMenu || showHeldPanel || showShiftModal || closingShift || tableModal || showCustomerOrdersModal || showNewCustomerModal || noteModal.show || selectionModal.show || checkoutLockRef.current) return;
+    if (e.key === 'F1' && canCash) void finalizeOrder('cash');
+    else if (e.key === 'F2' && canInstapay) void finalizeOrder('instapay');
+    else if (e.key === 'F3' && canCredit) void finalizeOrder('credit');
     else if (e.key === 'F4' && holdOn) handleHold();
   };
   useEffect(() => {
@@ -696,6 +723,7 @@ const POS: React.FC = () => {
           <button className={`pos-pill ${isCompactView ? 'is-on' : ''}`} aria-label={ar ? 'عرض مصغر' : 'Compact view'} aria-pressed={isCompactView} onClick={() => setIsCompactView(!isCompactView)}><LayoutGrid size={18} /></button>
           <button className="pos-pill" aria-label={ar ? 'التبديل للإنجليزية' : 'Switch to Arabic'} onClick={() => setLanguage(ar ? 'en' : 'ar')}><Globe size={16} /> {ar ? 'EN' : 'AR'}</button>
           <button className="pos-pill" aria-label={ar ? 'تغيير المظهر' : 'Toggle theme'} onClick={toggleTheme}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
+          <SyncQueueControl />
           {(qrOn || qrCount > 0) && (
             <button className={`pos-pill ${pendingOrders.length > 0 ? 'is-on' : ''}`} aria-label={ar ? 'طلبات QR' : 'QR orders'} title={ar ? 'طلبات QR' : 'QR orders'} onClick={() => setShowCustomerOrdersModal(true)}>
               <Smartphone size={18} /> <span className="pos-label">{ar ? 'طلبات QR' : 'QR orders'}</span>
@@ -889,9 +917,9 @@ const POS: React.FC = () => {
         )}
 
         <div className="pos-row">
-          {canCash && <button className="pos-pay cash" disabled={billLines.length === 0 || tender.shortfall > 0} onClick={() => finalizeOrder('cash')}><Coins size={20} /> {ar ? 'نقدي F1' : 'Cash F1'}</button>}
-          {canInstapay && <button className="pos-pay instapay" disabled={billLines.length === 0} onClick={() => finalizeOrder('instapay')}><Smartphone size={18} /> InstaPay</button>}
-          {canCredit && <button className="pos-pay credit" disabled={billLines.length === 0 || !selectedCustomerId} onClick={() => finalizeOrder('credit')}><Banknote size={18} /> {ar ? 'آجل' : 'Credit'}</button>}
+          {canCash && <button className="pos-pay cash" disabled={isSubmittingOrder || billLines.length === 0 || tender.shortfall > 0} onClick={() => void finalizeOrder('cash')}><Coins size={20} /> {ar ? 'نقدي F1' : 'Cash F1'}</button>}
+          {canInstapay && <button className="pos-pay instapay" disabled={isSubmittingOrder || billLines.length === 0} onClick={() => void finalizeOrder('instapay')}><Smartphone size={18} /> InstaPay</button>}
+          {canCredit && <button className="pos-pay credit" disabled={isSubmittingOrder || billLines.length === 0 || !selectedCustomerId} onClick={() => void finalizeOrder('credit')}><Banknote size={18} /> {ar ? 'آجل' : 'Credit'}</button>}
         </div>
       </aside>
 
