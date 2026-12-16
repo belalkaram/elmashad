@@ -12,6 +12,7 @@ import {
   idbPut, idbDelete, idbGetAll, idbClear
 } from '../services/offlineDB';
 import { tabSignature } from '../features/pos/tableTabs';
+import { buildSalePayloadFromOrder } from '../core/salePayload.mjs';
 import {
   getSyncStatus, queueOperation, processSyncQueue, initSyncService, onSyncStatusChange, SyncStatus,
   hasPendingOrReviewForRecord, getSyncQueueItems, reassignOrderNumberAndRetry, dismissQueueItem, dismissQueuedTreasuryForOrder
@@ -579,29 +580,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const addOrder = useCallback(async (order: Order): Promise<Order> => {
     const shiftIdToUse = order.shiftId || activeShift?.id || '';
-    const payload: SaleRequestPayload = {
-      id: order.id,
-      orderNumber: order.orderNumber || order.id,
-      createdAt: order.createdAt || new Date().toISOString(),
-      source: (order.source as SaleRequestPayload['source']) || 'pos',
-      lines: (order.items || []).map(it => ({
-        menuItemId: (it as any).menuItemId || it.id,
-        variantId: it.selectedVariant?.id,
-        addonIds: (it.selectedAddons || []).map(a => a.id),
-        quantity: it.quantity || 1,
-        note: it.notes,
-        unitPriceShown: it.quantity ? Math.round((it.totalItemPrice / it.quantity) * 100) / 100 : it.basePrice,
-      })),
-      payment: {
-        method: order.paymentMethod || 'cash',
-        received: order.amountReceived,
-      },
-      customerId: order.customerId,
-      orderType: order.type === 'dine-in' ? 'dine_in' : 'takeaway',
-      discount: order.discount || 0,
-      table: order.tableId ? { id: order.tableId, name: order.tableName } : undefined,
-      shiftId: shiftIdToUse,
-    };
+    const payload: SaleRequestPayload = buildSalePayloadFromOrder(order, shiftIdToUse);
     return createSale(payload, { ...order, status: 'completed', shiftId: shiftIdToUse });
   }, [activeShift, createSale]);
 
