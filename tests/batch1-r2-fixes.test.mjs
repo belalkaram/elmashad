@@ -89,3 +89,12 @@ for (const driver of DRIVERS) {
     }
   });
 }
+
+test('B1-R2-3: POS, PlayStation, and Billiard never rely on navigator.onLine and close table/session via createSale/addOrder syncState', () => {
+  for (const rel of ['pages/POS.tsx', 'pages/Gaming/PlayStation.tsx', 'pages/Gaming/Billiard.tsx']) {
+    const src = fs.readFileSync(path.resolve(rel), 'utf8');
+    assert.equal(/navigator\.onLine/.test(src), false, `${rel} must not use navigator.onLine`);
+  }
+  const dcSrc = fs.readFileSync(path.resolve('context/DataContext.tsx'), 'utf8');
+  assert.match(dcSrc, /syncState:\s*'saved'\s*\|\s*'queued'/);
+});

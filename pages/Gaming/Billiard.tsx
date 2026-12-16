@@ -273,7 +273,7 @@ const Billiard: React.FC = () => {
       completedAt: endTime,
       performedBy: { name: user || 'المستخدم', role: userRole || 'cashier' },
     };
-      const savedSale = await createSale({
+      const { order: savedSale, syncState } = await createSale({
         id: `GAME-${endSession.id}`,
         orderNumber,
         createdAt: endTime,
@@ -297,8 +297,10 @@ const Billiard: React.FC = () => {
       if (dev) {
         const freed: GamingDevice = { ...dev, status: 'available' };
         setGamingDevices(prev => prev.map(d => d.id === endSession.deviceId ? freed : d));
+        if (syncState === 'queued') void idbPut('gamingDevices', freed);
       }
       setGamingSessions(prev => prev.map(s => s.id === endSession.id ? finalSession : s));
+      if (syncState === 'queued') void idbPut('gamingSessions', finalSession);
       addToast(`انتهت جلسة ${endSession.deviceName} — ${finalAmount.toFixed(2)} ${currency}`, 'success');
       setShowEndModal(false);
       setEndSession(null);

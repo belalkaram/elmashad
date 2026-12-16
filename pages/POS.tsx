@@ -51,7 +51,7 @@ const CATEGORY_COLORS = [
 ];
 
 const POS: React.FC = () => {
-  const { menuItems, addOrder, categories, settings, nextOrderPreview, customers, addCustomer, activeShift, openShift, closeShift, customerOrders, refreshCustomerOrders, tables, updateTable, refreshTables, refreshData } = useData();
+  const { menuItems, addOrder, categories, settings, nextOrderPreview, customers, addCustomer, activeShift, openShift, closeShift, customerOrders, refreshCustomerOrders, tables, updateTable, applyTableLocally, refreshTables, refreshData } = useData();
   const { t, language, setLanguage } = useLanguage();
   const ar = language === 'ar';
   const { user, userRole, logout } = useAuth();
@@ -501,10 +501,9 @@ const POS: React.FC = () => {
           status: 'completed', createdAt: now, completedAt: now,
           performedBy: { name: user || 'Anonymous', role: userRole || 'Unknown' }
         };
-        const saved = await addOrder(order);
-        if (!navigator.onLine) {
-          updateTable(after.value);
-        }
+        const { order: saved, syncState } = await addOrder(order);
+        void syncState;
+        applyTableLocally(after.value);
         clearCart();
         setTableModal(null);
         setLastOrder(saved);
@@ -562,10 +561,10 @@ const POS: React.FC = () => {
       };
 
       if (!selectedTable) {
-        const saved = await buildAndSaveOrder();
-        if (saved) {
+        const res = await buildAndSaveOrder();
+        if (res?.order) {
           clearCart();
-          setLastOrder(saved);
+          setLastOrder(res.order);
           setShowSuccessModal(true);
         }
         return;
@@ -574,11 +573,11 @@ const POS: React.FC = () => {
       await withTable(true, async table => {
         const cooking = kitchenOn && table.tab?.batches.some(b => b.status === 'pending' || b.status === 'preparing');
         if (cooking && !await confirmAsync(ar ? 'فيه أصناف لسه ما خلصتش في المطبخ وهتختفي من شاشته. تقفل الحساب؟' : 'Some items are not ready yet and will leave the kitchen screen. Close the bill?')) return;
-        const saved = await buildAndSaveOrder(table);
-        if (!saved) return;
-        if (hasTab(table) && !navigator.onLine) updateTable(freeTable(table));
+        const res = await buildAndSaveOrder(table);
+        if (!res?.order) return;
+        if (hasTab(table)) applyTableLocally(freeTable(table));
         clearCart();
-        setLastOrder(saved);
+        setLastOrder(res.order);
         setShowSuccessModal(true);
       });
     } catch (err: any) {

@@ -40,6 +40,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   adminUsername: "elmashad"
 };
 
+export type SaleResult = { order: Order; syncState: 'saved' | 'queued' };
+
 interface DataContextType {
   categories: Category[];
   addCategory: (c: Category) => void;
@@ -54,8 +56,8 @@ interface DataContextType {
 
   orders: Order[];
   setOrders: React.Dispatch<React.SetStateAction<Order[]>>;
-  createSale: (payload: SaleRequestPayload, optimisticOrder?: Order) => Promise<Order>;
-  addOrder: (order: Order) => Promise<Order>;
+  createSale: (payload: SaleRequestPayload, optimisticOrder?: Order) => Promise<SaleResult>;
+  addOrder: (order: Order) => Promise<SaleResult>;
   voidSale: (id: string, reason: string, restock?: boolean) => Promise<void>;
   changeSalePaymentMethod: (id: string, paymentMethod: 'cash' | 'instapay' | 'credit', customerId?: string) => Promise<void>;
   lastCompletedOrderId: string | null;
@@ -68,6 +70,7 @@ interface DataContextType {
   tables: Table[];
   addTable: (t: Table) => void;
   updateTable: (t: Table) => void;
+  applyTableLocally: (t: Table) => void;
   /** Latest tables from the server (or the local copy when offline / still saving). */
   refreshTables: () => Promise<Table[]>;
   deleteTable: (id: string) => void;
@@ -527,7 +530,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, []);
 
   // ── Orders / Sales ────────────────────────────────────────────────────────
-  const createSale = useCallback(async (payload: SaleRequestPayload, optimisticOrder?: Order): Promise<Order> => {
+  const createSale = useCallback(async (payload: SaleRequestPayload, optimisticOrder?: Order): Promise<SaleResult> => {
     const fallbackOrder: Order = optimisticOrder || {
       id: payload.id,
       orderNumber: payload.orderNumber,
@@ -561,7 +564,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         await idbPut('orders', serverOrder);
         setOrders(prev => [serverOrder, ...prev.filter(o => o.id !== serverOrder.id)]);
         void refreshData();
-        return serverOrder;
+        return { order: serverOrder, syncState: 'saved' };
       } catch (err) {
         if (err instanceof ApiError && (err.status === 409 || err.status === 422 || err.status === 403)) {
           await idbDelete('orders', payload.id);
@@ -574,15 +577,15 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         await queueOperation('sales', 'create', payload, {
           skipImmediateSync: err instanceof ApiError && err.status === 401,
         });
-        return fallbackOrder;
+        return { order: fallbackOrder, syncState: 'queued' };
       }
     } else {
       await queueOperation('sales', 'create', payload, { skipImmediateSync: true });
-      return fallbackOrder;
+      return { order: fallbackOrder, syncState: 'queued' };
     }
   }, [refreshData]);
 
-  const addOrder = useCallback(async (order: Order): Promise<Order> => {
+  const addOrder = useCallback(async (order: Order): Promise<SaleResult> => {
     const shiftIdToUse = order.shiftId || activeShift?.id || '';
     const payload: SaleRequestPayload = buildSalePayloadFromOrder(order, shiftIdToUse);
     return createSale(payload, { ...order, status: 'completed', shiftId: shiftIdToUse });
@@ -634,6 +637,12 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setTables(prev => [...prev, t]);
     void writeAndSync('tables', 'tables', 'create', t);
   }, []);
+  const applyTableLocally = useCallback((t: Table) => {
+    tablesRef.current = tablesRef.current.map(x => x.id === t.id ? t : x);
+    setTables(tablesRef.current);
+    void idbPut('tables', t);
+  }, []);
+
   const updateTable = useCallback((t: Table) => {
     tablesRef.current = tablesRef.current.map(x => x.id === t.id ? t : x);
     setTables(tablesRef.current);
@@ -926,7 +935,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       orders, setOrders, createSale, addOrder, voidSale, changeSalePaymentMethod,
       lastCompletedOrderId, deviceCode, nextOrderPreview,
       customerOrders, refreshCustomerOrders,
-      tables, addTable, updateTable, deleteTable, refreshTables,
+      tables, addTable, updateTable, applyTableLocally, deleteTable, refreshTables,
       inventory, setInventory, addInventoryItem, editInventoryItem, deleteInventoryItem, transferStock, submitStockCount,
       warehouses, addWarehouse, updateWarehouse, deleteWarehouse,
       stockMovements,

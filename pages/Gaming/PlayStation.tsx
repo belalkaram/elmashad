@@ -271,7 +271,7 @@ const PlayStation: React.FC = () => {
       completedAt: endTime,
       performedBy: { name: user || 'المستخدم', role: userRole || 'cashier' },
     };
-      const savedSale = await createSale({
+      const { order: savedSale, syncState } = await createSale({
         id: `GAME-${endSession.id}`,
         orderNumber,
         createdAt: endTime,
@@ -295,8 +295,10 @@ const PlayStation: React.FC = () => {
       if (updatedDevice) {
         const freeDevice: GamingDevice = { ...updatedDevice, status: 'available' };
         setGamingDevices(prev => prev.map(d => d.id === endSession.deviceId ? freeDevice : d));
+        if (syncState === 'queued') void idbPut('gamingDevices', freeDevice);
       }
       setGamingSessions(prev => prev.map(s => s.id === endSession.id ? finalSession : s));
+      if (syncState === 'queued') void idbPut('gamingSessions', finalSession);
       addToast(`انتهت جلسة ${endSession.deviceName} — ${finalAmount.toFixed(2)} ${currency}`, 'success');
       setShowEndModal(false);
       setEndSession(null);
