@@ -154,9 +154,10 @@ export async function queueOperation(
   options?: { skipImmediateSync?: boolean }
 ): Promise<void> {
   const existing = await idbGetAllSyncQueue();
+  const ownerUserId = typeof localStorage !== 'undefined' ? (localStorage.getItem('userId') || undefined) : undefined;
   await applyMutationToQueue(
     existing,
-    { entity, operation, data },
+    { entity, operation, data, ownerUserId },
     {
       save: item => idbAddToSyncQueue(item),
       remove: id => idbRemoveFromSyncQueue(id),
@@ -213,7 +214,10 @@ const syncDrainRunner = createSyncDrainRunner({
           all: () => idbGetAllSyncQueue(),
           save: item => idbAddToSyncQueue(item),
           remove: id => idbRemoveFromSyncQueue(id),
-        }
+        },
+        typeof localStorage !== 'undefined'
+          ? { userId: localStorage.getItem('userId') || undefined, role: localStorage.getItem('userRole') || undefined }
+          : null
       );
 
       currentStatus.pendingCount = result.pendingCount;

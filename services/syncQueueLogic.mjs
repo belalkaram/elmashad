@@ -136,7 +136,7 @@ export async function migrateLegacyQueueItems(queue, store) {
           received: o.amountReceived,
         },
         customerId: o.customerId,
-        orderType: o.type === 'dine-in' ? 'dine_in' : (o.type === 'customer' ? 'takeaway' : (o.type || 'takeaway')),
+        orderType: o.type === 'dine-in' ? 'dine-in' : (o.type === 'customer' ? 'takeaway' : (o.type || 'takeaway')),
         discount: Number(o.discount || 0),
         shiftId: String(o.shiftId || ''),
       };
@@ -206,6 +206,7 @@ export async function applyMutationToQueue(items, mutation, store, inFlightKeys 
     entity: mutation.entity,
     operation: mutation.operation,
     data: mutation.data,
+    ...(mutation.ownerUserId ? { ownerUserId: mutation.ownerUserId } : {}),
     timestamp: mutation.timestamp || Date.now(),
     retries: 0,
     status: 'pending',
@@ -268,7 +269,7 @@ export function createSyncDrainRunner({ isOnline, runPass, onTransientFailure })
  * per-record ordering and checking live store existence before & after execution
  * so items deleted mid-sync are never executed or re-saved.
  */
-export async function processQueueItems(items, executor, store) {
+export async function processQueueItems(items, executor, store, authCtx = null) {
   const sorted = [...items].sort((a, b) => a.timestamp - b.timestamp);
   const blockedKeys = new Set();
 
@@ -292,6 +293,16 @@ export async function processQueueItems(items, executor, store) {
 
     const key = getRecordKey(liveItem);
     if (blockedKeys.has(key)) {
+      continue;
+    }
+
+    if (
+      liveItem.ownerUserId &&
+      authCtx?.userId &&
+      authCtx?.role !== 'admin' &&
+      liveItem.ownerUserId !== authCtx.userId
+    ) {
+      blockedKeys.add(key);
       continue;
     }
 
