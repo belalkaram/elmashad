@@ -261,6 +261,7 @@ async function writeAndSync<T extends { id: string }>(
 export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { userRole, userId } = useAuth();
   const isCashier = userRole === 'cashier';
+  const hasLoadedOnceRef = useRef(false);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isUsingOfflineData, setIsUsingOfflineData] = useState(false);
@@ -340,7 +341,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   // ── Load data on mount ─────────────────────────────────────────────────────
   const refreshData = useCallback(async () => {
-      setIsLoading(true);
+      if (!hasLoadedOnceRef.current) setIsLoading(true);
       setLoadError(null);
       try {
         if (isOnline()) {
@@ -488,6 +489,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setSettings({ ...DEFAULT_SETTINGS, ...(data.settings as unknown as AppSettings) });
         }
       } finally {
+        hasLoadedOnceRef.current = true;
         setIsLoading(false);
       }
   }, [isCashier, userId, userRole]);

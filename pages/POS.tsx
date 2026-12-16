@@ -564,6 +564,7 @@ const POS: React.FC = () => {
       if (!selectedTable) {
         const saved = await buildAndSaveOrder();
         if (saved) {
+          clearCart();
           setLastOrder(saved);
           setShowSuccessModal(true);
         }
@@ -576,6 +577,7 @@ const POS: React.FC = () => {
         const saved = await buildAndSaveOrder(table);
         if (!saved) return;
         if (hasTab(table) && !navigator.onLine) updateTable(freeTable(table));
+        clearCart();
         setLastOrder(saved);
         setShowSuccessModal(true);
       });
