@@ -4,18 +4,33 @@ import { DatePicker } from '../components/ui/filters/DatePicker';
 import React, { useMemo, useState } from 'react';
 import { orderTypeLabel } from '../utils/orderType';
 import { useData } from '../context/DataContext';
+import { useAuth } from '../context/AuthContext';
+import { useFeatures } from '../context/FeaturesContext';
 import { useLanguage } from '../context/LanguageContext';
+import { notify } from '../store/toastStore';
 import { printDocument } from '../utils/printService';
 import { getOrderDisplayNumber } from '../services/deviceIdentity';
 import { 
   Calendar, User, Clock, Banknote, Landmark, AlertTriangle, 
-  CheckCircle2, Search, TrendingUp, Printer, FileText, Filter, Eye, X 
+  CheckCircle2, Search, TrendingUp, Printer, FileText, Filter, Eye, X, PlusCircle, DoorClosed 
 } from 'lucide-react';
 
 const Shifts: React.FC = () => {
-  const { shiftHistory, settings, orders } = useData();
+  const { shiftHistory, activeShift, openShift, closeShift, recordCashExpense, settings, orders } = useData();
+  const { user, currentEmployee } = useAuth();
+  const { isOn } = useFeatures();
   const { language } = useLanguage();
   const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
+
+  const [showOpenModal, setShowOpenModal] = useState(false);
+  const [startBalanceInput, setStartBalanceInput] = useState('0');
+  const [showExpenseModal, setShowExpenseModal] = useState(false);
+  const [expenseAmount, setExpenseAmount] = useState('');
+  const [expenseNote, setExpenseNote] = useState('');
+  const [showBlindCloseModal, setShowBlindCloseModal] = useState(false);
+  const [actualCloseInput, setActualCloseInput] = useState('');
+  const [closeSummary, setCloseSummary] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
 
   // Search and Filter state
   const [searchTerm, setSearchTerm] = useState('');
@@ -142,6 +157,33 @@ const Shifts: React.FC = () => {
         <div>
           <h2 className="text-2xl sm:text-3xl font-black text-white">سجل الورديات</h2>
           <p className="text-secondary text-xs mt-1 font-bold">مراجعة أداء الكاشيرات ومطابقة النقدية</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {!activeShift ? (
+            <button
+              onClick={() => { setStartBalanceInput('0'); setShowOpenModal(true); }}
+              className="flex items-center gap-2 bg-primary text-background px-5 py-2.5 rounded-xl font-black text-sm"
+            >
+              <PlusCircle size={16} /> فتح وردية
+            </button>
+          ) : (
+            <>
+              {isOn('cap:shifts.expense') && (
+                <button
+                  onClick={() => { setExpenseAmount(''); setExpenseNote(''); setShowExpenseModal(true); }}
+                  className="flex items-center gap-2 bg-surface border border-cardAccent text-textPrimary px-4 py-2.5 rounded-xl font-black text-sm hover:border-primary"
+                >
+                  <Banknote size={16} /> مصروف من الدرج
+                </button>
+              )}
+              <button
+                onClick={() => { setActualCloseInput(''); setShowBlindCloseModal(true); }}
+                className="flex items-center gap-2 bg-red-600 text-white px-5 py-2.5 rounded-xl font-black text-sm"
+              >
+                <DoorClosed size={16} /> قفل الوردية
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -270,6 +312,141 @@ const Shifts: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {showOpenModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="bg-surface border border-white/10 rounded-3xl p-6 w-full max-w-md space-y-4">
+            <h3 className="text-xl font-black text-white">فتح وردية جديدة</h3>
+            <div>
+              <label className="text-xs font-bold text-secondary block mb-1">عهدة الدرج الافتتاحية ({currency})</label>
+              <input
+                type="number"
+                min="0"
+                className="w-full p-3 bg-background border border-white/10 rounded-xl text-white font-black"
+                value={startBalanceInput}
+                onChange={e => setStartBalanceInput(e.target.value)}
+              />
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setShowOpenModal(false)} className="px-4 py-2 rounded-xl bg-background text-secondary font-bold">إلغاء</button>
+              <button
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await openShift(currentEmployee?.id || user || 'user', user || 'المستخدم', Number(startBalanceInput || 0));
+                    notify.success('تم فتح الوردية');
+                    setShowOpenModal(false);
+                  } catch (err: any) {
+                    notify.error(err?.message || 'تعذر فتح الوردية');
+                  } finally { setBusy(false); }
+                }}
+                className="px-5 py-2 rounded-xl bg-primary text-background font-black"
+              >تأكيد</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showExpenseModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="bg-surface border border-white/10 rounded-3xl p-6 w-full max-w-md space-y-4">
+            <h3 className="text-xl font-black text-white">مصروف من الدرج</h3>
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              placeholder={`المبلغ (${currency})`}
+              className="w-full p-3 bg-background border border-white/10 rounded-xl text-white font-black"
+              value={expenseAmount}
+              onChange={e => setExpenseAmount(e.target.value)}
+            />
+            <input
+              type="text"
+              placeholder="البيان / سبب الصرف (إجباري)"
+              className="w-full p-3 bg-background border border-white/10 rounded-xl text-white font-bold"
+              value={expenseNote}
+              onChange={e => setExpenseNote(e.target.value)}
+            />
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setShowExpenseModal(false)} className="px-4 py-2 rounded-xl bg-background text-secondary font-bold">إلغاء</button>
+              <button
+                disabled={busy || Number(expenseAmount) <= 0 || !expenseNote.trim()}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await recordCashExpense(Number(expenseAmount), expenseNote.trim());
+                    notify.success('تم تسجيل مصروف الدرج');
+                    setShowExpenseModal(false);
+                  } catch (err: any) {
+                    notify.error(err?.message || 'تعذر تسجيل المصروف');
+                  } finally { setBusy(false); }
+                }}
+                className="px-5 py-2 rounded-xl bg-primary text-background font-black disabled:opacity-50"
+              >حفظ</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showBlindCloseModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="bg-surface border border-white/10 rounded-3xl p-6 w-full max-w-md space-y-4">
+            <h3 className="text-xl font-black text-white">قفل الوردية (جرد أعمى)</h3>
+            <p className="text-xs text-secondary font-bold">عدّ النقدية الفعلية في الدرج وأدخل الرقم قبل عرض الرصيد المتوقع:</p>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder={`الرصيد الفعلي (${currency})`}
+              className="w-full p-4 bg-background border border-white/10 rounded-xl text-white font-black text-xl text-center"
+              value={actualCloseInput}
+              onChange={e => setActualCloseInput(e.target.value)}
+            />
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setShowBlindCloseModal(false)} className="px-4 py-2 rounded-xl bg-background text-secondary font-bold">إلغاء</button>
+              <button
+                disabled={busy || actualCloseInput === ''}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const summary = await closeShift(Number(actualCloseInput));
+                    setShowBlindCloseModal(false);
+                    if (summary) setCloseSummary(summary);
+                  } catch (err: any) {
+                    notify.error(err?.message || 'تعذر إغلاق الوردية');
+                  } finally { setBusy(false); }
+                }}
+                className="px-5 py-2 rounded-xl bg-red-600 text-white font-black disabled:opacity-50"
+              >تأكيد القفل</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {closeSummary && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="bg-surface border border-white/10 rounded-3xl p-6 w-full max-w-lg space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xl font-black text-white">تقرير إغلاق الوردية</h3>
+              <button onClick={() => setCloseSummary(null)} className="text-secondary hover:text-white"><X size={20} /></button>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">مبيعات كاش</span><strong className="text-white">{Number(closeSummary.cashSales || 0).toFixed(2)} {currency}</strong></div>
+              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">مبيعات InstaPay</span><strong className="text-white">{Number(closeSummary.instapaySales || 0).toFixed(2)} {currency}</strong></div>
+              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">مبيعات آجل</span><strong className="text-white">{Number(closeSummary.creditSales || 0).toFixed(2)} {currency}</strong></div>
+              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">تحصيل عملاء</span><strong className="text-accentGreen">{Number(closeSummary.collections || 0).toFixed(2)} {currency}</strong></div>
+              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">مصروفات الدرج</span><strong className="text-red-400">{Number(closeSummary.expenses || 0).toFixed(2)} {currency}</strong></div>
+              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">إلغاء / مرتجع</span><strong className="text-orange-400">{Number(closeSummary.voids || 0).toFixed(2)} {currency}</strong></div>
+              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">صافي المبيعات</span><strong className="text-primary">{Number(closeSummary.netSales || 0).toFixed(2)} {currency}</strong></div>
+              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">الرصيد المتوقع</span><strong className="text-white">{Number(closeSummary.expectedBalance || 0).toFixed(2)} {currency}</strong></div>
+              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">الرصيد الفعلي</span><strong className="text-white">{Number(closeSummary.actualBalance ?? closeSummary.endBalance ?? 0).toFixed(2)} {currency}</strong></div>
+              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">الفرق</span><strong className={Number(closeSummary.variance || 0) === 0 ? 'text-accentGreen' : 'text-red-400'}>{Number(closeSummary.variance || 0).toFixed(2)} {currency}</strong></div>
+            </div>
+            <button onClick={() => setCloseSummary(null)} className="w-full py-3 bg-primary text-background rounded-xl font-black">تم</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

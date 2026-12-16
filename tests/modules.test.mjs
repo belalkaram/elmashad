@@ -86,7 +86,16 @@ test('API writes follow the sections', () => {
   assert.ok(isWriteAllowed(noPs, 'PUT', '/gaming/sessions/s1', { deviceType: 'playstation' }), 'a running session can still end');
   const noQr = f([off('module:qr')]);
   assert.ok(!isWriteAllowed(noQr, 'POST', '/customer-orders', {}));
+  assert.ok(!isWriteAllowed(noQr, 'POST', '/public/orders', {}));
   assert.ok(isWriteAllowed(noQr, 'PUT', '/customer-orders/1', {}));
   assert.ok(isWriteAllowed(f([off('module:customers')]), 'POST', '/customers', {}), 'POS still adds customers');
   assert.ok(isWriteAllowed(f([off('module:pos')]), 'POST', '/orders', {}), 'offline sales are never lost');
+
+  // Batch 1 new capabilities & routes
+  assert.ok(!isWriteAllowed(f([off('cap:shifts.expense')]), 'POST', '/cash/expense', {}));
+  assert.ok(!isWriteAllowed(f([off('cap:sales.void')]), 'POST', '/sales/123/void', {}));
+  assert.ok(!isWriteAllowed(f([off('cap:sales.payment_change')]), 'POST', '/sales/123/payment-method', {}));
+  assert.ok(!isWriteAllowed(f([off('cap:inventory.transfer')]), 'POST', '/stock/transfer', {}));
+  assert.ok(!isWriteAllowed(f([off('cap:inventory.count')]), 'POST', '/stock/count', {}));
+  assert.ok(isWriteAllowed(f([]), 'POST', '/sales/123/void', {}));
 });

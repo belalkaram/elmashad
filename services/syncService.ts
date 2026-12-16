@@ -1,4 +1,4 @@
-import { api, SyncQueueItem, isOnline } from './api';
+import { api, SyncQueueItem, isOnline, SaleRequestPayload } from './api';
 import {
   idbGetAllSyncQueue, idbAddToSyncQueue, idbRemoveFromSyncQueue,
   idbGetMeta, idbSetMeta, idbBulkPut, saveAllToOfflineDB, idbPut, idbDelete
@@ -172,6 +172,60 @@ export async function queueOperation(
   }
 }
 
+export async function migrateLegacySyncQueue(): Promise<void> {
+  const queue = await idbGetAllSyncQueue();
+  const legacyOrderCreates = queue.filter(q => q.entity === 'orders' && q.operation === 'create');
+  if (legacyOrderCreates.length === 0) return;
+
+  const migratedIds = new Set<string>();
+  for (const item of legacyOrderCreates) {
+    const o = (item.data || {}) as Record<string, any>;
+    if (!o.id) continue;
+    migratedIds.add(String(o.id));
+    const lines = Array.isArray(o.items)
+      ? o.items.map((it: any) => ({
+          menuItemId: it.menuItemId || it.id,
+          variantId: it.selectedVariant?.id,
+          addonIds: Array.isArray(it.selectedAddons) ? it.selectedAddons.map((a: any) => a.id) : [],
+          quantity: Number(it.quantity || 1),
+          note: it.notes || '',
+          unitPriceShown: it.unitPrice ?? it.basePrice,
+        }))
+      : [];
+    const salePayload: SaleRequestPayload = {
+      id: String(o.id),
+      orderNumber: String(o.orderNumber || o.id),
+      createdAt: o.createdAt || new Date().toISOString(),
+      source: 'pos',
+      lines,
+      payment: {
+        method: o.paymentMethod === 'card' ? 'instapay' : (o.paymentMethod || 'cash'),
+        received: o.amountReceived,
+      },
+      customerId: o.customerId,
+      orderType: o.type === 'dine-in' ? 'dine_in' : (o.type === 'customer' ? 'takeaway' : (o.type || 'takeaway')),
+      discount: Number(o.discount || 0),
+      shiftId: String(o.shiftId || ''),
+    };
+    await idbAddToSyncQueue({
+      ...item,
+      entity: 'sales',
+      recordKey: `sales:${o.id}`,
+      data: salePayload,
+    });
+  }
+
+  for (const q of queue) {
+    const d = (q.data || {}) as Record<string, any>;
+    const isLinkedTreasury = q.entity === 'treasury' && d.referenceId && migratedIds.has(String(d.referenceId));
+    const isLinkedShift = q.entity === 'shifts' && migratedIds.size > 0;
+    const isLegacyOrderUpdate = q.entity === 'orders' && q.operation !== 'create' && d.id && migratedIds.has(String(d.id));
+    if (isLinkedTreasury || isLinkedShift || isLegacyOrderUpdate) {
+      await idbRemoveFromSyncQueue(q.id);
+    }
+  }
+}
+
 const syncDrainRunner = createSyncDrainRunner({
   isOnline,
   runPass: async () => {
@@ -180,6 +234,7 @@ const syncDrainRunner = createSyncDrainRunner({
     notifyListeners();
 
     try {
+      await migrateLegacySyncQueue();
       const queue = await idbGetAllSyncQueue();
       if (queue.length === 0) {
         currentStatus.pendingCount = 0;
@@ -261,13 +316,9 @@ async function executeQueueItem(item: SyncQueueItem): Promise<void> {
       update: (d) => api.menu.update(d as Parameters<typeof api.menu.update>[0]),
       delete: (d) => api.menu.remove((d as { id: string }).id),
     },
-    orders: {
-      create: (d) => api.orders.create(d as Parameters<typeof api.orders.create>[0]),
-      update: (d) => {
-        const o = d as { id: string } & Record<string, unknown>;
-        return api.orders.update(o.id, o);
-      },
-      delete: (d) => api.orders.remove((d as { id: string }).id),
+    orders: {},
+    sales: {
+      create: (d) => api.sales.create(d as SaleRequestPayload),
     },
     warehouses: {
       create: (d) => api.warehouses.create(d as Parameters<typeof api.warehouses.create>[0]),
@@ -279,10 +330,7 @@ async function executeQueueItem(item: SyncQueueItem): Promise<void> {
       update: (d) => api.inventory.update(d as Parameters<typeof api.inventory.update>[0]),
       delete: (d) => api.inventory.remove((d as { id: string }).id),
     },
-    stockMovements: {
-      create: (d) => api.stockMovements.create(d as Parameters<typeof api.stockMovements.create>[0]),
-      delete: (d) => api.stockMovements.remove((d as { id: string }).id),
-    },
+    stockMovements: {},
     customers: {
       create: (d) => api.customers.create(d as Parameters<typeof api.customers.create>[0]),
       update: (d) => api.customers.update(d as Parameters<typeof api.customers.update>[0]),
@@ -295,7 +343,6 @@ async function executeQueueItem(item: SyncQueueItem): Promise<void> {
     },
     purchases: {
       create: (d) => api.purchases.create(d as Parameters<typeof api.purchases.create>[0]),
-      delete: (d) => api.purchases.remove((d as { id: string }).id),
     },
     treasury: {
       create: (d) => api.treasury.create(d as Parameters<typeof api.treasury.create>[0]),
@@ -316,10 +363,7 @@ async function executeQueueItem(item: SyncQueueItem): Promise<void> {
       create: (d) => api.loans.create(d as Parameters<typeof api.loans.create>[0]),
       delete: (d) => api.loans.remove((d as { id: string }).id),
     },
-    shifts: {
-      create: (d) => api.shifts.create(d as Parameters<typeof api.shifts.create>[0]),
-      update: (d) => api.shifts.update(d as Parameters<typeof api.shifts.update>[0]),
-    },
+    shifts: {},
     tables: {
       create: (d) => api.tables.create(d as Parameters<typeof api.tables.create>[0]),
       update: (d) => api.tables.update(d as Parameters<typeof api.tables.update>[0]),
@@ -394,7 +438,7 @@ export async function pullServerChanges(): Promise<boolean> {
 }
 
 export function initSyncService() {
-  idbGetAllSyncQueue().then(q => {
+  void migrateLegacySyncQueue().then(() => idbGetAllSyncQueue()).then(q => {
     updateCountsFromQueue(q);
     currentStatus.online = navigator.onLine;
     notifyListeners();

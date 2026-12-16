@@ -50,7 +50,7 @@ const CATEGORY_COLORS = [
 ];
 
 const POS: React.FC = () => {
-  const { menuItems, addOrder, categories, settings, nextOrderPreview, customers, addCustomer, activeShift, openShift, closeShift, customerOrders, refreshCustomerOrders, tables, updateTable, refreshTables } = useData();
+  const { menuItems, addOrder, categories, settings, nextOrderPreview, customers, addCustomer, activeShift, openShift, closeShift, customerOrders, refreshCustomerOrders, tables, updateTable, refreshTables, refreshData } = useData();
   const { t, language, setLanguage } = useLanguage();
   const ar = language === 'ar';
   const { user, userRole, logout } = useAuth();
@@ -299,10 +299,14 @@ const POS: React.FC = () => {
     return () => clearInterval(interval);
   }, [canDineIn, refreshTables]);
 
-  const handleOpenShift = () => {
+  const handleOpenShift = async () => {
     if (shiftStartBalance < 0) { addToast('رصيد البداية لا يمكن أن يكون بالسالب', 'error'); return; }
-    openShift(user || 'guest', user || 'المستخدم', shiftStartBalance);
-    setShowShiftModal(false);
+    try {
+      await openShift(user || 'guest', user || 'المستخدم', shiftStartBalance);
+      setShowShiftModal(false);
+    } catch (err: any) {
+      addToast(err?.message || 'تعذر فتح الوردية', 'error');
+    }
   };
 
   const askCloseShift = (thenLogout: boolean) => {
@@ -311,12 +315,16 @@ const POS: React.FC = () => {
     setClosingShift({ thenLogout });
   };
 
-  const handleCloseShift = () => {
+  const handleCloseShift = async () => {
     if (closeBalance.trim() === '') { addToast(ar ? 'أدخل الرصيد الفعلي في الدرج أولاً' : 'Enter the actual drawer balance first', 'error'); return; }
-    closeShift(Number(closeBalance));
-    const thenLogout = closingShift?.thenLogout;
-    setClosingShift(null);
-    if (thenLogout) logout();
+    try {
+      await closeShift(Number(closeBalance));
+      const thenLogout = closingShift?.thenLogout;
+      setClosingShift(null);
+      if (thenLogout) logout();
+    } catch (err: any) {
+      addToast(err?.message || 'تعذر إغلاق الوردية', 'error');
+    }
   };
 
   const handleProductClick = (item: MenuItem) => {
@@ -489,6 +497,8 @@ const POS: React.FC = () => {
         setShowSuccessModal(true);
       });
     } catch (err: any) {
+      if (err?.code === 'PRICE_CHANGED') void refreshData();
+      if (err?.code === 'TABLE_CHANGED') void refreshTables();
       addToast(err?.message || (ar ? 'تعذر حفظ الفاتورة' : 'Failed to save order'), 'error');
     } finally {
       checkoutLockRef.current = false;
@@ -555,6 +565,8 @@ const POS: React.FC = () => {
         setShowSuccessModal(true);
       });
     } catch (err: any) {
+      if (err?.code === 'PRICE_CHANGED') void refreshData();
+      if (err?.code === 'TABLE_CHANGED') void refreshTables();
       addToast(err?.message || (ar ? 'تعذر حفظ الفاتورة محليًا' : 'Failed to save order locally'), 'error');
     } finally {
       checkoutLockRef.current = false;

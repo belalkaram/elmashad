@@ -18,6 +18,7 @@ import { Order } from '../types';
 import { ReceiptTemplate } from '../components/ReceiptTemplate';
 import { Input, Button } from '../components/ui/Atoms';
 import { Modal } from '../components/ui/Modal';
+import { notify } from '../store/toastStore';
 import * as XLSX from 'xlsx';
 import { printTaxInvoiceA4, printThermalReceipt } from '../utils/printService';
 import { generateZatcaBase64 } from '../utils/zatca';
@@ -73,12 +74,13 @@ const statusConfig: Record<string, { label: string; cls: string }> = {
   paid: { label: 'مدفوع', cls: 'text-accentGreen bg-accentGreen/10' },
   pending: { label: 'معلق', cls: 'text-orange-400 bg-orange-400/10' },
   cancelled: { label: 'ملغي', cls: 'text-red-400 bg-red-400/10' },
+  voided: { label: 'ملغي', cls: 'text-red-400 bg-red-400/10' },
   preparing: { label: 'قيد التحضير', cls: 'text-accentBlue bg-accentBlue/10' },
   ready: { label: 'جاهز', cls: 'text-primary bg-primary/10' },
 };
 
 const Sales: React.FC = () => {
-  const { orders, settings, updateOrder, deleteOrder, unsyncedOrdersMap } = useData();
+  const { orders, customers, settings, updateOrder, voidSale, changeSalePaymentMethod, unsyncedOrdersMap } = useData();
   const { t, language } = useLanguage();
   const { userRole, user } = useAuth();
   const { isOn } = useFeatures();
@@ -97,6 +99,13 @@ const Sales: React.FC = () => {
   const [editForm, setEditForm] = useState<Partial<Order>>({});
   const [showEditsModal, setShowEditsModal] = useState(false);
   const [invoiceEditLogs, setInvoiceEditLogs] = useState<InvoiceEditLog[]>(() => readSalesEdits());
+  const [voidTarget, setVoidTarget] = useState<Order | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [voidRestock, setVoidRestock] = useState(false);
+  const [pmTarget, setPmTarget] = useState<Order | null>(null);
+  const [pmNext, setPmNext] = useState<'cash' | 'instapay' | 'credit'>('cash');
+  const [pmCustomerId, setPmCustomerId] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
 
   const filteredOrders = useMemo(() => {
     let fromDate = dateFrom;
@@ -194,9 +203,41 @@ const Sales: React.FC = () => {
     return invoiceEditLogs;
   }, [invoiceEditLogs, userRole, user]);
 
-  const handleDeleteOrder = async (order: Order) => {
-    if (await confirmAsync(`حذف فاتورة #${getOrderDisplayNumber(order)}؟`)) {
-      deleteOrder(order.id);
+  const handleDeleteOrder = (order: Order) => {
+    setVoidTarget(order);
+    setVoidReason('');
+    setVoidRestock(false);
+  };
+
+  const handleConfirmVoid = async () => {
+    if (!voidTarget || !voidReason.trim()) return;
+    setActionBusy(true);
+    try {
+      await voidSale(voidTarget.id, voidReason.trim(), voidRestock);
+      notify.success(`تم إلغاء الفاتورة #${getOrderDisplayNumber(voidTarget)}`);
+      setVoidTarget(null);
+    } catch (err: any) {
+      notify.error(err?.message || 'تعذر إلغاء الفاتورة');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleConfirmPmChange = async () => {
+    if (!pmTarget) return;
+    if (pmNext === 'credit' && !pmCustomerId) {
+      notify.error('اختر العميل أولاً للتحويل إلى آجل');
+      return;
+    }
+    setActionBusy(true);
+    try {
+      await changeSalePaymentMethod(pmTarget.id, pmNext, pmNext === 'credit' ? pmCustomerId : undefined);
+      notify.success('تم تغيير طريقة الدفع بنجاح');
+      setPmTarget(null);
+    } catch (err: any) {
+      notify.error(err?.message || 'تعذر تغيير طريقة الدفع');
+    } finally {
+      setActionBusy(false);
     }
   };
 
@@ -459,10 +500,23 @@ const Sales: React.FC = () => {
                             <Edit3 size={15} />
                           </button>
                         )}
-                        {userRole !== 'cashier' && isOn('cap:sales.delete') && (
+                        {userRole !== 'cashier' && isOn('cap:sales.payment_change') && order.status === 'completed' && (
+                          <button
+                            onClick={() => {
+                              setPmTarget(order);
+                              setPmNext(order.paymentMethod || 'cash');
+                              setPmCustomerId(order.customerId || '');
+                            }}
+                            title="تغيير طريقة الدفع"
+                            className="p-2 bg-background border border-cardAccent text-secondary hover:text-primary hover:border-primary/30 rounded-xl transition-all"
+                          >
+                            <CreditCard size={15} />
+                          </button>
+                        )}
+                        {userRole !== 'cashier' && (isOn('cap:sales.void') || isOn('cap:sales.delete')) && order.status !== 'voided' && (
                           <button
                             onClick={() => handleDeleteOrder(order)}
-                            title="حذف"
+                            title="إلغاء فاتورة"
                             className="p-2 bg-background border border-cardAccent text-secondary hover:text-red-500 hover:border-red-500/30 rounded-xl transition-all"
                           >
                             <Trash2 size={15} />
@@ -642,6 +696,74 @@ const Sales: React.FC = () => {
           </Modal.Body>
           <Modal.Footer>
             <Button fullWidth onClick={() => setShowEditsModal(false)}>إغلاق</Button>
+          </Modal.Footer>
+        </Modal>
+      )}
+
+      {voidTarget && (
+        <Modal isOpen={!!voidTarget} onClose={() => setVoidTarget(null)}>
+          <Modal.Header title={`إلغاء فاتورة #${getOrderDisplayNumber(voidTarget)}`} subtitle="سيتم عكس القيود المالية تلقائيًا" />
+          <Modal.Body>
+            <div className="space-y-4">
+              <div>
+                <label className="text-xs font-black text-secondary block mb-1">سبب الإلغاء (إجباري)</label>
+                <Input
+                  value={voidReason}
+                  onChange={e => setVoidReason(e.target.value)}
+                  placeholder="اكتب سبب الإلغاء..."
+                />
+              </div>
+              <label className="flex items-center gap-2 text-sm font-bold text-textPrimary cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={voidRestock}
+                  onChange={e => setVoidRestock(e.target.checked)}
+                  className="rounded"
+                />
+                <span>إرجاع كميات الخامات للمخزون (Restock)</span>
+              </label>
+            </div>
+          </Modal.Body>
+          <Modal.Footer>
+            <div className="flex gap-2 justify-end">
+              <Button variant="outline" onClick={() => setVoidTarget(null)}>تراجع</Button>
+              <Button variant="danger" disabled={actionBusy || !voidReason.trim()} onClick={handleConfirmVoid}>تأكيد الإلغاء</Button>
+            </div>
+          </Modal.Footer>
+        </Modal>
+      )}
+
+      {pmTarget && (
+        <Modal isOpen={!!pmTarget} onClose={() => setPmTarget(null)}>
+          <Modal.Header title={`تغيير طريقة الدفع #${getOrderDisplayNumber(pmTarget)}`} />
+          <Modal.Body>
+            <div className="space-y-4">
+              <select
+                className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold text-sm"
+                value={pmNext}
+                onChange={e => setPmNext(e.target.value as 'cash' | 'instapay' | 'credit')}
+              >
+                <option value="cash">نقدي</option>
+                <option value="instapay">InstaPay</option>
+                <option value="credit">آجل</option>
+              </select>
+              {pmNext === 'credit' && (
+                <select
+                  className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold text-sm"
+                  value={pmCustomerId}
+                  onChange={e => setPmCustomerId(e.target.value)}
+                >
+                  <option value="">اختر العميل</option>
+                  {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              )}
+            </div>
+          </Modal.Body>
+          <Modal.Footer>
+            <div className="flex gap-2 justify-end">
+              <Button variant="outline" onClick={() => setPmTarget(null)}>إلغاء</Button>
+              <Button disabled={actionBusy} onClick={handleConfirmPmChange}>حفظ</Button>
+            </div>
           </Modal.Footer>
         </Modal>
       )}

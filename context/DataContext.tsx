@@ -5,7 +5,8 @@ import {
   StockMovement, Notification, Category, Shift, Table, GamingDevice, GamingSession,
   CustomerOrder
 } from '../types';
-import { api, isOnline } from '../services/api';
+import { api, isOnline, ApiError, SaleRequestPayload, PartyLedgerEntry } from '../services/api';
+import { useAuth } from './AuthContext';
 import {
   getAllOfflineData, saveAllToOfflineDB,
   idbPut, idbDelete, idbGetAll, idbClear
@@ -52,7 +53,10 @@ interface DataContextType {
 
   orders: Order[];
   setOrders: React.Dispatch<React.SetStateAction<Order[]>>;
+  createSale: (payload: SaleRequestPayload, optimisticOrder?: Order) => Promise<Order>;
   addOrder: (order: Order) => Promise<Order>;
+  voidSale: (id: string, reason: string, restock?: boolean) => Promise<void>;
+  changeSalePaymentMethod: (id: string, paymentMethod: 'cash' | 'instapay' | 'credit', customerId?: string) => Promise<void>;
   updateOrder: (id: string, updates: Partial<Order>) => void;
   deleteOrder: (id: string) => void;
   updateOrderStatus: (id: string, status: Order['status']) => void;
@@ -76,7 +80,8 @@ interface DataContextType {
   addInventoryItem: (item: InventoryItem) => void;
   editInventoryItem: (item: InventoryItem) => void;
   deleteInventoryItem: (id: string) => void;
-  transferStock: (itemId: string, from: string, to: string, qty: number, notes?: string) => void;
+  transferStock: (itemId: string, from: string, to: string, qty: number, notes?: string) => Promise<void>;
+  submitStockCount: (warehouseId: string, reason: string, items: Array<{ itemId: string; actualQuantity: number }>) => Promise<void>;
 
   warehouses: Warehouse[];
   addWarehouse: (w: Warehouse) => void;
@@ -89,19 +94,25 @@ interface DataContextType {
   addCustomer: (c: Customer) => void;
   updateCustomer: (c: Customer) => void;
   deleteCustomer: (id: string) => void;
+  collectCustomerBalance: (customerId: string, amount: number, paymentMethod: 'cash' | 'instapay', note?: string) => Promise<void>;
+  getCustomerStatement: (customerId: string) => Promise<{ customer: Customer; entries: PartyLedgerEntry[] }>;
 
   suppliers: Supplier[];
   addSupplier: (s: Supplier) => void;
   updateSupplier: (s: Supplier) => void;
   deleteSupplier: (id: string) => void;
+  paySupplierBalance: (supplierId: string, amount: number, paymentMethod: 'cash' | 'instapay', note?: string) => Promise<void>;
+  getSupplierStatement: (supplierId: string) => Promise<{ supplier: Supplier; entries: PartyLedgerEntry[] }>;
 
   treasury: TreasuryTransaction[];
   addTransaction: (t: TreasuryTransaction) => void;
   updateTransaction: (t: TreasuryTransaction) => void;
   deleteTransaction: (id: string) => void;
+  getTreasurySummary: () => Promise<{ cashBalance: number; instapayBalance: number }>;
 
   purchases: Purchase[];
-  addPurchase: (p: Purchase) => void;
+  addPurchase: (p: Purchase) => Promise<void>;
+  voidPurchase: (id: string, reason: string) => Promise<void>;
   deletePurchase: (id: string) => void;
 
   employees: Employee[];
@@ -131,8 +142,9 @@ interface DataContextType {
 
   activeShift: Shift | null;
   shiftHistory: Shift[];
-  openShift: (userId: string, userName: string, startBalance: number) => void;
-  closeShift: (endBalance: number) => void;
+  openShift: (userId: string, userName: string, startBalance: number) => Promise<Shift>;
+  closeShift: (endBalance: number) => Promise<(Shift & { cashSales: number; instapaySales: number; creditSales: number; collections: number; expenses: number; voids: number }) | null>;
+  recordCashExpense: (amount: number, note: string) => Promise<void>;
 
   gamingDevices: GamingDevice[];
   setGamingDevices: React.Dispatch<React.SetStateAction<GamingDevice[]>>;
@@ -162,6 +174,10 @@ async function writeAndSync<T extends { id: string }>(
 ): Promise<void> {
   if (operation === 'delete') {
     await idbDelete(store, (item as { id: string }).id);
+  } else if (operation === 'update') {
+    const all = await idbGetAll<T>(store);
+    const existing = all.find(r => r.id === (item as { id: string }).id);
+    await idbPut(store, (existing ? { ...existing, ...item } : item) as T);
   } else {
     await idbPut(store, item as T);
   }
@@ -175,9 +191,7 @@ async function writeAndSync<T extends { id: string }>(
 
   if (isOnline()) {
     try {
-      if (entity === 'orders' && operation === 'update') {
-        await api.orders.update((item as { id: string }).id, item as Partial<Order>);
-      } else if (entity === 'categories') {
+      if (entity === 'categories') {
         if (operation === 'create') await api.categories.create(item as Category);
         else if (operation === 'update') await api.categories.update(item as Category);
         else await api.categories.remove((item as { id: string }).id);
@@ -185,9 +199,6 @@ async function writeAndSync<T extends { id: string }>(
         if (operation === 'create') await api.menu.create(item as MenuItem);
         else if (operation === 'update') await api.menu.update(item as MenuItem);
         else await api.menu.remove((item as { id: string }).id);
-      } else if (entity === 'orders') {
-        if (operation === 'create') await api.orders.create(item as Order);
-        else await api.orders.remove((item as { id: string }).id);
       } else if (entity === 'warehouses') {
         if (operation === 'create') await api.warehouses.create(item as Warehouse);
         else if (operation === 'update') await api.warehouses.update(item as Warehouse);
@@ -196,9 +207,6 @@ async function writeAndSync<T extends { id: string }>(
         if (operation === 'create') await api.inventory.create(item as InventoryItem);
         else if (operation === 'update') await api.inventory.update(item as InventoryItem);
         else await api.inventory.remove((item as { id: string }).id);
-      } else if (entity === 'stockMovements') {
-        if (operation === 'create') await api.stockMovements.create(item as StockMovement);
-        else await api.stockMovements.remove((item as { id: string }).id);
       } else if (entity === 'customers') {
         if (operation === 'create') await api.customers.create(item as Customer);
         else if (operation === 'update') await api.customers.update(item as Customer);
@@ -209,7 +217,6 @@ async function writeAndSync<T extends { id: string }>(
         else await api.suppliers.remove((item as { id: string }).id);
       } else if (entity === 'purchases') {
         if (operation === 'create') await api.purchases.create(item as Purchase);
-        else await api.purchases.remove((item as { id: string }).id);
       } else if (entity === 'treasury') {
         if (operation === 'create') await api.treasury.create(item as TreasuryTransaction);
         else if (operation === 'update') await api.treasury.update(item as TreasuryTransaction);
@@ -225,16 +232,13 @@ async function writeAndSync<T extends { id: string }>(
       } else if (entity === 'loans') {
         if (operation === 'create') await api.loans.create(item as Loan);
         else await api.loans.remove((item as { id: string }).id);
-      } else if (entity === 'shifts') {
-        if (operation === 'create') await api.shifts.create(item as Shift);
-        else if (operation === 'update') await api.shifts.update(item as Shift);
       } else if (entity === 'tables') {
         if (operation === 'create') await api.tables.create(item as Table);
         else if (operation === 'update') await api.tables.update(item as Table);
         else await api.tables.remove((item as { id: string }).id);
       } else if (entity === 'notifications') {
         if (operation === 'create') await api.notifications.create(item as Notification);
-        else if (operation === 'update') await api.notifications.update(item as Notification);
+        else await api.notifications.update(item as Notification);
       } else if (entity === 'gamingDevices') {
         if (operation === 'create') await api.gaming.createDevice(item as GamingDevice);
         else if (operation === 'update') await api.gaming.updateDevice(item as GamingDevice);
@@ -245,8 +249,11 @@ async function writeAndSync<T extends { id: string }>(
       } else if (entity === 'settings') {
         await api.settings.update(item as unknown as AppSettings);
       }
-    } catch {
-      await queueOperation(entity, operation, item);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401 && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('cafe:auth-required'));
+      }
+      await queueOperation(entity, operation, item, { skipImmediateSync: err instanceof ApiError && err.status === 401 });
     }
   } else {
     await queueOperation(entity, operation, item);
@@ -255,6 +262,8 @@ async function writeAndSync<T extends { id: string }>(
 
 // ── Provider ───────────────────────────────────────────────────────────────────
 export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const { userRole } = useAuth();
+  const isCashier = userRole === 'cashier';
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isUsingOfflineData, setIsUsingOfflineData] = useState(false);
@@ -311,7 +320,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       void getSyncQueueItems().then(items => {
         const nextMap: Record<string, 'pending' | 'needs_review'> = {};
         for (const it of items) {
-          if (it.entity === 'orders' && it.data && typeof it.data === 'object') {
+          if ((it.entity === 'orders' || it.entity === 'sales') && it.data && typeof it.data === 'object') {
             const oid = (it.data as { id?: string }).id;
             if (oid) {
               nextMap[oid] = it.status === 'needs_review' ? 'needs_review' : 'pending';
@@ -347,16 +356,16 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             api.categories.list(),
             api.menu.list(),
             api.orders.list(),
-            api.warehouses.list(),
+            isCashier ? Promise.resolve([]) : api.warehouses.list(),
             api.inventory.list(),
-            api.stockMovements.list(),
+            isCashier ? Promise.resolve([]) : api.stockMovements.list(),
             api.customers.list(),
-            api.suppliers.list(),
-            api.purchases.list(),
-            api.treasury.list(),
-            api.employees.list(),
-            api.attendance.list(),
-            api.loans.list(),
+            isCashier ? Promise.resolve([]) : api.suppliers.list(),
+            isCashier ? Promise.resolve([]) : api.purchases.list(),
+            isCashier ? Promise.resolve([]) : api.treasury.list(),
+            isCashier ? Promise.resolve([]) : api.employees.list(),
+            isCashier ? Promise.resolve([]) : api.attendance.list(),
+            isCashier ? Promise.resolve([]) : api.loans.list(),
             api.shifts.list(),
             api.tables.list(),
             api.notifications.list(),
@@ -368,7 +377,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
           const queuedItems = await getSyncQueueItems();
           const queuedOrders = queuedItems
-            .filter(q => q.entity === 'orders' && q.operation === 'create' && q.data && typeof q.data === 'object')
+            .filter(q => (q.entity === 'orders' || q.entity === 'sales') && q.operation === 'create' && q.data && typeof q.data === 'object')
             .map(q => q.data as Order);
           const mergedOrders = [...ords];
           for (const qo of queuedOrders) {
@@ -512,59 +521,112 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     void writeAndSync('menuItems', 'menuItems', 'delete', { id });
   }, []);
 
-  // ── Orders ────────────────────────────────────────────────────────────────
-  const addOrder = useCallback(async (order: Order): Promise<Order> => {
-    const normalizedStatus: Order['status'] = order.status === 'pending' ? 'completed' : order.status;
-    const finalOrder: Order = {
-      ...order,
-      orderNumber: order.orderNumber || order.id,
-      status: normalizedStatus,
-      completedAt: normalizedStatus === 'completed' ? (order.completedAt || new Date().toISOString()) : order.completedAt,
-      shiftId: activeShift ? activeShift.id : undefined,
+  // ── Orders / Sales ────────────────────────────────────────────────────────
+  const createSale = useCallback(async (payload: SaleRequestPayload, optimisticOrder?: Order): Promise<Order> => {
+    const fallbackOrder: Order = optimisticOrder || {
+      id: payload.id,
+      orderNumber: payload.orderNumber,
+      items: [],
+      subtotal: 0,
+      discount: payload.discount || 0,
+      tax: 0,
+      serviceCharge: 0,
+      total: 0,
+      paymentMethod: payload.payment.method,
+      amountReceived: payload.payment.received,
+      customerId: payload.customerId,
+      type: payload.orderType === 'dine_in' ? 'dine-in' : 'takeaway',
+      source: payload.source,
+      status: 'completed',
+      tableId: payload.table?.id,
+      tableName: payload.table?.name,
+      createdAt: payload.createdAt || new Date().toISOString(),
+      completedAt: new Date().toISOString(),
+      shiftId: payload.shiftId,
     };
 
-    // Persist locally and enqueue BEFORE reporting success to the UI (C6)
-    await idbPut('orders', finalOrder);
-    await queueOperation('orders', 'create', finalOrder, { skipImmediateSync: true });
-
-    setOrders(prev => [finalOrder, ...prev]);
+    await idbPut('orders', fallbackOrder);
+    setOrders(prev => [fallbackOrder, ...prev.filter(o => o.id !== fallbackOrder.id)]);
     setDeviceCode(getDeviceCode());
     setNextOrderPreview(getNextOrderNumberPreview());
 
-    if (activeShift) {
-      const updatedShift = { ...activeShift, totalSales: activeShift.totalSales + finalOrder.total };
-      setActiveShift(updatedShift);
-      void writeAndSync('shifts', 'shifts', 'update', updatedShift);
-    }
-    const txn: TreasuryTransaction = {
-      id: crypto.randomUUID(),
-      type: 'income',
-      category: 'sales',
-      amount: finalOrder.total,
-      date: new Date().toISOString(),
-      description: `Order #${getOrderDisplayNumber(finalOrder)}`,
-      referenceId: finalOrder.id,
-      performedBy: finalOrder.performedBy,
-    };
-    setTreasury(prev => [txn, ...prev]);
-    void writeAndSync('treasury', 'treasury', 'create', txn);
-
     if (isOnline()) {
-      void processSyncQueue();
+      try {
+        const serverOrder = await api.sales.create(payload);
+        await idbPut('orders', serverOrder);
+        setOrders(prev => [serverOrder, ...prev.filter(o => o.id !== serverOrder.id)]);
+        void refreshData();
+        return serverOrder;
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 409 || err.status === 422 || err.status === 403)) {
+          await idbDelete('orders', payload.id);
+          setOrders(prev => prev.filter(o => o.id !== payload.id));
+          throw err;
+        }
+        if (err instanceof ApiError && err.status === 401 && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('cafe:auth-required'));
+        }
+        await queueOperation('sales', 'create', payload, {
+          skipImmediateSync: err instanceof ApiError && err.status === 401,
+        });
+        return fallbackOrder;
+      }
+    } else {
+      await queueOperation('sales', 'create', payload, { skipImmediateSync: true });
+      return fallbackOrder;
     }
-    return finalOrder;
-  }, [activeShift]);
+  }, [refreshData]);
+
+  const addOrder = useCallback(async (order: Order): Promise<Order> => {
+    const shiftIdToUse = order.shiftId || activeShift?.id || '';
+    const payload: SaleRequestPayload = {
+      id: order.id,
+      orderNumber: order.orderNumber || order.id,
+      createdAt: order.createdAt || new Date().toISOString(),
+      source: (order.source as SaleRequestPayload['source']) || 'pos',
+      lines: (order.items || []).map(it => ({
+        menuItemId: (it as any).menuItemId || it.id,
+        variantId: it.selectedVariant?.id,
+        addonIds: (it.selectedAddons || []).map(a => a.id),
+        quantity: it.quantity || 1,
+        note: it.notes,
+        unitPriceShown: it.quantity ? Math.round((it.totalItemPrice / it.quantity) * 100) / 100 : it.basePrice,
+      })),
+      payment: {
+        method: order.paymentMethod || 'cash',
+        received: order.amountReceived,
+      },
+      customerId: order.customerId,
+      orderType: order.type === 'dine-in' ? 'dine_in' : 'takeaway',
+      discount: order.discount || 0,
+      table: order.tableId ? { id: order.tableId, name: order.tableName } : undefined,
+      shiftId: shiftIdToUse,
+    };
+    return createSale(payload, { ...order, status: 'completed', shiftId: shiftIdToUse });
+  }, [activeShift, createSale]);
+
+  const voidSale = useCallback(async (id: string, reason: string, restock = false) => {
+    await api.sales.void(id, { reason, restock, shiftId: activeShift?.id });
+    await refreshData();
+  }, [activeShift, refreshData]);
+
+  const changeSalePaymentMethod = useCallback(async (
+    id: string,
+    paymentMethod: 'cash' | 'instapay' | 'credit',
+    customerId?: string
+  ) => {
+    await api.sales.changePaymentMethod(id, { paymentMethod, customerId });
+    await refreshData();
+  }, [refreshData]);
 
   const updateOrder = useCallback((id: string, updates: Partial<Order>) => {
     setOrders(prev => prev.map(o => o.id === id ? { ...o, ...updates } : o));
-    void writeAndSync('orders', 'orders', 'update', { id, ...updates });
   }, []);
 
   const deleteOrder = useCallback((id: string) => {
     setOrders(prev => prev.filter(o => o.id !== id));
-    setTreasury(prev => prev.filter(t => t.referenceId !== id));
+    void idbDelete('orders', id);
     void dismissQueuedTreasuryForOrder(id);
-    void writeAndSync('orders', 'orders', 'delete', { id });
   }, []);
 
   const retryOrderWithNewNumber = useCallback(async (queueItemId: string) => {
@@ -656,29 +718,15 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     void writeAndSync('inventory', 'inventory', 'delete', { id });
   }, []);
 
-  const transferStock = useCallback((itemId: string, fromWarehouseId: string, toWarehouseId: string, quantity: number, notes?: string) => {
-    setInventory(prev => prev.map(item => {
-      if (item.id !== itemId) return item;
-      const fromQty = item.warehouseQuantities[fromWarehouseId] || 0;
-      const toQty = item.warehouseQuantities[toWarehouseId] || 0;
-      if (fromQty < quantity) return item;
-      const updated = {
-        ...item,
-        warehouseQuantities: {
-          ...item.warehouseQuantities,
-          [fromWarehouseId]: fromQty - quantity,
-          [toWarehouseId]: toQty + quantity,
-        }
-      };
-      void writeAndSync('inventory', 'inventory', 'update', updated);
-      return updated;
-    }));
-    const movOut: StockMovement = { id: `mov-out-${Date.now()}`, itemId, warehouseId: fromWarehouseId, type: 'transfer_out', quantity, date: new Date().toISOString().split('T')[0], notes };
-    const movIn: StockMovement = { id: `mov-in-${Date.now()}`, itemId, warehouseId: toWarehouseId, type: 'transfer_in', quantity, date: new Date().toISOString().split('T')[0], notes };
-    setStockMovements(prev => [movOut, movIn, ...prev]);
-    void writeAndSync('stockMovements', 'stockMovements', 'create', movOut);
-    void writeAndSync('stockMovements', 'stockMovements', 'create', movIn);
-  }, []);
+  const transferStock = useCallback(async (itemId: string, fromWarehouseId: string, toWarehouseId: string, quantity: number, notes?: string) => {
+    await api.stock.transfer({ itemId, fromWarehouseId, toWarehouseId, quantity, note: notes });
+    await refreshData();
+  }, [refreshData]);
+
+  const submitStockCount = useCallback(async (warehouseId: string, reason: string, items: Array<{ itemId: string; actualQuantity: number }>) => {
+    await api.stock.count({ warehouseId, reason, items });
+    await refreshData();
+  }, [refreshData]);
 
   // ── Warehouses ────────────────────────────────────────────────────────────
   const addWarehouse = useCallback((w: Warehouse) => {
@@ -708,6 +756,18 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     void writeAndSync('customers', 'customers', 'delete', { id });
   }, []);
 
+  const collectCustomerBalance = useCallback(async (
+    customerId: string,
+    amount: number,
+    paymentMethod: 'cash' | 'instapay',
+    note?: string
+  ) => {
+    await api.customers.collect(customerId, { amount, paymentMethod, shiftId: activeShift?.id, note });
+    await refreshData();
+  }, [activeShift, refreshData]);
+
+  const getCustomerStatement = useCallback((customerId: string) => api.customers.statement(customerId), []);
+
   // ── Suppliers ─────────────────────────────────────────────────────────────
   const addSupplier = useCallback((s: Supplier) => {
     setSuppliers(prev => [...prev, s]);
@@ -721,6 +781,16 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setSuppliers(prev => prev.filter(x => x.id !== id));
     void writeAndSync('suppliers', 'suppliers', 'delete', { id });
   }, []);
+  const paySupplierBalance = useCallback(async (
+    supplierId: string,
+    amount: number,
+    paymentMethod: 'cash' | 'instapay',
+    note?: string
+  ) => {
+    await api.suppliers.pay(supplierId, { amount, paymentMethod, shiftId: activeShift?.id, note });
+    await refreshData();
+  }, [activeShift, refreshData]);
+  const getSupplierStatement = useCallback((supplierId: string) => api.suppliers.statement(supplierId), []);
 
   // ── Treasury ──────────────────────────────────────────────────────────────
   const addTransaction = useCallback((t: TreasuryTransaction) => {
@@ -735,38 +805,22 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setTreasury(prev => prev.filter(x => x.id !== id));
     void writeAndSync('treasury', 'treasury', 'delete', { id });
   }, []);
+  const getTreasurySummary = useCallback(() => api.treasury.summary(), []);
 
   // ── Purchases ─────────────────────────────────────────────────────────────
-  const addPurchase = useCallback((purchase: Purchase) => {
-    setPurchases(prev => [purchase, ...prev]);
-    purchase.items.forEach(pItem => {
-      setInventory(prev => prev.map(inv => {
-        if (inv.id !== pItem.inventoryItemId) return inv;
-        const currentQty = inv.warehouseQuantities[purchase.warehouseId] || 0;
-        const updated = { ...inv, warehouseQuantities: { ...inv.warehouseQuantities, [purchase.warehouseId]: currentQty + pItem.quantity } };
-        void writeAndSync('inventory', 'inventory', 'update', updated);
-        return updated;
-      }));
-    });
-    const txn: TreasuryTransaction = {
-      id: Date.now().toString(),
-      type: 'expense',
-      category: 'purchases',
-      amount: purchase.totalAmount,
-      date: new Date().toISOString(),
-      description: `Purchase Inv #${purchase.invoiceNumber}`,
-      referenceId: purchase.id,
-      performedBy: purchase.performedBy,
-    };
-    setTreasury(prev => [txn, ...prev]);
-    void writeAndSync('treasury', 'treasury', 'create', txn);
-    void writeAndSync('purchases', 'purchases', 'create', purchase);
-  }, []);
+  const addPurchase = useCallback(async (purchase: Purchase) => {
+    await api.purchases.create(purchase);
+    await refreshData();
+  }, [refreshData]);
+
+  const voidPurchase = useCallback(async (id: string, reason: string) => {
+    await api.purchases.void(id, reason);
+    await refreshData();
+  }, [refreshData]);
 
   const deletePurchase = useCallback((id: string) => {
-    setPurchases(prev => prev.filter(x => x.id !== id));
-    void writeAndSync('purchases', 'purchases', 'delete', { id });
-  }, []);
+    void voidPurchase(id, 'إلغاء فاتورة شراء');
+  }, [voidPurchase]);
 
   // ── Employees ─────────────────────────────────────────────────────────────
   const addEmployee = useCallback((e: Employee) => {
@@ -859,35 +913,30 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, []);
 
   // ── Shifts ────────────────────────────────────────────────────────────────
-  const openShift = useCallback((userId: string, userName: string, startBalance: number) => {
-    const newShift: Shift = {
-      id: `SH-${Date.now()}`,
-      userId,
-      userName,
-      startTime: new Date().toISOString(),
-      startBalance,
-      totalSales: 0,
-      status: 'open'
-    };
+  const openShift = useCallback(async (_userId: string, userName: string, startBalance: number) => {
+    const newShift = await api.shifts.open({ startBalance });
     setActiveShift(newShift);
-    void writeAndSync('shifts', 'shifts', 'create', newShift);
+    await idbPut('shifts', newShift);
     addNotification({ titleAr: 'تم فتح الوردية', titleEn: 'Shift Opened', messageAr: `تم بدء وردية جديدة للمستخدم: ${userName}`, messageEn: `New shift started by: ${userName}`, type: 'info' });
+    return newShift;
   }, [addNotification]);
 
-  const closeShift = useCallback((endBalance: number) => {
-    if (!activeShift) return;
-    const closedShift: Shift = {
-      ...activeShift,
-      endTime: new Date().toISOString(),
-      endBalance,
-      expectedBalance: activeShift.startBalance + activeShift.totalSales,
-      status: 'closed'
-    };
-    setShiftHistory(prev => [closedShift, ...prev]);
+  const closeShift = useCallback(async (endBalance: number) => {
+    if (!activeShift) return null;
+    const summary = await api.shifts.close(activeShift.id, { actualBalance: endBalance });
+    setShiftHistory(prev => [summary, ...prev]);
     setActiveShift(null);
-    void writeAndSync('shifts', 'shifts', 'update', closedShift);
-    addNotification({ titleAr: 'تم إغلاق الوردية', titleEn: 'Shift Closed', messageAr: `تم إغلاق وردية المستخدم: ${closedShift.userName}`, messageEn: `Shift closed for: ${closedShift.userName}`, type: 'success' });
-  }, [activeShift, addNotification]);
+    await idbPut('shifts', summary);
+    addNotification({ titleAr: 'تم إغلاق الوردية', titleEn: 'Shift Closed', messageAr: `تم إغلاق وردية المستخدم: ${activeShift.userName}`, messageEn: `Shift closed for: ${activeShift.userName}`, type: 'success' });
+    await refreshData();
+    return summary;
+  }, [activeShift, addNotification, refreshData]);
+
+  const recordCashExpense = useCallback(async (amount: number, note: string) => {
+    if (!activeShift) throw new Error('يجب فتح وردية أولاً');
+    await api.cash.expense({ shiftId: activeShift.id, amount, note });
+    await refreshData();
+  }, [activeShift, refreshData]);
 
   // ── Restore ───────────────────────────────────────────────────────────────
   const restoreData = useCallback((data: unknown) => {
@@ -913,23 +962,23 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     <DataContext.Provider value={{
       categories, addCategory, updateCategory, deleteCategory,
       menuItems, setMenuItems, addMenuItem, updateMenuItem, deleteMenuItem,
-      orders, setOrders, addOrder, updateOrder, deleteOrder, updateOrderStatus, recallLastOrder,
+      orders, setOrders, createSale, addOrder, voidSale, changeSalePaymentMethod, updateOrder, deleteOrder, updateOrderStatus, recallLastOrder,
       lastCompletedOrderId, deviceCode, nextOrderPreview,
       customerOrders, refreshCustomerOrders,
       tables, addTable, updateTable, deleteTable, refreshTables,
-      inventory, setInventory, addInventoryItem, editInventoryItem, deleteInventoryItem, transferStock,
+      inventory, setInventory, addInventoryItem, editInventoryItem, deleteInventoryItem, transferStock, submitStockCount,
       warehouses, addWarehouse, updateWarehouse, deleteWarehouse,
       stockMovements,
-      customers, addCustomer, updateCustomer, deleteCustomer,
-      suppliers, addSupplier, updateSupplier, deleteSupplier,
-      treasury, addTransaction, updateTransaction, deleteTransaction,
-      purchases, addPurchase, deletePurchase,
+      customers, addCustomer, updateCustomer, deleteCustomer, collectCustomerBalance, getCustomerStatement,
+      suppliers, addSupplier, updateSupplier, deleteSupplier, paySupplierBalance, getSupplierStatement,
+      treasury, addTransaction, updateTransaction, deleteTransaction, getTreasurySummary,
+      purchases, addPurchase, voidPurchase, deletePurchase,
       employees, setEmployees, addEmployee, updateEmployee, deleteEmployee,
       attendance, setAttendance, checkIn, checkOut, addManualAttendance,
       loans, addLoan, deleteLoan,
       settings, setSettings, updateSettings,
       notifications, addNotification, markAsRead, clearNotifications,
-      activeShift, shiftHistory, openShift, closeShift,
+      activeShift, shiftHistory, openShift, closeShift, recordCashExpense,
       gamingDevices, setGamingDevices, gamingSessions, setGamingSessions,
       syncStatus, unsyncedOrdersMap, retryOrderWithNewNumber, dismissFailedOrder,
       isLoading, loadError, isUsingOfflineData, refreshData,

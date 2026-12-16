@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useData } from '../../context/DataContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { Button, Input, Badge, EmptyState } from '../../components/ui/Atoms';
 import { Modal } from '../../components/ui/Modal';
-import { MenuItem, CartItem, ProductVariant, ProductAddon, CustomerOrder } from '../../types';
+import { MenuItem, CartItem, ProductVariant, ProductAddon, CustomerOrder, Category, Table, AppSettings } from '../../types';
 import { api } from '../../services/api';
 import { calculateLineTotal, calculateLineUnitPrice } from '../../features/pos/pricing.mjs';
 import {
@@ -13,8 +12,30 @@ import {
 } from 'lucide-react';
 
 export const CustomerOrderPage: React.FC = () => {
-  const { menuItems, categories, settings, tables } = useData();
   const { language } = useLanguage();
+  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [tables, setTables] = useState<Table[]>([]);
+  const [settings, setSettings] = useState<Partial<AppSettings>>({
+    restaurantNameAr: 'M4D CAFE',
+    restaurantNameEn: 'M4D CAFE',
+    currencyAr: 'ج.م',
+    currencyEn: 'EGP',
+  });
+
+  useEffect(() => {
+    let active = true;
+    api.public.getMenu()
+      .then(data => {
+        if (!active) return;
+        setCategories(data.categories || []);
+        setMenuItems(data.menuItems || []);
+        setTables(data.tables || []);
+        if (data.settings) setSettings(prev => ({ ...prev, ...data.settings }));
+      })
+      .catch(err => console.error('Failed to load public menu:', err));
+    return () => { active = false; };
+  }, []);
 
   // Session & Customer State
   const [sessionToken, setSessionToken] = useState<string>(() => {
@@ -67,7 +88,7 @@ export const CustomerOrderPage: React.FC = () => {
 
     const checkSession = async () => {
       try {
-        const order = await api.customerOrders.getBySession(sessionToken);
+        const order = await api.public.getOrderByToken(sessionToken);
         if (order) {
           const isInitialLoad = !activeOrderRef.current;
           const statusChangedToFinal = activeOrderRef.current && 
@@ -121,7 +142,7 @@ export const CustomerOrderPage: React.FC = () => {
     }
 
     setErrorMessage('');
-    const token = sessionToken || Math.random().toString(36).substring(2, 15);
+    const token = sessionToken || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 15));
     setSessionToken(token);
 
     localStorage.setItem('customer_order_session', token);
@@ -239,11 +260,14 @@ export const CustomerOrderPage: React.FC = () => {
     };
 
     try {
-      if (activeOrder && (activeOrder.status === 'pending' || activeOrder.status === 'accepted')) {
-        const updated = await api.customerOrders.update(activeOrder.id, payload);
+      if (activeOrder && activeOrder.status === 'pending') {
+        const updated = await api.public.updateOrder(activeOrder.id, {
+          sessionToken,
+          items: cart,
+        });
         setActiveOrder(updated);
       } else {
-        const created = await api.customerOrders.create(payload);
+        const created = await api.public.createOrder(payload);
         setActiveOrder(created);
       }
       setStep('status');

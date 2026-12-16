@@ -26,8 +26,8 @@ const Login: React.FC = () => {
       } else {
         setError('خطأ في اسم المستخدم أو كلمة المرور');
       }
-    } catch (err) {
-      setError('حدث خطأ أثناء تسجيل الدخول');
+    } catch (err: any) {
+      setError(err?.message || 'حدث خطأ أثناء تسجيل الدخول');
     } finally {
       setLoading(false);
     }

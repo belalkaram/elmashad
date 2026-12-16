@@ -22,6 +22,7 @@ export interface ProductVariant {
   nameAr: string;
   nameEn: string;
   price: number;
+  recipeMultiplier?: number;
 }
 
 export interface ProductAddon {
@@ -76,7 +77,13 @@ export interface Order {
   type: 'dine-in' | 'takeaway' | 'customer';
   tableId?: string;
   tableName?: string;
-  status: 'pending' | 'preparing' | 'ready' | 'completed' | 'cancelled';
+  status: 'pending' | 'preparing' | 'ready' | 'completed' | 'cancelled' | 'voided';
+  voidReason?: string;
+  voidedAt?: string;
+  voidedBy?: string;
+  costTotal?: number;
+  businessDate?: string;
+  source?: string;
   createdAt: string;
   completedAt?: string;
   shiftId?: string;
@@ -92,7 +99,10 @@ export interface Shift {
   startBalance: number;
   endBalance?: number;
   expectedBalance?: number;
+  variance?: number;
   totalSales: number;
+  netSales?: number;
+  modifiedAfterClose?: boolean;
   status: 'open' | 'closed';
 }
 
@@ -147,8 +157,11 @@ export interface StockMovement {
   id: string;
   itemId: string;
   warehouseId: string;
-  type: 'purchase' | 'sale' | 'transfer_in' | 'transfer_out' | 'adjustment' | 'production';
+  type: 'opening' | 'purchase' | 'purchase_void' | 'sale' | 'void' | 'transfer' | 'transfer_in' | 'transfer_out' | 'adjustment' | 'production';
   quantity: number;
+  delta?: number;
+  unitCost?: number;
+  referenceId?: string;
   date: string;
   notes?: string;
 }
@@ -188,7 +201,10 @@ export interface Purchase {
   date: string;
   items: PurchaseItem[];
   totalAmount: number;
-  paymentMethod: 'cash' | 'credit';
+  paymentMethod: 'cash' | 'instapay' | 'credit';
+  status?: 'completed' | 'voided';
+  voidReason?: string;
+  voidedAt?: string;
   notes?: string;
   performedBy?: { name: string; role: string };
 }
@@ -294,7 +310,7 @@ export interface GamingSession {
   status: 'active' | 'completed' | 'paid';
   customerId?: string;
   customerName?: string;
-  paymentMethod?: 'cash' | 'card';
+  paymentMethod?: 'cash' | 'instapay' | 'credit' | 'card';
   timeLimitMinutes?: number;
   targetEndTime?: string;
   notes?: string;

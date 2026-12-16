@@ -17,7 +17,7 @@ import { Button, Input } from '../components/ui/Atoms';
 type SupplierTab = 'directory' | 'ledger';
 
 const Suppliers: React.FC = () => {
-  const { suppliers, addSupplier, updateSupplier, deleteSupplier, addTransaction, settings, purchases, treasury } = useData();
+  const { suppliers, addSupplier, updateSupplier, deleteSupplier, paySupplierBalance, getSupplierStatement, settings, purchases, treasury } = useData();
   const { t, language } = useLanguage();
   const { user, userRole } = useAuth();
   const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
@@ -31,6 +31,8 @@ const Suppliers: React.FC = () => {
   const [formSupplier, setFormSupplier] = useState<Partial<Supplier>>({ name: '', phone: '', address: '', companyName: '', balance: 0 });
   const [payModal, setPayModal] = useState<{show: boolean, supplier?: Supplier}>({show: false});
   const [payAmount, setPayAmount] = useState<number>(0);
+  const [payMethod, setPayMethod] = useState<'cash' | 'instapay'>('cash');
+  const [payBusy, setPayBusy] = useState(false);
 
   // States for Ledger Tab
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>('all');
@@ -79,22 +81,19 @@ const Suppliers: React.FC = () => {
       setShowModal(false);
   };
 
-  const handlePayDebt = () => {
-      if(!payModal.supplier || payAmount <= 0) return;
-      const updatedBalance = payModal.supplier.balance - payAmount;
-      updateSupplier({ ...payModal.supplier, balance: updatedBalance });
-      addTransaction({ 
-          id: Date.now().toString(), 
-          type: 'expense', 
-          category: 'debt_payment', 
-          amount: payAmount, 
-          date: new Date().toISOString(), 
-          description: `سداد مديونية للمورد: ${payModal.supplier.name}`, 
-          referenceId: payModal.supplier.id,
-          performedBy: { name: user || 'Sys', role: userRole || 'Admin' }
-      });
-      setPayModal({show: false});
-      setPayAmount(0);
+  const handlePayDebt = async () => {
+      if (!payModal.supplier || payAmount <= 0) return;
+      setPayBusy(true);
+      try {
+        await paySupplierBalance(payModal.supplier.id, payAmount, payMethod, `سداد مديونية للمورد: ${payModal.supplier.name}`);
+        notify.success('تم السداد للمورد بنجاح');
+        setPayModal({ show: false });
+        setPayAmount(0);
+      } catch (err: any) {
+        notify.error(err?.message || 'تعذر السداد');
+      } finally {
+        setPayBusy(false);
+      }
   };
 
   // --- Ledger Logic ---
@@ -418,7 +417,14 @@ const Suppliers: React.FC = () => {
                             <span className="absolute left-6 top-1/2 -translate-y-1/2 text-secondary font-black">{currency}</span>
                         </div>
                     </div>
-                    <button onClick={handlePayDebt} className="w-full bg-accentGreen text-white py-6 rounded-2xl font-black text-xl shadow-lg active:scale-95 transition-all">تأكيد السداد</button>
+                    <div className="space-y-2">
+                        <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">طريقة السداد</label>
+                        <select className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold" value={payMethod} onChange={e => setPayMethod(e.target.value as 'cash' | 'instapay')}>
+                            <option value="cash">نقدي</option>
+                            <option value="instapay">InstaPay</option>
+                        </select>
+                    </div>
+                    <button disabled={payBusy} onClick={handlePayDebt} className="w-full bg-accentGreen text-white py-6 rounded-2xl font-black text-xl shadow-lg active:scale-95 transition-all disabled:opacity-50">تأكيد السداد</button>
                     <button onClick={() => setPayModal({show: false})} className="w-full text-secondary text-sm font-bold py-2">إلغاء</button>
                 </div>
             </div>

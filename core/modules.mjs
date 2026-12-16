@@ -43,6 +43,7 @@ export const MODULES = [
       { id: 'pos.takeaway', pageId: 'pos', labelAr: 'طلبات تيك أواي', labelEn: 'Takeaway orders' },
       { id: 'pos.customer', pageId: 'pos', labelAr: 'طلبات باسم عميل', labelEn: 'Customer orders' },
       { id: 'pos.hold', pageId: 'pos', labelAr: 'تعليق الطلبات', labelEn: 'Hold orders' },
+      { id: 'shifts.expense', pageId: 'shifts', labelAr: 'مصروف من الدرج', labelEn: 'Drawer expense' },
     ],
   },
   {
@@ -104,6 +105,8 @@ export const MODULES = [
     caps: [
       { id: 'sales.edit', pageId: 'sales-invoices', labelAr: 'تعديل الفواتير', labelEn: 'Edit invoices' },
       { id: 'sales.delete', pageId: 'sales-invoices', labelAr: 'حذف الفواتير', labelEn: 'Delete invoices' },
+      { id: 'sales.void', pageId: 'sales-invoices', labelAr: 'إلغاء الفواتير', labelEn: 'Void invoices' },
+      { id: 'sales.payment_change', pageId: 'sales-invoices', labelAr: 'تغيير طريقة الدفع', labelEn: 'Change payment method' },
     ],
   },
   {
@@ -124,6 +127,10 @@ export const MODULES = [
       { id: 'inventory', path: '/inventory', group: 'inventory-group', labelAr: 'أرصدة المخزن', labelEn: 'Stock Balances', icon: 'Package', cashier: true },
       { id: 'stock-movement', path: '/inventory/movement', group: 'inventory-group', labelAr: 'حركة المخزن', labelEn: 'Stock Movement', icon: 'BarChart' },
       { id: 'stock-shortage', path: '/inventory/shortage', group: 'inventory-group', labelAr: 'نواقص المخزون', labelEn: 'Stock Shortage', icon: 'AlertTriangle' },
+    ],
+    caps: [
+      { id: 'inventory.transfer', pageId: 'inventory', labelAr: 'تحويل المخزون', labelEn: 'Stock transfer' },
+      { id: 'inventory.count', pageId: 'inventory', labelAr: 'جرد المخزون', labelEn: 'Stock count' },
     ],
   },
   {
@@ -484,13 +491,24 @@ const RESOURCE_WRITERS = {
   suppliers: ['suppliers', 'purchases'],
   inventory: ['inventory', 'purchases'],
   'stock-movements': ['inventory', 'stock-movement', 'purchases'],
+  stock: ['inventory', 'stock-movement'],
   warehouses: ['warehouses', 'inventory'],
   purchases: ['purchases'],
+  sales: ['pos', 'tables', 'playstation', 'billiard'],
+  cash: ['pos', 'shifts', 'treasury'],
+  public: ['qr'],
 };
 
 /** Is this API write (method + path under /api) allowed with these features? */
 export function isWriteAllowed(features, method, path, body) {
-  const [resource] = path.replace(/^\/+/, '').split(/[/?]/);
+  const cleanPath = path.split('?')[0];
+  if (cleanPath === '/cash/expense') return features.has('cap:shifts.expense');
+  if (/^\/sales\/[^/]+\/void$/.test(cleanPath)) return features.has('cap:sales.void');
+  if (/^\/sales\/[^/]+\/payment-method$/.test(cleanPath)) return features.has('cap:sales.payment_change');
+  if (cleanPath === '/stock/transfer') return features.has('cap:inventory.transfer');
+  if (cleanPath === '/stock/count') return features.has('cap:inventory.count');
+
+  const [resource] = cleanPath.replace(/^\/+/, '').split('/');
   const anyOn = ids => ids.some(id => features.has(`page:${id}`));
   if (resource === 'gaming') {
     // A session that was already running must still be able to end.
@@ -500,6 +518,7 @@ export function isWriteAllowed(features, method, path, body) {
   }
   // Staff may still finish QR orders that arrived before the page was switched off.
   if (resource === 'customer-orders') return method !== 'POST' || anyOn(['qr']);
+  if (resource === 'public') return anyOn(['qr']);
   // A bill that is already open on a table can still be settled after the section is switched off.
   if (resource === 'tables' && method === 'PUT') return anyOn(['tables', 'pos']);
   const writers = RESOURCE_WRITERS[resource];

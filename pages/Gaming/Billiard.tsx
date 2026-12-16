@@ -45,7 +45,7 @@ const writeGamingEdits = (logs: GamingEditLog[]) => {
 };
 
 const Billiard: React.FC = () => {
-  const { customers, settings, orders, gamingDevices, setGamingDevices, gamingSessions, setGamingSessions, addOrder, updateOrder, deleteOrder } = useData();
+  const { customers, settings, orders, gamingDevices, setGamingDevices, gamingSessions, setGamingSessions, createSale, updateOrder, deleteOrder, activeShift } = useData();
   const { user, userRole } = useAuth();
   const { language } = useLanguage();
   const { addToast } = useToastStore();
@@ -72,7 +72,8 @@ const Billiard: React.FC = () => {
 
   const [showEndModal, setShowEndModal] = useState(false);
   const [endSession, setEndSession] = useState<GamingSession | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card'>('cash');
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'instapay' | 'credit'>('cash');
+  const [creditCustomerId, setCreditCustomerId] = useState('');
   const [editInvoiceSession, setEditInvoiceSession] = useState<GamingSession | null>(null);
   const [editInvoiceAmount, setEditInvoiceAmount] = useState('');
   const [editInvoiceDuration, setEditInvoiceDuration] = useState('');
@@ -200,6 +201,7 @@ const Billiard: React.FC = () => {
   const handleOpenEndModal = (session: GamingSession) => {
     setEndSession(session);
     setPaymentMethod('cash');
+    setCreditCustomerId(session.customerId || '');
     setShowEndModal(true);
   };
 
@@ -219,6 +221,10 @@ const Billiard: React.FC = () => {
       orderNumber = allocateOrderIdentity().orderNumber;
     } catch {
       // Fallback to GAME-${endSession.id} if device not yet registered
+    }
+    if (paymentMethod === 'credit' && !creditCustomerId) {
+      addToast('اختر العميل أولاً للبيع الآجل', 'error');
+      return;
     }
     const order: Order = {
       id: `GAME-${endSession.id}`,
@@ -243,18 +249,29 @@ const Billiard: React.FC = () => {
       tax: 0,
       serviceCharge: 0,
       total: amount,
-      paymentMethod: paymentMethod === 'card' ? 'credit' : 'cash',
+      paymentMethod,
       amountReceived: amount,
       changeAmount: 0,
-      customerId: endSession.customerId,
-      customerName: endSession.customerName || 'عميل ألعاب',
+      customerId: paymentMethod === 'credit' ? creditCustomerId : endSession.customerId,
+      customerName: (paymentMethod === 'credit' ? customers.find(c => c.id === creditCustomerId)?.name : endSession.customerName) || 'عميل ألعاب',
       type: 'customer',
       status: 'completed',
       createdAt: endTime,
       completedAt: endTime,
       performedBy: { name: user || 'المستخدم', role: userRole || 'cashier' },
     };
-      await addOrder(order);
+      await createSale({
+        id: `GAME-${endSession.id}`,
+        orderNumber,
+        createdAt: endTime,
+        source: 'gaming',
+        gamingSessionId: endSession.id,
+        endTime,
+        payment: { method: paymentMethod, received: amount },
+        customerId: paymentMethod === 'credit' ? creditCustomerId : endSession.customerId,
+        orderType: 'gaming',
+        shiftId: activeShift?.id || '',
+      }, order);
       const dev = gamingDevices.find(d => d.id === endSession.deviceId);
       if (dev) {
         const freed: GamingDevice = { ...dev, status: 'available' };
@@ -436,7 +453,7 @@ const Billiard: React.FC = () => {
                     <td className="py-2.5 text-secondary text-sm">{s.customerName || '—'}</td>
                     <td className="py-2.5 text-sm font-bold">{s.durationMinutes ? formatDuration(s.durationMinutes) : '—'}</td>
                     <td className="py-2.5 font-black text-accentBlue">{s.totalAmount?.toFixed(2)} {currency}</td>
-                    <td className="py-2.5 text-sm">{s.paymentMethod === 'cash' ? 'نقدي' : 'بطاقة'}</td>
+                    <td className="py-2.5 text-sm">{s.paymentMethod === 'cash' ? 'نقدي' : s.paymentMethod === 'credit' ? 'آجل' : 'InstaPay'}</td>
                     <td className="py-2.5 text-secondary text-[10px]">{s.endTime ? new Date(s.endTime).toLocaleString('ar-EG') : ''}</td>
                     <td className="py-2.5">
                       <div className="flex items-center justify-center gap-1">
@@ -520,14 +537,27 @@ const Billiard: React.FC = () => {
               </div>
               <div>
                 <label className="text-xs font-black text-secondary uppercase block mb-2">طريقة الدفع</label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <button onClick={() => setPaymentMethod('cash')} className={`flex items-center justify-center gap-2 py-3 rounded-xl font-black text-sm border-2 transition-all ${paymentMethod === 'cash' ? 'border-accentGreen bg-accentGreen/10 text-accentGreen' : 'border-cardAccent text-secondary'}`}>
                     <Banknote size={16} /> نقدي
                   </button>
-                  <button onClick={() => setPaymentMethod('card')} className={`flex items-center justify-center gap-2 py-3 rounded-xl font-black text-sm border-2 transition-all ${paymentMethod === 'card' ? 'border-accentBlue bg-accentBlue/10 text-accentBlue' : 'border-cardAccent text-secondary'}`}>
-                    <CreditCard size={16} /> بطاقة
+                  <button onClick={() => setPaymentMethod('instapay')} className={`flex items-center justify-center gap-2 py-3 rounded-xl font-black text-sm border-2 transition-all ${paymentMethod === 'instapay' ? 'border-accentBlue bg-accentBlue/10 text-accentBlue' : 'border-cardAccent text-secondary'}`}>
+                    <CreditCard size={16} /> InstaPay
+                  </button>
+                  <button onClick={() => setPaymentMethod('credit')} className={`flex items-center justify-center gap-2 py-3 rounded-xl font-black text-sm border-2 transition-all ${paymentMethod === 'credit' ? 'border-orange-400 bg-orange-400/10 text-orange-400' : 'border-cardAccent text-secondary'}`}>
+                    <User size={16} /> آجل
                   </button>
                 </div>
+                {paymentMethod === 'credit' && (
+                  <select
+                    className="w-full mt-3 p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold text-sm"
+                    value={creditCustomerId}
+                    onChange={e => setCreditCustomerId(e.target.value)}
+                  >
+                    <option value="">اختر العميل</option>
+                    {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                )}
               </div>
             </div>
           )}

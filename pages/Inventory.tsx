@@ -1,18 +1,26 @@
 
 import React, { useState, useMemo } from 'react';
 import { useData } from '../context/DataContext';
+import { useFeatures } from '../context/FeaturesContext';
 import { useLanguage } from '../context/LanguageContext';
-import { Plus, XCircle, Trash2, Edit, Activity, Warehouse as WarehouseIcon, ArrowRightLeft, FileDown, Printer, Search, Filter, Archive } from 'lucide-react';
+import { notify } from '../store/toastStore';
+import { Plus, XCircle, Trash2, Edit, Activity, Warehouse as WarehouseIcon, ArrowRightLeft, FileDown, Printer, Search, Filter, Archive, ClipboardCheck } from 'lucide-react';
 import { InventoryItem } from '../types';
 import { EmptyState, Button, Input } from '../components/ui/Atoms';
 import { Modal } from '../components/ui/Modal';
 
 const Inventory: React.FC = () => {
-    const { inventory, addInventoryItem, editInventoryItem, deleteInventoryItem, settings, warehouses, transferStock } = useData();
+    const { inventory, addInventoryItem, editInventoryItem, deleteInventoryItem, settings, warehouses, transferStock, submitStockCount } = useData();
+    const { isOn } = useFeatures();
     const { t, language } = useLanguage();
 
     const [showModal, setShowModal] = useState(false);
     const [showTransferModal, setShowTransferModal] = useState(false);
+    const [showCountModal, setShowCountModal] = useState(false);
+    const [countWarehouseId, setCountWarehouseId] = useState('');
+    const [countReason, setCountReason] = useState('');
+    const [countValues, setCountValues] = useState<Record<string, string>>({});
+    const [busy, setBusy] = useState(false);
     const [isEdit, setIsEdit] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [warehouseFilter, setWarehouseFilter] = useState('all');
@@ -67,9 +75,24 @@ const Inventory: React.FC = () => {
                     <p className="text-secondary text-xs mt-1 font-bold">إدارة المواد الخام والكميات المتوفرة</p>
                 </div>
                 <div className="flex flex-wrap gap-3">
-                    <Button variant="secondary" onClick={() => setShowTransferModal(true)} className="gap-3">
-                        <ArrowRightLeft size={18} className="text-accentBlue" /> نقل مخزون
-                    </Button>
+                    {isOn('cap:inventory.transfer') && (
+                        <Button variant="secondary" onClick={() => setShowTransferModal(true)} className="gap-3">
+                            <ArrowRightLeft size={18} className="text-accentBlue" /> نقل مخزون
+                        </Button>
+                    )}
+                    {isOn('cap:inventory.count') && (
+                        <Button variant="secondary" onClick={() => {
+                            const wh = warehouses[0]?.id || '';
+                            setCountWarehouseId(wh);
+                            setCountReason('');
+                            const init: Record<string, string> = {};
+                            inventory.forEach(it => { init[it.id] = String(it.warehouseQuantities?.[wh] ?? 0); });
+                            setCountValues(init);
+                            setShowCountModal(true);
+                        }} className="gap-3">
+                            <ClipboardCheck size={18} className="text-primary" /> جرد المخزون
+                        </Button>
+                    )}
                     <Button onClick={handleOpenAdd} className="gap-3">
                         <Plus size={20} /> إضافة مادة
                     </Button>
@@ -278,8 +301,85 @@ const Inventory: React.FC = () => {
                                 </div>
                             </div>
 
-                            <Button fullWidth size="lg" onClick={() => { if (transferData.itemId && transferData.fromId && transferData.toId) { transferStock(transferData.itemId, transferData.fromId, transferData.toId, transferData.quantity); setShowTransferModal(false); } }} className="py-6 text-xl">تأكيد عملية النقل</Button>
+                            <Button fullWidth size="lg" disabled={busy} onClick={async () => {
+                                if (!transferData.itemId || !transferData.fromId || !transferData.toId || transferData.quantity <= 0) return;
+                                setBusy(true);
+                                try {
+                                    await transferStock(transferData.itemId, transferData.fromId, transferData.toId, transferData.quantity, transferData.notes);
+                                    notify.success('تم تحويل المخزون بنجاح');
+                                    setShowTransferModal(false);
+                                } catch (err: any) {
+                                    notify.error(err?.message || 'تعذر تحويل المخزون');
+                                } finally {
+                                    setBusy(false);
+                                }
+                            }} className="py-6 text-xl">تأكيد عملية النقل</Button>
                         </div>
+                    </div>
+                </div>
+            )}
+
+            {showCountModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-md p-6">
+                    <div className="bg-surface rounded-[32px] border border-cardAccent w-full max-w-xl shadow-2xl p-8 space-y-5 max-h-[85vh] overflow-y-auto">
+                        <div className="flex justify-between items-center">
+                            <h3 className="text-2xl font-black text-textPrimary">جرد المخزون الفعلي</h3>
+                            <button onClick={() => setShowCountModal(false)} className="text-secondary hover:text-textPrimary"><XCircle size={24} /></button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <select
+                                className="p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold"
+                                value={countWarehouseId}
+                                onChange={e => {
+                                    const wh = e.target.value;
+                                    setCountWarehouseId(wh);
+                                    const init: Record<string, string> = {};
+                                    inventory.forEach(it => { init[it.id] = String(it.warehouseQuantities?.[wh] ?? 0); });
+                                    setCountValues(init);
+                                }}
+                            >
+                                {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+                            </select>
+                            <Input placeholder="سبب الجرد (إجباري)" value={countReason} onChange={e => setCountReason(e.target.value)} />
+                        </div>
+                        <div className="space-y-2 max-h-72 overflow-y-auto">
+                            {inventory.map(it => (
+                                <div key={it.id} className="flex items-center justify-between gap-3 p-3 bg-background rounded-xl border border-cardAccent">
+                                    <div>
+                                        <p className="font-black text-textPrimary text-sm">{it.nameAr}</p>
+                                        <p className="text-[10px] text-secondary">الرصيد الدفتري: {it.warehouseQuantities?.[countWarehouseId] ?? 0} {it.unit}</p>
+                                    </div>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        className="w-28 p-2 bg-surface border border-cardAccent rounded-lg text-center font-black text-textPrimary"
+                                        value={countValues[it.id] ?? ''}
+                                        onChange={e => setCountValues(prev => ({ ...prev, [it.id]: e.target.value }))}
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                        <Button
+                            fullWidth
+                            disabled={busy || !countWarehouseId || !countReason.trim()}
+                            onClick={async () => {
+                                setBusy(true);
+                                try {
+                                    const items = inventory.map(it => ({
+                                        itemId: it.id,
+                                        actualQuantity: Number(countValues[it.id] ?? it.warehouseQuantities?.[countWarehouseId] ?? 0),
+                                    }));
+                                    await submitStockCount(countWarehouseId, countReason.trim(), items);
+                                    notify.success('تم حفظ الجرد وتسوية الفروقات');
+                                    setShowCountModal(false);
+                                } catch (err: any) {
+                                    notify.error(err?.message || 'تعذر حفظ الجرد');
+                                } finally {
+                                    setBusy(false);
+                                }
+                            }}
+                        >اعتماد الجرد</Button>
                     </div>
                 </div>
             )}

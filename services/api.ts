@@ -36,6 +36,7 @@ async function http<T>(path: string, options?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${BASE}${path}`, {
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       ...options,
     });
@@ -73,11 +74,92 @@ const post = <T>(path: string, body: unknown) => http<T>(path, { method: 'POST',
 const put = <T>(path: string, body: unknown) => http<T>(path, { method: 'PUT', body: JSON.stringify(body) });
 const del = <T>(path: string) => http<T>(path, { method: 'DELETE' });
 
+export interface AuthUser {
+  id: string;
+  username: string;
+  name: string;
+  role: 'admin' | 'cashier';
+  employeeId?: string | null;
+}
+
+export interface SaleRequestPayload {
+  id: string;
+  orderNumber: string;
+  createdAt?: string;
+  source: 'pos' | 'table' | 'split' | 'gaming';
+  lines?: Array<{
+    menuItemId: string;
+    variantId?: string;
+    addonIds?: string[];
+    quantity: number;
+    note?: string;
+    unitPriceShown?: number;
+  }>;
+  payment: { method: 'cash' | 'instapay' | 'credit'; received?: number };
+  customerId?: string;
+  orderType?: 'takeaway' | 'dine_in' | 'delivery' | 'gaming';
+  discount?: number;
+  table?: { id: string; name?: string; signature?: string; split?: boolean };
+  gamingSessionId?: string;
+  endTime?: string;
+  shiftId: string;
+}
+
+export interface PartyLedgerEntry {
+  id: string;
+  kind: string;
+  amount: number;
+  balanceAfter: number;
+  referenceId?: string;
+  note?: string;
+  userId?: string;
+  createdAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  userId?: string;
+  username?: string;
+  role?: string;
+  action: string;
+  entityType?: string;
+  entityId?: string;
+  details?: Record<string, unknown>;
+  createdAt: string;
+}
+
 export const api = {
   health: () => get<{ ok: boolean; timestamp: string }>('/health'),
 
   features: {
     get: () => get<{ version: number; config: StoreConfig }>('/features'),
+  },
+
+  auth: {
+    login: (username: string, password: string) =>
+      post<{ ok: boolean; user: AuthUser }>('/auth/login', { username, password }),
+    logout: () => post<{ ok: boolean }>('/auth/logout', {}),
+    me: () => get<{ ok: boolean; user: AuthUser }>('/auth/me'),
+    changePassword: (currentPassword: string, newPassword: string) =>
+      put<{ ok: boolean }>('/auth/password', { currentPassword, newPassword }),
+  },
+
+  auditLogs: {
+    list: (limit = 200) => get<AuditLogEntry[]>(`/audit-logs?limit=${limit}`),
+  },
+
+  public: {
+    getMenu: () =>
+      get<{
+        categories: Category[];
+        menuItems: MenuItem[];
+        tables: Table[];
+        settings: Partial<AppSettings>;
+      }>('/public/menu'),
+    getOrderByToken: (token: string) => get<CustomerOrder | null>(`/public/orders/${encodeURIComponent(token)}`),
+    createOrder: (d: Partial<CustomerOrder> & { items: unknown[] }) => post<CustomerOrder>('/public/orders', d),
+    updateOrder: (id: string, d: { sessionToken: string; items: unknown[] }) =>
+      put<CustomerOrder>(`/public/orders/${encodeURIComponent(id)}`, d),
   },
 
   categories: {
@@ -96,9 +178,19 @@ export const api = {
 
   orders: {
     list: () => get<Order[]>('/orders'),
-    create: (d: Order) => post<Order>('/orders', d),
-    update: (id: string, d: Partial<Order>) => put<Order>(`/orders/${id}`, d),
-    remove: (id: string) => del<void>(`/orders/${id}`),
+  },
+
+  sales: {
+    create: (d: SaleRequestPayload) => post<Order & { stockWarnings?: unknown[] }>('/sales', d),
+    void: (id: string, d: { reason: string; restock?: boolean; shiftId?: string }) =>
+      post<{ ok: boolean; id: string; status: string; voidReason: string; voidedAt: string }>(`/sales/${id}/void`, d),
+    changePaymentMethod: (id: string, d: { paymentMethod: 'cash' | 'instapay' | 'credit'; customerId?: string }) =>
+      post<{ ok: boolean; id: string; paymentMethod: string; customerId?: string | null }>(`/sales/${id}/payment-method`, d),
+  },
+
+  cash: {
+    expense: (d: { id?: string; shiftId: string; amount: number; note: string }) =>
+      post<{ ok: boolean; id: string; shiftId: string; amount: number; note: string; date: string }>('/cash/expense', d),
   },
 
   warehouses: {
@@ -126,6 +218,9 @@ export const api = {
     create: (d: Customer) => post<Customer>('/customers', d),
     update: (d: Customer) => put<Customer>(`/customers/${d.id}`, d),
     remove: (id: string) => del<void>(`/customers/${id}`),
+    collect: (id: string, d: { id?: string; amount: number; paymentMethod: 'cash' | 'instapay'; shiftId?: string; note?: string }) =>
+      post<{ ok: boolean; id: string; customerId: string; amount: number; paymentMethod: string; balance: number }>(`/customers/${id}/collect`, d),
+    statement: (id: string) => get<{ customer: Customer; entries: PartyLedgerEntry[] }>(`/customers/${id}/statement`),
   },
 
   suppliers: {
@@ -133,16 +228,28 @@ export const api = {
     create: (d: Supplier) => post<Supplier>('/suppliers', d),
     update: (d: Supplier) => put<Supplier>(`/suppliers/${d.id}`, d),
     remove: (id: string) => del<void>(`/suppliers/${id}`),
+    pay: (id: string, d: { id?: string; amount: number; paymentMethod: 'cash' | 'instapay'; shiftId?: string; note?: string }) =>
+      post<{ ok: boolean; id: string; supplierId: string; amount: number; paymentMethod: string; balance: number }>(`/suppliers/${id}/pay`, d),
+    statement: (id: string) => get<{ supplier: Supplier; entries: PartyLedgerEntry[] }>(`/suppliers/${id}/statement`),
   },
 
   purchases: {
     list: () => get<Purchase[]>('/purchases'),
-    create: (d: Purchase) => post<Purchase>('/purchases', d),
-    remove: (id: string) => del<void>(`/purchases/${id}`),
+    create: (d: Omit<Purchase, 'status' | 'voidReason' | 'voidedAt'>) => post<Purchase>('/purchases', d),
+    void: (id: string, reason: string) =>
+      post<{ ok: boolean; id: string; status: string; voidReason: string }>(`/purchases/${id}/void`, { reason }),
+  },
+
+  stock: {
+    transfer: (d: { id?: string; itemId: string; fromWarehouseId: string; toWarehouseId: string; quantity: number; note?: string }) =>
+      post<{ ok: boolean; id: string; itemId: string; warehouseQuantities: Record<string, number> }>('/stock/transfer', d),
+    count: (d: { id?: string; warehouseId: string; reason: string; items: Array<{ itemId: string; actualQuantity: number }> }) =>
+      post<{ ok: boolean; id: string; adjustments: unknown[] }>('/stock/count', d),
   },
 
   treasury: {
     list: () => get<TreasuryTransaction[]>('/treasury'),
+    summary: () => get<{ cashBalance: number; instapayBalance: number }>('/treasury/summary'),
     create: (d: TreasuryTransaction) => post<TreasuryTransaction>('/treasury', d),
     update: (d: TreasuryTransaction) => put<TreasuryTransaction>(`/treasury/${d.id}`, d),
     remove: (id: string) => del<void>(`/treasury/${id}`),
@@ -170,8 +277,9 @@ export const api = {
 
   shifts: {
     list: () => get<Shift[]>('/shifts'),
-    create: (d: Shift) => post<Shift>('/shifts', d),
-    update: (d: Shift) => put<Shift>(`/shifts/${d.id}`, d),
+    open: (d: { id?: string; startBalance: number; startTime?: string }) => post<Shift>('/shifts/open', d),
+    close: (id: string, d: { actualBalance: number; endTime?: string }) =>
+      post<Shift & { cashSales: number; instapaySales: number; creditSales: number; collections: number; expenses: number; voids: number }>(`/shifts/${id}/close`, d),
   },
 
   settings: {

@@ -1,5 +1,5 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
@@ -12,11 +12,21 @@ import { Modal } from '../components/ui/Modal';
  * Treasury management view for monitoring cash flow, shift closures, and financial transactions
  */
 const Treasury: React.FC = () => {
-    const { treasury, settings, addTransaction, orders, activeShift, closeShift, shiftHistory } = useData();
+    const { treasury, settings, addTransaction, activeShift, closeShift, getTreasurySummary } = useData();
     const { t, language } = useLanguage();
     const { user, userRole } = useAuth();
     const { addToast } = useToastStore();
     const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
+    const [summary, setSummary] = useState<{ cashBalance: number; instapayBalance: number }>({ cashBalance: 0, instapayBalance: 0 });
+
+    useEffect(() => {
+        if (userRole === 'cashier') return;
+        let active = true;
+        getTreasurySummary()
+            .then(s => { if (active) setSummary(s); })
+            .catch(() => {});
+        return () => { active = false; };
+    }, [treasury, userRole, getTreasurySummary]);
 
     const totalIncome = treasury.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
     const totalExpense = treasury.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
@@ -177,6 +187,17 @@ const Treasury: React.FC = () => {
                 <div className="flex gap-3">
                     <button onClick={() => openAddModal('income')} className="flex items-center gap-2 bg-accentGreen text-white px-6 py-3.5 rounded-2xl hover:opacity-90 transition-all font-black text-sm shadow-lg shadow-emerald-900/20"><HandCoins size={20} /> {t('receiptVoucher')}</button>
                     <button onClick={() => openAddModal('expense')} className="flex items-center gap-2 bg-red-600 text-white px-6 py-3.5 rounded-2xl hover:opacity-90 transition-all font-black text-sm shadow-lg shadow-red-900/20"><Receipt size={20} /> {t('paymentVoucher')}</button>
+                </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="bg-surface border border-cardAccent rounded-[24px] p-6">
+                    <p className="text-xs font-black text-secondary">رصيد خزينة الكاش</p>
+                    <p className="text-3xl font-black text-accentGreen mt-1">{summary.cashBalance.toLocaleString()} {currency}</p>
+                </div>
+                <div className="bg-surface border border-cardAccent rounded-[24px] p-6">
+                    <p className="text-xs font-black text-secondary">رصيد InstaPay</p>
+                    <p className="text-3xl font-black text-accentBlue mt-1">{summary.instapayBalance.toLocaleString()} {currency}</p>
                 </div>
             </div>
 

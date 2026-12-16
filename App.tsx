@@ -245,16 +245,22 @@ const DataStatusGate: React.FC<{ children: React.ReactNode }> = ({ children }) =
   );
 };
 
+const ProtectedDataShell = () => (
+  <DataProvider>
+    <DataStatusGate>
+      <AppShell />
+    </DataStatusGate>
+  </DataProvider>
+);
+
 const App: React.FC = () => {
   return (
     <ThemeProvider>
       <AuthProvider>
         <LanguageProvider>
           <FeaturesProvider>
-          <DataProvider>
             <AppErrorBoundary>
             <Router>
-              <DataStatusGate>
               <Routes>
                 <Route path="/super-admin/*" element={<Suspense fallback={null}><SuperAdminApp /></Suspense>} />
 
@@ -263,7 +269,7 @@ const App: React.FC = () => {
                   <Route path="/qr" element={<FeaturePage pageId="qr"><CustomerOrderPage /></FeaturePage>} />
 
                   <Route element={<ProtectedRoute />}>
-                    <Route path="/" element={<AppShell />}>
+                    <Route path="/" element={<ProtectedDataShell />}>
                       {PAGES.filter(page => SCREENS[page.id]).map(page => {
                         const Screen = SCREENS[page.id];
                         const element = <FeaturePage pageId={page.id}><Screen /></FeaturePage>;
@@ -280,12 +286,10 @@ const App: React.FC = () => {
 
                 <Route path="*" element={<NotFound />} />
               </Routes>
-              </DataStatusGate>
             </Router>
             </AppErrorBoundary>
             <ToastContainer />
             <ConfirmDialog />
-          </DataProvider>
           </FeaturesProvider>
         </LanguageProvider>
       </AuthProvider>

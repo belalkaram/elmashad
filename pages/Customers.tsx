@@ -4,12 +4,13 @@ import { notify } from '../store/toastStore';
 import React, { useState } from 'react';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
-import { Plus, Trash2, Phone, DollarSign, MapPin, XCircle, UserPlus, Search, LayoutGrid, List, FileDown } from 'lucide-react';
+import { Plus, Trash2, Phone, DollarSign, MapPin, XCircle, UserPlus, Search, LayoutGrid, List, FileDown, FileText } from 'lucide-react';
 import { Customer } from '../types';
+import { PartyLedgerEntry } from '../services/api';
 import * as XLSX from 'xlsx';
 
 const Customers: React.FC = () => {
-    const { customers, addCustomer, updateCustomer, deleteCustomer, addTransaction, settings } = useData();
+    const { customers, addCustomer, deleteCustomer, collectCustomerBalance, getCustomerStatement, settings } = useData();
     const { t, language } = useLanguage();
     const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
 
@@ -21,6 +22,9 @@ const Customers: React.FC = () => {
     const [formCustomer, setFormCustomer] = useState({ name: '', phone: '', address: '', balance: 0 });
     const [payModal, setPayModal] = useState<{ show: boolean, customer?: Customer }>({ show: false });
     const [payAmount, setPayAmount] = useState(0);
+    const [payMethod, setPayMethod] = useState<'cash' | 'instapay'>('cash');
+    const [payBusy, setPayBusy] = useState(false);
+    const [statementModal, setStatementModal] = useState<{ customer: Customer; entries: PartyLedgerEntry[] } | null>(null);
 
     const handleAdd = () => {
         if (!formCustomer.name) {
@@ -66,12 +70,28 @@ const Customers: React.FC = () => {
         XLSX.writeFile(wb, `customers_${new Date().toISOString().slice(0, 10)}.xlsx`);
     };
 
-    const handlePayDebt = () => {
+    const handlePayDebt = async () => {
         if (!payModal.customer || payAmount <= 0) return;
-        updateCustomer({ ...payModal.customer, balance: payModal.customer.balance - payAmount });
-        addTransaction({ id: Date.now().toString(), type: 'income', category: 'debt_payment', amount: payAmount, date: new Date().toISOString(), description: `سداد دين من العميل ${payModal.customer.name}`, referenceId: payModal.customer.id });
-        setPayModal({ show: false });
-        setPayAmount(0);
+        setPayBusy(true);
+        try {
+            await collectCustomerBalance(payModal.customer.id, payAmount, payMethod, 'تحصيل من شاشة العملاء');
+            notify.success(language === 'ar' ? 'تم تحصيل المبلغ بنجاح' : 'Collected successfully');
+            setPayModal({ show: false });
+            setPayAmount(0);
+        } catch (err: any) {
+            notify.error(err?.message || 'تعذر التحصيل');
+        } finally {
+            setPayBusy(false);
+        }
+    };
+
+    const handleOpenStatement = async (c: Customer) => {
+        try {
+            const stmt = await getCustomerStatement(c.id);
+            setStatementModal(stmt);
+        } catch (err: any) {
+            notify.error(err?.message || 'تعذر تحميل كشف الحساب');
+        }
     };
 
     return (
@@ -199,8 +219,9 @@ const Customers: React.FC = () => {
                                     </td>
                                     <td className="p-5">
                                         <div className="flex justify-center gap-2">
-                                            <button onClick={() => setPayModal({ show: true, customer: c })} className="p-2.5 bg-background border border-cardAccent text-accentGreen rounded-lg hover:bg-accentGreen hover:text-white transition-all"><DollarSign size={14} /></button>
-                                            <button onClick={() => deleteCustomer(c.id)} className="p-2.5 bg-background border border-cardAccent text-red-500 rounded-lg hover:bg-red-500 hover:text-white transition-all"><Trash2 size={14} /></button>
+                                            <button onClick={() => handleOpenStatement(c)} title="كشف حساب" className="p-2.5 bg-background border border-cardAccent text-primary rounded-lg hover:bg-primary hover:text-background transition-all"><FileText size={14} /></button>
+                                            <button onClick={() => setPayModal({ show: true, customer: c })} title="تحصيل" className="p-2.5 bg-background border border-cardAccent text-accentGreen rounded-lg hover:bg-accentGreen hover:text-white transition-all"><DollarSign size={14} /></button>
+                                            <button onClick={() => deleteCustomer(c.id)} title="حذف" className="p-2.5 bg-background border border-cardAccent text-red-500 rounded-lg hover:bg-red-500 hover:text-white transition-all"><Trash2 size={14} /></button>
                                         </div>
                                     </td>
                                 </tr>
@@ -267,8 +288,42 @@ const Customers: React.FC = () => {
                                 <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">{t('amount')}</label>
                                 <input type="number" className="w-full p-5 bg-background border border-white/5 rounded-2xl text-white font-black text-2xl" value={payAmount} onChange={e => setPayAmount(Number(e.target.value))} />
                             </div>
-                            <button onClick={handlePayDebt} className="w-full bg-accentGreen text-background py-5 rounded-2xl font-black text-lg shadow-xl active:scale-95 transition-all">تأكيد السداد</button>
+                            <select className="w-full p-4 bg-background border border-white/5 rounded-2xl text-white font-bold" value={payMethod} onChange={e => setPayMethod(e.target.value as 'cash' | 'instapay')}>
+                                <option value="cash">نقدي (درج + خزينة)</option>
+                                <option value="instapay">InstaPay</option>
+                            </select>
+                            <button disabled={payBusy} onClick={handlePayDebt} className="w-full bg-accentGreen text-background py-5 rounded-2xl font-black text-lg shadow-xl active:scale-95 transition-all disabled:opacity-50">تأكيد التحصيل</button>
                             <button onClick={() => setPayModal({ show: false })} className="w-full text-secondary text-sm font-bold">إلغاء</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {statementModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-md p-6">
+                    <div className="bg-surface rounded-[32px] border border-white/10 w-full max-w-xl shadow-2xl p-8 space-y-4 max-h-[85vh] overflow-y-auto">
+                        <div className="flex justify-between items-center">
+                            <div>
+                                <h3 className="text-xl font-black text-white">كشف حساب: {statementModal.customer.name}</h3>
+                                <p className="text-xs text-secondary font-bold">الرصيد الحالي: {statementModal.customer.balance.toLocaleString()} {currency}</p>
+                            </div>
+                            <button onClick={() => setStatementModal(null)} className="text-secondary hover:text-white"><XCircle size={24} /></button>
+                        </div>
+                        <div className="space-y-2">
+                            {statementModal.entries.length === 0 ? (
+                                <p className="text-secondary text-sm font-bold">لا توجد حركات مسجلة</p>
+                            ) : statementModal.entries.map(e => (
+                                <div key={e.id} className="flex justify-between items-center p-3 bg-background rounded-xl border border-white/5 text-sm">
+                                    <div>
+                                        <p className="font-black text-white">{e.note || e.kind}</p>
+                                        <p className="text-[10px] text-secondary">{new Date(e.createdAt).toLocaleString('ar-EG')}</p>
+                                    </div>
+                                    <div className="text-left">
+                                        <p className={`font-black ${e.amount >= 0 ? 'text-red-400' : 'text-accentGreen'}`}>{e.amount >= 0 ? '+' : ''}{e.amount.toLocaleString()} {currency}</p>
+                                        <p className="text-[10px] text-secondary">الرصيد: {e.balanceAfter.toLocaleString()}</p>
+                                    </div>
+                                </div>
+                            ))}
                         </div>
                     </div>
                 </div>
