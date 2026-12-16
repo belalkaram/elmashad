@@ -7,6 +7,7 @@ import { startTestServer } from './helpers/server.mjs';
 import { startPgTestServer } from './helpers/pg.mjs';
 import { buildSalePayloadFromOrder } from '../core/salePayload.mjs';
 import { sendToTable, tabSignature, tabLines } from '../features/pos/tableTabs.ts';
+import { processQueueItems } from '../services/syncQueueLogic.mjs';
 
 const DRIVERS = [
   { name: 'SQLite', start: startTestServer },
@@ -295,4 +296,134 @@ for (const driver of DRIVERS) {
       await srv.stop();
     }
   });
+
+  test(`[${driver.name}] B1-R2-7, R2-8, R2-10, R2-11: idempotency outside tx, cashier shifts scoped, split removes billed lines (no paidItems), dine-in unified`, async () => {
+    const srv = await driver.start({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    try {
+      assert.equal((await srv.request('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'elmashad', password: 'TestAdmin!123' },
+      })).status, 200);
+
+      // B1-R2-7: First POST /api/sales fails 422 before tx or inside tx -> second valid POST /api/sales must succeed 200 (not 500 no such table)
+      const dev = await srv.request('/api/devices/register', { method: 'POST', body: { deviceKey: crypto.randomUUID(), label: 'R2-7-POS' } });
+      const code = dev.json.code;
+      const badSale = await srv.request('/api/sales', {
+        method: 'POST',
+        body: { id: crypto.randomUUID(), orderNumber: `${code}-000001`, shiftId: 'missing-shift', payment: { method: 'cash', received: 10 }, lines: [{ menuItemId: 'missing', quantity: 1 }] },
+      });
+      assert.equal(badSale.status, 422);
+
+      // Create menu + cashier + shifts
+      assert.equal((await srv.request('/api/menu', {
+        method: 'POST',
+        body: { id: 'r210-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 18, cost: 3, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] },
+      })).status, 200);
+      assert.equal((await srv.request('/api/menu', {
+        method: 'POST',
+        body: { id: 'r210-steak', nameAr: 'ستيك', nameEn: 'Steak', basePrice: 90, cost: 40, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] },
+      })).status, 200);
+      assert.equal((await srv.request('/api/employees', {
+        method: 'POST',
+        body: { id: 'r28-emp', nameAr: 'كاشير 8', nameEn: 'Cashier 8', role: 'cashier', username: 'r28cash', password: 'Pass123!8', phone: '0108', salary: 3000, active: true },
+      })).status, 200);
+
+      const adminSh = crypto.randomUUID();
+      assert.equal((await srv.request('/api/shifts/open', { method: 'POST', body: { id: adminSh, startBalance: 100 } })).status, 200);
+
+      // B1-R2-10 & R2-11: Open table with 1x Tea (18) + 1x Steak (90), split-pay 1x Tea while sending bogus paidItems -> only Tea is removed; type === 'dine-in'
+      const teaLine = { id: 'r210-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 18, quantity: 1, selectedAddons: [], notes: '', totalItemPrice: 18 };
+      const steakLine = { id: 'r210-steak', nameAr: 'ستيك', nameEn: 'Steak', basePrice: 90, quantity: 1, selectedAddons: [], notes: '', totalItemPrice: 90 };
+      const tOpen = sendToTable({ id: 't-r210', name: 'T-210', capacity: 4, status: 'available' }, [teaLine, steakLine], new Date().toISOString(), 'b-210').value;
+      assert.equal((await srv.request('/api/tables', { method: 'POST', body: tOpen })).status, 200);
+
+      const splitPayload = buildSalePayloadFromOrder({
+        id: crypto.randomUUID(),
+        orderNumber: `${code}-000002`,
+        source: 'split',
+        type: 'dine-in',
+        tableId: 't-r210',
+        tableName: 'T-210',
+        tableSignature: tabSignature(tOpen),
+        tableSplit: true,
+        paymentMethod: 'cash',
+        amountReceived: 18,
+        items: [teaLine],
+      }, adminSh);
+      assert.equal('paidItems' in (splitPayload.table || {}), false, 'buildSalePayloadFromOrder must not send paidItems');
+      assert.equal(splitPayload.orderType, 'dine-in');
+
+      // Inject bogus paidItems in raw body to verify server ignores it and removes billed lines only
+      const splitRes = await srv.request('/api/sales', {
+        method: 'POST',
+        body: { ...splitPayload, table: { ...splitPayload.table, paidItems: [steakLine] } },
+      });
+      assert.equal(splitRes.status, 200);
+      assert.equal(splitRes.json.type, 'dine-in');
+
+      const tblAfterSplit = (await srv.request('/api/tables')).json.find(t => t.id === 't-r210');
+      const rem = tabLines(tblAfterSplit);
+      assert.equal(rem.length, 1);
+      assert.equal(rem[0].id, 'r210-steak', 'Server must remove billed Tea, not bogus paidItems Steak');
+
+      // B1-R2-8: Cashier GET /api/shifts and GET /api/sync/pull only return own shifts
+      assert.equal((await srv.request('/api/auth/login', { method: 'POST', body: { username: 'r28cash', password: 'Pass123!8' } })).status, 200);
+      const cashSh = crypto.randomUUID();
+      assert.equal((await srv.request('/api/shifts/open', { method: 'POST', body: { id: cashSh, startBalance: 50 } })).status, 200);
+      const cashShifts = await srv.request('/api/shifts');
+      assert.deepEqual(cashShifts.json.map(s => s.id), [cashSh]);
+      const cashPull = await srv.request('/api/sync/pull');
+      assert.deepEqual(cashPull.json.shifts.map(s => s.id), [cashSh]);
+    } finally {
+      await srv.stop();
+    }
+  });
 }
+
+test('B1-R2-8 UI, R2-9 queue owner, R2-12 once-only migration & engines', () => {
+  // R2-8: POS.tsx & Layout.tsx must not display expected balance before actual balance input
+  const posSrc = fs.readFileSync(path.resolve('pages/POS.tsx'), 'utf8');
+  const layoutSrc = fs.readFileSync(path.resolve('components/Layout.tsx'), 'utf8');
+  assert.equal(/activeShift\.startBalance\s*\+\s*activeShift\.totalSales/.test(posSrc), false, 'POS.tsx must not show expected balance before blind close');
+  assert.equal(/activeShift\.startBalance\s*\+\s*activeShift\.totalSales/.test(layoutSrc), false, 'Layout.tsx must not show expected balance before blind close');
+
+  // R2-12: schema_migrations guard for d3_legacy_open_shifts & engines.node >= 22.12.0
+  const d3Src = fs.readFileSync(path.resolve('server/lib/d3Schema.js'), 'utf8');
+  assert.match(d3Src, /d3_legacy_open_shifts/);
+  const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
+  assert.equal(pkg.engines?.node, '>=22.12.0');
+});
+
+test('B1-R2-9: queued sale waits for its ownerUserId when another cashier is logged in', async () => {
+  const storeMap = new Map([
+    ['sq-c1', {
+      id: 'sq-c1',
+      recordKey: 'sales:o1',
+      entity: 'sales',
+      operation: 'create',
+      ownerUserId: 'usr-c1',
+      timestamp: 100,
+      retries: 0,
+      status: 'pending',
+      data: { id: 'o1' },
+    }],
+  ]);
+  const store = {
+    all: () => Array.from(storeMap.values()),
+    save: async (it) => { storeMap.set(it.id, it); },
+    remove: async (id) => { storeMap.delete(id); },
+  };
+
+  let execCalls = 0;
+  // Another cashier (usr-c2) drains queue -> must skip usr-c1 item without 403 / needs_review
+  const rOther = await processQueueItems(store.all(), async () => { execCalls += 1; }, store, { userId: 'usr-c2', role: 'cashier' });
+  assert.equal(execCalls, 0);
+  assert.equal(store.all().length, 1);
+  assert.equal(store.all()[0].status, 'pending');
+  assert.equal(rOther.needsReviewCount, 0);
+
+  // Owner (usr-c1) drains queue -> executes and removes
+  await processQueueItems(store.all(), async () => { execCalls += 1; }, store, { userId: 'usr-c1', role: 'cashier' });
+  assert.equal(execCalls, 1);
+  assert.equal(store.all().length, 0);
+});

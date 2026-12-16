@@ -1,28 +1,50 @@
 const { query, withTransaction } = require('../db');
 const { ensureColumns } = require('../columns');
+const { ensureRequestLog } = require('./idempotency');
 
 let readyPromise = null;
 
 async function migrateLegacyOpenShifts() {
-  const { rows: users } = await query('SELECT id, username, name, employee_id FROM app_users');
-  if (!users.length) return;
-  const userIds = new Set(users.map(u => u.id));
-  const { rows: openShifts } = await query("SELECT id, user_id, user_name FROM shifts WHERE status='open'");
-  for (const sh of openShifts) {
-    if (sh.user_id && userIds.has(sh.user_id)) continue;
-    const raw = String(sh.user_id || sh.user_name || '').trim().toLowerCase();
-    const match = users.find(u =>
-      String(u.username || '').toLowerCase() === raw ||
-      String(u.name || '').toLowerCase() === raw ||
-      String(u.employee_id || '').toLowerCase() === raw
-    );
-    const targetId = match ? match.id : (userIds.has('usr-owner') ? 'usr-owner' : null);
-    if (!targetId) continue;
-    const conflict = await query("SELECT id FROM shifts WHERE user_id=$1 AND status='open' AND id<>$2", [targetId, sh.id]);
-    if (conflict.rows.length === 0) {
-      await query('UPDATE shifts SET user_id=$2 WHERE id=$1', [sh.id, targetId]);
+  await withTransaction(async tx => {
+    const done = await tx.query("SELECT 1 FROM schema_migrations WHERE key='d3_legacy_open_shifts'");
+    if (done.rows.length > 0) return;
+    const { rows: users } = await tx.query('SELECT id, username, name, employee_id FROM app_users');
+    if (users.length > 0) {
+      const userIds = new Set(users.map(u => u.id));
+      const { rows: openShifts } = await tx.query("SELECT id, user_id, user_name FROM shifts WHERE status='open'");
+      for (const sh of openShifts) {
+        if (sh.user_id && userIds.has(sh.user_id)) continue;
+        const raw = String(sh.user_id || sh.user_name || '').trim().toLowerCase();
+        const match = users.find(u =>
+          String(u.username || '').toLowerCase() === raw ||
+          String(u.name || '').toLowerCase() === raw ||
+          String(u.employee_id || '').toLowerCase() === raw
+        );
+        const targetId = match ? match.id : (userIds.has('usr-owner') ? 'usr-owner' : null);
+        if (!targetId) continue;
+        const conflict = await tx.query("SELECT id FROM shifts WHERE user_id=$1 AND status='open' AND id<>$2", [targetId, sh.id]);
+        if (conflict.rows.length === 0) {
+          await tx.query('UPDATE shifts SET user_id=$2 WHERE id=$1', [sh.id, targetId]);
+        }
+      }
     }
-  }
+    await tx.query(
+      "INSERT INTO schema_migrations (key, applied_at, meta) VALUES ('d3_legacy_open_shifts', $1, '{}') ON CONFLICT (key) DO NOTHING",
+      [new Date().toISOString()]
+    );
+  });
+}
+
+async function migrateDineInOrderType() {
+  await withTransaction(async tx => {
+    const done = await tx.query("SELECT 1 FROM schema_migrations WHERE key='unify_dine_in_order_type'");
+    if (done.rows.length > 0) return;
+    await tx.query("UPDATE orders SET type='dine-in' WHERE type='dine_in'");
+    await tx.query(
+      "INSERT INTO schema_migrations (key, applied_at, meta) VALUES ('unify_dine_in_order_type', $1, '{}') ON CONFLICT (key) DO NOTHING",
+      [new Date().toISOString()]
+    );
+  });
 }
 
 async function ensureD3Schema() {
@@ -95,14 +117,13 @@ async function ensureD3Schema() {
 
       await migrateD3Legacy();
       await migrateQ3ZeroTaxService();
+      await migrateDineInOrderType();
       await migrateLegacyOpenShifts();
+      await ensureRequestLog();
     })().catch(err => {
       readyPromise = null;
       throw err;
     });
-  } else {
-    await readyPromise;
-    await migrateLegacyOpenShifts().catch(() => {});
   }
   return readyPromise;
 }

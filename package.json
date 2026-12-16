@@ -1,6 +1,9 @@
 {
   "name": "elmashad-cafe-pos",
   "version": "3.0.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "description": "M4D CAFE POS and Inventory Management System — Express + Neon PostgreSQL backend",
   "scripts": {
     "dev": "vite",
