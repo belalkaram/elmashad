@@ -45,6 +45,12 @@ CREATE TABLE IF NOT EXISTS orders (
   table_id VARCHAR(100),
   table_name VARCHAR(100),
   order_number VARCHAR(100),
+  void_reason TEXT,
+  voided_at TIMESTAMPTZ,
+  voided_by VARCHAR(100),
+  cost_total DECIMAL(12,2) DEFAULT 0,
+  business_date VARCHAR(20),
+  source VARCHAR(30) DEFAULT 'pos',
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -108,6 +114,12 @@ CREATE TABLE IF NOT EXISTS purchases (
   payment_method VARCHAR(30),
   notes TEXT,
   performed_by JSONB,
+  account VARCHAR(20) DEFAULT 'cash',
+  shift_id VARCHAR(100),
+  order_id VARCHAR(100),
+  reversal_of VARCHAR(100),
+  is_legacy BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -120,6 +132,12 @@ CREATE TABLE IF NOT EXISTS treasury_transactions (
   description TEXT,
   reference_id VARCHAR(100),
   performed_by JSONB,
+  account VARCHAR(20) DEFAULT 'cash',
+  shift_id VARCHAR(100),
+  order_id VARCHAR(100),
+  reversal_of VARCHAR(100),
+  is_legacy BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -174,8 +192,37 @@ CREATE TABLE IF NOT EXISTS shifts (
   end_balance DECIMAL(12,2),
   expected_balance DECIMAL(12,2),
   total_sales DECIMAL(12,2) DEFAULT 0,
+  net_sales DECIMAL(12,2) DEFAULT 0,
+  variance DECIMAL(12,2),
+  modified_after_close BOOLEAN DEFAULT FALSE,
   status VARCHAR(20) DEFAULT 'open',
   updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_shifts_one_open_per_user ON shifts (user_id) WHERE status = 'open';
+
+CREATE TABLE IF NOT EXISTS cash_movements (
+  id VARCHAR(100) PRIMARY KEY,
+  shift_id VARCHAR(100) NOT NULL,
+  kind VARCHAR(30) NOT NULL,
+  amount DECIMAL(12,2) NOT NULL,
+  reference_id VARCHAR(100),
+  note TEXT,
+  user_id VARCHAR(100),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS party_ledger (
+  id VARCHAR(100) PRIMARY KEY,
+  party_type VARCHAR(20) NOT NULL,
+  party_id VARCHAR(100) NOT NULL,
+  kind VARCHAR(30) NOT NULL,
+  amount DECIMAL(12,2) NOT NULL,
+  balance_after DECIMAL(12,2) NOT NULL,
+  reference_id VARCHAR(100),
+  note TEXT,
+  user_id VARCHAR(100),
+  created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS tables (

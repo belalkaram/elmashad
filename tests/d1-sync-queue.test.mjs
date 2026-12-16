@@ -131,6 +131,9 @@ test('D1 Exit Gate 3: 5 offline orders flush cleanly to server with zero duplica
     });
     const code = dev.json.code;
 
+    const shiftRes = await srv.request('/api/shifts/open', { method: 'POST', body: { id: 'sh-d1-g3', startBalance: 0 } });
+    assert.equal(shiftRes.status, 200);
+
     const queued = [];
     for (let i = 1; i <= 5; i++) {
       queued.push({
@@ -141,15 +144,11 @@ test('D1 Exit Gate 3: 5 offline orders flush cleanly to server with zero duplica
         data: {
           id: crypto.randomUUID(),
           orderNumber: `${code}-${String(i).padStart(6, '0')}`,
-          items: [{ id: 'menu-001', name: 'Tea', price: 15, quantity: 1 }],
-          subtotal: 15,
-          discount: 0,
-          tax: 0,
-          serviceCharge: 0,
-          total: 15,
-          paymentMethod: 'cash',
-          type: 'takeaway',
-          status: 'completed',
+          source: 'pos',
+          lines: [{ menuItemId: 'menu-001', quantity: 1, unitPriceShown: 25 }],
+          payment: { method: 'cash', received: 25 },
+          orderType: 'takeaway',
+          shiftId: 'sh-d1-g3',
           createdAt: new Date().toISOString(),
         },
         timestamp: i,
@@ -175,7 +174,7 @@ test('D1 Exit Gate 3: 5 offline orders flush cleanly to server with zero duplica
     const flush = await processQueueItems(
       store.all(),
       async it => {
-        const res = await srv.request('/api/orders', { method: 'POST', body: it.data });
+        const res = await srv.request('/api/sales', { method: 'POST', body: it.data });
         if (!res.ok) {
           const err = new Error(res.text);
           err.status = res.status;
@@ -253,31 +252,22 @@ test('D1-R1-3: deleting an unsent queued order cancels its pending create so it 
   }
 });
 
-test('D1-R1-3: updating a queued order enqueues update behind create so update reaches server', async () => {
+test('D1-R1-3: updating a queued record enqueues update behind create so update reaches server', async () => {
   const srv = await startTestServer();
   try {
     await srv.loginAs('admin');
-    const orderId = crypto.randomUUID();
+    const custId = crypto.randomUUID();
     const store = makeMemoryStore([
       {
         id: 'sq-create-2',
-        recordKey: `orders:${orderId}`,
-        entity: 'orders',
+        recordKey: `customers:${custId}`,
+        entity: 'customers',
         operation: 'create',
         data: {
-          id: orderId,
-          orderNumber: '01-000034',
-          items: [],
-          subtotal: 40,
-          discount: 0,
-          tax: 0,
-          serviceCharge: 0,
-          total: 40,
-          paymentMethod: 'cash',
-          type: 'takeaway',
-          status: 'completed',
-          customerName: 'Initial',
-          createdAt: new Date().toISOString(),
+          id: custId,
+          name: 'Initial Customer',
+          phone: '01011112222',
+          balance: 0,
         },
         timestamp: 1,
         retries: 0,
@@ -287,7 +277,7 @@ test('D1-R1-3: updating a queued order enqueues update behind create so update r
 
     await applyMutationToQueue(
       store.all(),
-      { entity: 'orders', operation: 'update', data: { id: orderId, customerName: 'Updated' } },
+      { entity: 'customers', operation: 'update', data: { id: custId, name: 'Updated Customer', phone: '01011112222' } },
       store,
       new Set()
     );
@@ -298,8 +288,8 @@ test('D1-R1-3: updating a queued order enqueues update behind create so update r
       store.all(),
       async it => {
         const res = it.operation === 'create'
-          ? await srv.request('/api/orders', { method: 'POST', body: it.data })
-          : await srv.request(`/api/orders/${it.data.id}`, { method: 'PUT', body: it.data });
+          ? await srv.request('/api/customers', { method: 'POST', body: it.data })
+          : await srv.request(`/api/customers/${it.data.id}`, { method: 'PUT', body: it.data });
         if (!res.ok) {
           const err = new Error(res.text);
           err.status = res.status;
@@ -310,8 +300,8 @@ test('D1-R1-3: updating a queued order enqueues update behind create so update r
     );
 
     assert.equal(store.all().length, 0);
-    const list = await srv.request('/api/orders');
-    assert.equal(list.json.find(o => o.id === orderId)?.customerName, 'Updated');
+    const list = await srv.request('/api/customers');
+    assert.equal(list.json.find(c => c.id === custId)?.name, 'Updated Customer');
   } finally {
     await srv.stop();
   }
@@ -476,6 +466,9 @@ test('D1-R2-4: only ORDER_NUMBER_CONFLICT allows reassigning, and reassignQueued
 
     const oldId = crypto.randomUUID();
     const newId = crypto.randomUUID();
+    const shiftRes = await srv.request('/api/shifts/open', { method: 'POST', body: { id: 'sh-d1-r24', startBalance: 0 } });
+    assert.equal(shiftRes.status, 200);
+
     const store = makeMemoryStore([
       {
         id: 'sq-o-create',
@@ -485,16 +478,11 @@ test('D1-R2-4: only ORDER_NUMBER_CONFLICT allows reassigning, and reassignQueued
         data: {
           id: oldId,
           orderNumber: '01-000001',
-          items: [],
-          subtotal: 30,
-          discount: 0,
-          tax: 0,
-          serviceCharge: 0,
-          total: 30,
-          paymentMethod: 'cash',
-          type: 'takeaway',
-          status: 'completed',
-          customerName: 'Before',
+          source: 'pos',
+          lines: [{ menuItemId: 'menu-001', quantity: 1, unitPriceShown: 25 }],
+          payment: { method: 'cash', received: 25 },
+          orderType: 'takeaway',
+          shiftId: 'sh-d1-r24',
           createdAt: new Date().toISOString(),
         },
         timestamp: 1,
@@ -504,21 +492,11 @@ test('D1-R2-4: only ORDER_NUMBER_CONFLICT allows reassigning, and reassignQueued
         lastCode: 'ORDER_NUMBER_CONFLICT',
       },
       {
-        id: 'sq-o-update',
-        recordKey: `orders:${oldId}`,
-        entity: 'orders',
-        operation: 'update',
-        data: { id: oldId, customerName: 'After' },
-        timestamp: 2,
-        retries: 0,
-        status: 'pending',
-      },
-      {
         id: 'sq-t-create',
         recordKey: 'treasury:t1',
         entity: 'treasury',
         operation: 'create',
-        data: { id: 't1', type: 'income', category: 'sales', amount: 30, date: new Date().toISOString(), description: 'Order #01-000001', referenceId: oldId },
+        data: { id: 't1', type: 'income', category: 'sales', amount: 25, date: new Date().toISOString(), description: 'Order #01-000001', referenceId: oldId },
         timestamp: 3,
         retries: 0,
         status: 'pending',
@@ -528,14 +506,12 @@ test('D1-R2-4: only ORDER_NUMBER_CONFLICT allows reassigning, and reassignQueued
     const res = await reassignQueuedOrderId(store.all(), 'sq-o-create', newId, '01-000099', store);
     assert.equal(res.oldOrderId, oldId);
 
-    // Flush to real server: create + update + treasury should all succeed on newId
+    // Flush to real server: create sale + treasury should succeed on newId
     await processQueueItems(
       store.all(),
       async it => {
         const r = it.entity === 'orders'
-          ? (it.operation === 'create'
-            ? await srv.request('/api/orders', { method: 'POST', body: it.data })
-            : await srv.request(`/api/orders/${it.data.id}`, { method: 'PUT', body: it.data }))
+          ? await srv.request('/api/sales', { method: 'POST', body: it.data })
           : await srv.request('/api/treasury', { method: 'POST', body: it.data });
         if (!r.ok) {
           const err = new Error(r.text);
@@ -551,7 +527,6 @@ test('D1-R2-4: only ORDER_NUMBER_CONFLICT allows reassigning, and reassignQueued
     const saved = ordersList.json.find(o => o.id === newId);
     assert.ok(saved);
     assert.equal(saved.orderNumber, '01-000099');
-    assert.equal(saved.customerName, 'After');
   } finally {
     await srv.stop();
   }

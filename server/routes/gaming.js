@@ -13,7 +13,7 @@ const toSession = r => ({
   durationMinutes: r.duration_minutes,
   totalAmount: r.total_amount ? parseFloat(r.total_amount) : undefined,
   status: r.status, customerId: r.customer_id, customerName: r.customer_name,
-  paymentMethod: r.payment_method, notes: r.notes
+  paymentMethod: r.payment_method === 'card' ? 'instapay' : r.payment_method, notes: r.notes
 });
 
 router.get('/devices', async (_req, res, next) => {
@@ -68,7 +68,7 @@ router.post('/sessions', async (req, res, next) => {
        ON CONFLICT (id) DO UPDATE SET status=$10, end_time=$7, duration_minutes=$8, total_amount=$9, payment_method=$13, updated_at=NOW()`,
       [d.id, d.deviceId, d.deviceName, d.deviceType, d.hourlyRate||0,
        d.startTime, d.endTime||null, d.durationMinutes||null, d.totalAmount??null,
-       d.status||'active', d.customerId||null, d.customerName||null, d.paymentMethod||null, d.notes||null]
+       d.status||'active', d.customerId||null, d.customerName||null, d.paymentMethod === 'card' ? 'instapay' : (d.paymentMethod||null), d.notes||null]
     );
     res.json(req.body);
   } catch (e) { next(e); }

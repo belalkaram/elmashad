@@ -5,8 +5,9 @@ const { query } = require('./db');
 const done = new Map();
 
 function ensureColumns(table, columns) {
-  if (!done.has(table)) {
-    done.set(table, (async () => {
+  const key = `${table}:${Object.keys(columns).sort().join(',')}`;
+  if (!done.has(key)) {
+    done.set(key, (async () => {
       for (const [name, type] of Object.entries(columns)) {
         const exists = () => query(`SELECT ${name} FROM ${table} LIMIT 1`);
         try {
@@ -19,9 +20,9 @@ function ensureColumns(table, columns) {
           }
         }
       }
-    })().catch(err => { done.delete(table); throw err; }));
+    })().catch(err => { done.delete(key); throw err; }));
   }
-  return done.get(table);
+  return done.get(key);
 }
 
 module.exports = { ensureColumns };

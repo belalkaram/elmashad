@@ -44,124 +44,104 @@ test('startTestServer boots on temporary SQLite and cleans up on stop', async ()
   assert.equal(cleanedUp, true, 'temp directory should be deleted after stop()');
 });
 
-test('C1: posting a new order with an existing id must not overwrite the old order', async () => {
+test('C1: posting a new sale with an existing id must not overwrite the old order', async () => {
   const srv = await startTestServer();
   try {
     await srv.loginAs('admin');
-    const first = await srv.request('/api/orders', {
+    const shiftRes = await srv.request('/api/shifts/open', { method: 'POST', body: { id: 'sh-c1', startBalance: 0 } });
+    assert.equal(shiftRes.status, 200);
+
+    const first = await srv.request('/api/sales', {
       method: 'POST',
       body: {
-        id: '1',
-        items: [{ id: 'item-1', name: 'Tea', price: 10, quantity: 1 }],
-        subtotal: 10,
-        discount: 0,
-        tax: 0,
-        serviceCharge: 0,
-        total: 10,
-        paymentMethod: 'cash',
-        type: 'takeaway',
-        status: 'completed',
+        id: 'sale-c1-1',
+        orderNumber: '01-000001',
+        lines: [{ menuItemId: 'menu-001', quantity: 1, unitPriceShown: 25 }],
+        payment: { method: 'cash', received: 25 },
+        orderType: 'takeaway',
+        shiftId: 'sh-c1',
         createdAt: '2026-01-01T10:00:00.000Z',
       },
     });
     assert.equal(first.status, 200);
 
-    const second = await srv.request('/api/orders', {
+    const second = await srv.request('/api/sales', {
       method: 'POST',
       body: {
-        id: '1',
-        items: [{ id: 'item-2', name: 'Coffee', price: 99, quantity: 1 }],
-        subtotal: 99,
-        discount: 0,
-        tax: 0,
-        serviceCharge: 0,
-        total: 99,
-        paymentMethod: 'cash',
-        type: 'takeaway',
-        status: 'completed',
+        id: 'sale-c1-1',
+        orderNumber: '01-000001',
+        lines: [{ menuItemId: 'menu-002', quantity: 2, unitPriceShown: 35 }],
+        payment: { method: 'cash', received: 70 },
+        orderType: 'takeaway',
+        shiftId: 'sh-c1',
         createdAt: '2026-01-02T10:00:00.000Z',
       },
     });
-    assert.equal(second.status, 409, 'duplicate order id with different content must be rejected with 409');
+    assert.equal(second.status, 409, 'duplicate sale id with different content must be rejected with 409');
 
     const list = await srv.request('/api/orders');
     assert.equal(list.status, 200);
-    const saved = list.json.find(o => o.id === '1');
-    assert.equal(saved.total, 10, 'original order total must remain intact');
+    const saved = list.json.find(o => o.id === 'sale-c1-1');
+    assert.equal(saved.total, 25, 'original order total must remain intact');
   } finally {
     await srv.stop();
   }
 });
 
-test('B4: deleting an order must also remove or reverse its treasury transaction', { todo: 'B4 — fixed in D3' }, async () => {
+test('B4: voiding a sale reverses its treasury transaction', async () => {
   const srv = await startTestServer();
   try {
     await srv.loginAs('admin');
-    const orderRes = await srv.request('/api/orders', {
+    const shiftRes = await srv.request('/api/shifts/open', { method: 'POST', body: { id: 'sh-b4', startBalance: 0 } });
+    assert.equal(shiftRes.status, 200);
+
+    const saleRes = await srv.request('/api/sales', {
       method: 'POST',
       body: {
         id: 'ord-b4-1',
-        items: [{ id: 'item-1', name: 'Tea', price: 50, quantity: 1 }],
-        subtotal: 50,
-        discount: 0,
-        tax: 0,
-        serviceCharge: 0,
-        total: 50,
-        paymentMethod: 'cash',
-        type: 'takeaway',
-        status: 'completed',
+        orderNumber: '01-000002',
+        lines: [{ menuItemId: 'menu-001', quantity: 2, unitPriceShown: 25 }],
+        payment: { method: 'cash', received: 50 },
+        orderType: 'takeaway',
+        shiftId: 'sh-b4',
       },
     });
-    assert.equal(orderRes.status, 200);
+    assert.equal(saleRes.status, 200);
 
-    const trRes = await srv.request('/api/treasury', {
+    const voidRes = await srv.request('/api/sales/ord-b4-1/void', {
       method: 'POST',
-      body: {
-        id: 'tr-b4-1',
-        type: 'income',
-        category: 'sales',
-        amount: 50,
-        date: '2026-01-01T10:00:00.000Z',
-        description: 'Order ord-b4-1',
-        referenceId: 'ord-b4-1',
-      },
+      body: { reason: 'مرتجع اختبار', restock: false, shiftId: 'sh-b4' },
     });
-    assert.equal(trRes.status, 200);
+    assert.equal(voidRes.status, 200);
 
-    const delRes = await srv.request('/api/orders/ord-b4-1', { method: 'DELETE' });
-    assert.equal(delRes.status, 200);
-
-    const treasuryList = await srv.request('/api/treasury');
-    assert.equal(treasuryList.status, 200);
-    const leftover = treasuryList.json.filter(t => t.referenceId === 'ord-b4-1');
-    assert.equal(leftover.length, 0, 'treasury transaction for deleted order must not remain');
+    const sumRes = await srv.request('/api/treasury/summary');
+    assert.equal(sumRes.status, 200);
+    assert.equal(sumRes.json.cashBalance, 0, 'treasury cash balance must net to 0 after void');
   } finally {
     await srv.stop();
   }
 });
 
-test('B15a: server must reject negative order total', async () => {
+test('B15a: server must reject negative quantity/discount on sale', async () => {
   const srv = await startTestServer();
   try {
     await srv.loginAs('admin');
-    const negOrder = await srv.request('/api/orders', {
+    const shiftRes = await srv.request('/api/shifts/open', { method: 'POST', body: { id: 'sh-b15', startBalance: 0 } });
+    assert.equal(shiftRes.status, 200);
+
+    const negOrder = await srv.request('/api/sales', {
       method: 'POST',
       body: {
         id: 'ord-b15-neg',
-        items: [],
-        subtotal: -999,
-        discount: 0,
-        tax: 0,
-        serviceCharge: 0,
-        total: -999,
-        paymentMethod: 'cash',
-        type: 'takeaway',
-        status: 'completed',
+        lines: [{ menuItemId: 'menu-001', quantity: -1 }],
+        payment: { method: 'cash', received: 0 },
+        orderType: 'takeaway',
+        shiftId: 'sh-b15',
       },
     });
     assert.ok(
       negOrder.status === 400 || negOrder.status === 422,
-      `negative total must be rejected with 400 or 422, got ${negOrder.status}`
+      `negative quantity must be rejected with 400 or 422, got ${negOrder.status}`
     );
   } finally {
     await srv.stop();

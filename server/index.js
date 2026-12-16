@@ -39,6 +39,8 @@ app.use('/api/categories', require('./routes/categories'));
 app.use('/api/menu', require('./routes/menu'));
 const ordersRouter = require('./routes/orders');
 app.use('/api/orders', ordersRouter);
+app.use('/api/sales', require('./routes/sales'));
+app.use('/api/cash', require('./routes/cash'));
 app.use('/api/warehouses', require('./routes/warehouses'));
 app.use('/api/inventory', require('./routes/inventory'));
 app.use('/api/stock-movements', require('./routes/stockMovements'));

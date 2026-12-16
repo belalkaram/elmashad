@@ -1,0 +1,612 @@
+const crypto = require('crypto');
+const router = require('express').Router();
+const { withTransaction } = require('../db');
+const { HttpError } = require('../lib/authCore');
+const { toPiasters, fromPiasters, addMoney, subMoney, mulMoney, roundMoney } = require('../lib/money');
+const { requireString, optionalString, requireArray, requirePositiveNumber, requireEnum } = require('../lib/validate');
+const { withIdempotency } = require('../lib/idempotency');
+const { writeAudit } = require('../lib/userAuth');
+const { ensureD3Schema } = require('../lib/d3Schema');
+
+const parseJson = (v, fallback) => {
+  if (v == null) return fallback;
+  if (typeof v === 'string') {
+    try { return JSON.parse(v); } catch { return fallback; }
+  }
+  return v;
+};
+
+function isUniqueViolation(err) {
+  const msg = String(err?.message || '');
+  return (
+    err?.code === '23505' ||
+    err?.code === 'SQLITE_CONSTRAINT_PRIMARYKEY' ||
+    err?.code === 'SQLITE_CONSTRAINT_UNIQUE' ||
+    msg.includes('UNIQUE constraint failed') ||
+    msg.includes('duplicate key value')
+  );
+}
+
+async function recalcShiftStats(tx, shiftId) {
+  const { rows: shiftRows } = await tx.query('SELECT * FROM shifts WHERE id=$1', [shiftId]);
+  const shift = shiftRows[0];
+  if (!shift) return null;
+
+  const { rows: salesRows } = await tx.query(
+    "SELECT COALESCE(SUM(total), 0) AS total FROM orders WHERE shift_id=$1 AND status='completed'",
+    [shiftId]
+  );
+  const netSales = roundMoney(parseFloat(salesRows[0]?.total || 0));
+
+  if (shift.status === 'closed') {
+    const { rows: movRows } = await tx.query(
+      'SELECT COALESCE(SUM(amount), 0) AS total FROM cash_movements WHERE shift_id=$1',
+      [shiftId]
+    );
+    const expected = roundMoney(parseFloat(shift.start_balance || 0) + parseFloat(movRows[0]?.total || 0));
+    const endBal = shift.end_balance !== null ? parseFloat(shift.end_balance) : expected;
+    const variance = roundMoney(endBal - expected);
+    await tx.query(
+      `UPDATE shifts SET total_sales=$2, net_sales=$2, expected_balance=$3, variance=$4, modified_after_close=$5, updated_at=NOW() WHERE id=$1`,
+      [shiftId, netSales, expected, variance, true]
+    );
+  } else {
+    await tx.query(
+      'UPDATE shifts SET total_sales=$2, net_sales=$2, updated_at=NOW() WHERE id=$1',
+      [shiftId, netSales]
+    );
+  }
+  return netSales;
+}
+
+router.post('/', async (req, res, next) => {
+  try {
+    await ensureD3Schema();
+    const d = req.body || {};
+    const id = requireString(d.id || crypto.randomUUID(), 'id');
+    const orderNumber = requireString(d.orderNumber || id, 'orderNumber');
+    const source = requireEnum(d.source || 'pos', 'source', ['pos', 'table', 'split', 'gaming']);
+    const orderType = requireEnum(d.orderType || (source === 'gaming' ? 'gaming' : 'takeaway'), 'orderType', ['takeaway', 'dine_in', 'delivery', 'gaming']);
+    const paymentMethod = requireEnum(d.payment?.method, 'payment.method', ['cash', 'instapay', 'credit']);
+    const shiftId = requireString(d.shiftId, 'shiftId');
+    const customerId = paymentMethod === 'credit'
+      ? requireString(d.customerId, 'customerId')
+      : optionalString(d.customerId, 'customerId', { max: 100 });
+    const createdAt = optionalString(d.createdAt, 'createdAt', { max: 64 }) || new Date().toISOString();
+    const isOfflineLate = (Date.now() - new Date(createdAt).getTime()) > 120_000;
+
+    const result = await withTransaction(async tx => {
+      return withIdempotency(tx, { id: `sale:${id}`, kind: 'sales.create', payload: d }, async () => {
+        // Check orderNumber collision
+        const numCheck = await tx.query('SELECT id FROM orders WHERE order_number=$1 AND id != $2', [orderNumber, id]);
+        if (numCheck.rows.length > 0) {
+          throw new HttpError(409, 'ORDER_NUMBER_CONFLICT', 'رقم الفاتورة مستخدم بالفعل', { orderNumber });
+        }
+
+        // Lock shift
+        const shiftRes = await tx.query('SELECT * FROM shifts WHERE id=$1 FOR UPDATE', [shiftId]);
+        if (!shiftRes.rows.length) {
+          throw new HttpError(422, 'VALIDATION', 'الوردية غير موجودة', { shiftId: 'غير موجودة' });
+        }
+
+        // Lock customer if credit or customerId provided
+        let customerRow = null;
+        if (customerId) {
+          const custRes = await tx.query('SELECT * FROM customers WHERE id=$1 FOR UPDATE', [customerId]);
+          if (!custRes.rows.length) {
+            throw new HttpError(422, 'VALIDATION', 'العميل غير موجود', { customerId: 'غير موجود' });
+          }
+          customerRow = custRes.rows[0];
+        }
+
+        let orderItems = [];
+        let subtotal = 0;
+        let discount = roundMoney(Number(d.discount || 0));
+        if (discount < 0) throw new HttpError(422, 'VALIDATION', 'الخصم لا يمكن أن يكون سالبًا', { discount: 'سالب' });
+        let tax = 0;
+        let serviceCharge = 0;
+        let total = 0;
+        let offlinePriceOverrides = [];
+
+        if (source === 'gaming') {
+          const gamingSessionId = requireString(d.gamingSessionId, 'gamingSessionId');
+          const gsRes = await tx.query('SELECT * FROM gaming_sessions WHERE id=$1 FOR UPDATE', [gamingSessionId]);
+          const gs = gsRes.rows[0];
+          if (!gs) {
+            throw new HttpError(422, 'VALIDATION', 'جلسة اللعب غير موجودة', { gamingSessionId: 'غير موجودة' });
+          }
+          const endTime = d.endTime ? new Date(d.endTime) : new Date(createdAt);
+          const startTime = new Date(gs.start_time);
+          const durationMinutes = Math.max(1, Math.ceil((endTime.getTime() - startTime.getTime()) / 60000));
+          const hourlyRate = parseFloat(gs.hourly_rate || 0);
+          total = roundMoney((durationMinutes / 60) * hourlyRate);
+          subtotal = total;
+          orderItems = [{
+            id: gamingSessionId,
+            nameAr: gs.device_name || 'جلسة ألعاب',
+            nameEn: gs.device_name || 'Gaming Session',
+            quantity: 1,
+            unitPrice: total,
+            totalItemPrice: total,
+            durationMinutes,
+          }];
+
+          await tx.query(
+            `UPDATE gaming_sessions
+             SET status='completed', end_time=$2, duration_minutes=$3, total_amount=$4,
+                 payment_method=$5, customer_id=$6, customer_name=$7, updated_at=NOW()
+             WHERE id=$1`,
+            [gamingSessionId, endTime.toISOString(), durationMinutes, total, paymentMethod, customerId || null, customerRow?.name || null]
+          );
+          if (gs.device_id) {
+            await tx.query("UPDATE gaming_devices SET status='available', updated_at=NOW() WHERE id=$1", [gs.device_id]);
+          }
+        } else {
+          const lines = requireArray(d.lines, 'lines', { min: 1 });
+          const { rows: menuRows } = await tx.query('SELECT * FROM menu_items');
+          const menuMap = new Map(menuRows.map(m => [m.id, m]));
+
+          let subtotalPiasters = 0;
+          for (let i = 0; i < lines.length; i++) {
+            const line = lines[i] || {};
+            const menuItemId = requireString(line.menuItemId || line.id, `lines[${i}].menuItemId`);
+            const menuRow = menuMap.get(menuItemId);
+            if (!menuRow) {
+              throw new HttpError(422, 'VALIDATION', `الصنف غير موجود: ${menuItemId}`, { [`lines[${i}].menuItemId`]: 'غير موجود' });
+            }
+            const quantity = requirePositiveNumber(line.quantity ?? 1, `lines[${i}].quantity`);
+            const variants = parseJson(menuRow.variants, []);
+            const addons = parseJson(menuRow.addons, []);
+
+            let serverUnitPrice = parseFloat(menuRow.base_price || 0);
+            let selectedVariant = null;
+            if (line.variantId || line.selectedVariant) {
+              const vId = line.variantId || line.selectedVariant?.id;
+              const found = variants.find(v => v.id === vId);
+              if (!found) {
+                throw new HttpError(422, 'VALIDATION', 'الحجم غير صالح', { [`lines[${i}].variantId`]: 'غير صالح' });
+              }
+              serverUnitPrice = parseFloat(found.price ?? serverUnitPrice);
+              selectedVariant = found;
+            }
+
+            const addonIds = Array.isArray(line.addonIds)
+              ? line.addonIds
+              : (Array.isArray(line.selectedAddons) ? line.selectedAddons.map(a => a?.id || a) : []);
+            const selectedAddons = [];
+            for (const aId of addonIds) {
+              const found = addons.find(a => a.id === aId);
+              if (!found) {
+                throw new HttpError(422, 'VALIDATION', 'الإضافة غير صالحة', { [`lines[${i}].addonIds`]: 'غير صالحة' });
+              }
+              serverUnitPrice = roundMoney(serverUnitPrice + parseFloat(found.price || 0));
+              selectedAddons.push(found);
+            }
+
+            let effectiveUnitPrice = serverUnitPrice;
+            if (line.unitPriceShown !== undefined && line.unitPriceShown !== null) {
+              const shown = Number(line.unitPriceShown);
+              if (toPiasters(shown) !== toPiasters(serverUnitPrice)) {
+                if (!isOfflineLate) {
+                  throw new HttpError(409, 'PRICE_CHANGED', 'السعر تغير في القائمة، يرجى المراجعة والتأكيد', {
+                    lineIndex: i,
+                    menuItemId,
+                    currentPrice: serverUnitPrice,
+                    shownPrice: shown,
+                  });
+                }
+                effectiveUnitPrice = roundMoney(shown);
+                offlinePriceOverrides.push({ menuItemId, serverPrice: serverUnitPrice, shownPrice: effectiveUnitPrice });
+              }
+            }
+
+            const lineTotalPiasters = toPiasters(mulMoney(effectiveUnitPrice, quantity));
+            subtotalPiasters += lineTotalPiasters;
+
+            orderItems.push({
+              id: line.id || `${menuItemId}-${i}`,
+              menuItemId,
+              nameAr: menuRow.name_ar,
+              nameEn: menuRow.name_en,
+              quantity,
+              unitPrice: effectiveUnitPrice,
+              selectedVariant,
+              selectedAddons,
+              notes: optionalString(line.note || line.notes, 'note', { max: 300 }) || '',
+              totalItemPrice: fromPiasters(lineTotalPiasters),
+            });
+          }
+
+          subtotal = fromPiasters(subtotalPiasters);
+          const sRes = await tx.query('SELECT data FROM app_settings WHERE id=1');
+          const settings = parseJson(sRes.rows[0]?.data, {});
+          const taxRate = Number(settings.taxRate || 0);
+          const serviceRate = Number(settings.serviceRate || 0);
+          const taxableBase = Math.max(0, subMoney(subtotal, discount));
+          tax = roundMoney(taxableBase * taxRate);
+          serviceCharge = orderType === 'dine_in' ? roundMoney(taxableBase * serviceRate) : 0;
+          total = roundMoney(addMoney(addMoney(taxableBase, tax), serviceCharge));
+        }
+
+        // Table lock & signature check if table provided
+        let tableId = d.table?.id || d.tableId || null;
+        let tableName = d.table?.name || d.tableName || null;
+        if (tableId) {
+          const tRes = await tx.query('SELECT * FROM tables WHERE id=$1 FOR UPDATE', [tableId]);
+          const tableRow = tRes.rows[0];
+          if (!tableRow) {
+            throw new HttpError(422, 'VALIDATION', 'الطاولة غير موجودة', { 'table.id': 'غير موجودة' });
+          }
+          tableName = tableName || tableRow.name;
+          if (d.table?.signature && tableRow.tab) {
+            const tab = parseJson(tableRow.tab, null);
+            if (tab?.signature && tab.signature !== d.table.signature) {
+              throw new HttpError(409, 'TABLE_CHANGED', 'تم تعديل حساب الطاولة من جهاز آخر');
+            }
+          }
+          if (!d.table?.split) {
+            await tx.query("UPDATE tables SET status='available', tab=NULL, updated_at=NOW() WHERE id=$1", [tableId]);
+          }
+        }
+
+        const performedBy = {
+          id: req.user.id,
+          username: req.user.username,
+          name: req.user.name,
+          role: req.user.role,
+        };
+        const amountReceived = paymentMethod === 'cash'
+          ? roundMoney(Number(d.payment?.received ?? total))
+          : total;
+        const changeAmount = paymentMethod === 'cash'
+          ? Math.max(0, roundMoney(subMoney(amountReceived, total)))
+          : 0;
+        const dateStr = createdAt.slice(0, 10);
+
+        try {
+          await tx.query(
+            `INSERT INTO orders (
+               id, order_number, items, subtotal, discount, tax, service_charge, total,
+               payment_method, amount_received, change_amount, customer_id, customer_name,
+               type, status, table_id, table_name, created_at, completed_at, shift_id,
+               performed_by, cost_total, business_date, source, updated_at
+             ) VALUES (
+               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'completed',$15,$16,$17,$18,$19,$20,0,$21,$22,NOW()
+             )`,
+            [
+              id, orderNumber, JSON.stringify(orderItems), subtotal, discount, tax, serviceCharge, total,
+              paymentMethod, amountReceived, changeAmount, customerId || null, customerRow?.name || d.customerName || null,
+              orderType, tableId, tableName, createdAt, createdAt, shiftId,
+              JSON.stringify(performedBy), dateStr, source,
+            ]
+          );
+        } catch (err) {
+          if (isUniqueViolation(err)) {
+            throw new HttpError(409, 'ORDER_NUMBER_CONFLICT', 'رقم الفاتورة مستخدم بالفعل');
+          }
+          throw err;
+        }
+
+        // Financial side-effects
+        if (paymentMethod === 'cash') {
+          await tx.query(
+            `INSERT INTO cash_movements (id, shift_id, kind, amount, reference_id, note, user_id)
+             VALUES ($1,$2,'sale',$3,$4,$5,$6)`,
+            [`cm-sale-${id}`, shiftId, total, id, `فاتورة ${orderNumber}`, req.user.id]
+          );
+          await tx.query(
+            `INSERT INTO treasury_transactions (id, type, category, amount, date, description, reference_id, performed_by, account, shift_id, order_id, is_legacy)
+             VALUES ($1,'income','sales',$2,$3,$4,$5,$6,'cash',$7,$8,false)`,
+            [`tr-sale-${id}`, total, dateStr, `مبيعات فاتورة ${orderNumber}`, id, JSON.stringify(performedBy), shiftId, id]
+          );
+        } else if (paymentMethod === 'instapay') {
+          await tx.query(
+            `INSERT INTO treasury_transactions (id, type, category, amount, date, description, reference_id, performed_by, account, shift_id, order_id, is_legacy)
+             VALUES ($1,'income','sales',$2,$3,$4,$5,$6,'instapay',$7,$8,false)`,
+            [`tr-sale-${id}`, total, dateStr, `مبيعات InstaPay ${orderNumber}`, id, JSON.stringify(performedBy), shiftId, id]
+          );
+        } else if (paymentMethod === 'credit') {
+          const newBalance = addMoney(parseFloat(customerRow.balance || 0), total);
+          await tx.query('UPDATE customers SET balance=$2, updated_at=NOW() WHERE id=$1', [customerId, newBalance]);
+          await tx.query(
+            `INSERT INTO party_ledger (id, party_type, party_id, kind, amount, balance_after, reference_id, note, user_id)
+             VALUES ($1,'customer',$2,'credit_sale',$3,$4,$5,$6,$7)`,
+            [`pl-sale-${id}`, customerId, total, newBalance, id, `فاتورة آجل ${orderNumber}`, req.user.id]
+          );
+        }
+
+        await recalcShiftStats(tx, shiftId);
+
+        if (offlinePriceOverrides.length > 0) {
+          await writeAudit(tx, req.user, 'sale.offline_price_override', 'order', id, {
+            orderNumber,
+            overrides: offlinePriceOverrides,
+          });
+        }
+        await writeAudit(tx, req.user, 'sale.create', 'order', id, {
+          orderNumber,
+          total,
+          paymentMethod,
+          source,
+          shiftId,
+        });
+
+        return {
+          id,
+          orderNumber,
+          items: orderItems,
+          subtotal,
+          discount,
+          tax,
+          serviceCharge,
+          total,
+          costTotal: 0,
+          paymentMethod,
+          amountReceived,
+          changeAmount,
+          customerId: customerId || null,
+          customerName: customerRow?.name || null,
+          type: orderType,
+          source,
+          status: 'completed',
+          shiftId,
+          createdAt,
+          performedBy,
+        };
+      });
+    });
+
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/:id/void', async (req, res, next) => {
+  try {
+    await ensureD3Schema();
+    const orderId = req.params.id;
+    const d = req.body || {};
+    const reason = requireString(d.reason, 'reason');
+    const restock = Boolean(d.restock);
+
+    const result = await withTransaction(async tx => {
+      const { rows: orderRows } = await tx.query('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [orderId]);
+      const order = orderRows[0];
+      if (!order) {
+        throw new HttpError(404, 'NOT_FOUND', 'الفاتورة غير موجودة');
+      }
+
+      if (order.status === 'voided' || order.status === 'cancelled') {
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            id: order.id,
+            status: order.status,
+            voidReason: order.void_reason,
+            voidedAt: order.voided_at,
+            alreadyVoided: true,
+          },
+        };
+      }
+
+      const idempKey = `void:${orderId}`;
+      return withIdempotency(tx, { id: idempKey, kind: 'sales.void', payload: { orderId } }, async () => {
+        const now = new Date().toISOString();
+        const dateStr = now.slice(0, 10);
+        const total = parseFloat(order.total || 0);
+        const pm = String(order.payment_method || 'cash').toLowerCase();
+
+        await tx.query(
+          `UPDATE orders SET status='voided', void_reason=$2, voided_at=$3, voided_by=$4, updated_at=NOW() WHERE id=$1`,
+          [orderId, reason, now, req.user.id]
+        );
+
+        const origTrRes = await tx.query(
+          "SELECT id FROM treasury_transactions WHERE order_id=$1 AND reversal_of IS NULL LIMIT 1",
+          [orderId]
+        );
+        const origTrId = origTrRes.rows[0]?.id || null;
+
+        if (pm === 'cash') {
+          let targetShiftId = null;
+          if (order.shift_id) {
+            const s1 = await tx.query('SELECT id, status FROM shifts WHERE id=$1 FOR UPDATE', [order.shift_id]);
+            if (s1.rows[0]?.status === 'open') targetShiftId = s1.rows[0].id;
+          }
+          if (!targetShiftId && d.shiftId) {
+            const s2 = await tx.query('SELECT id, status FROM shifts WHERE id=$1 FOR UPDATE', [d.shiftId]);
+            if (s2.rows[0]?.status === 'open') targetShiftId = s2.rows[0].id;
+          }
+          if (targetShiftId) {
+            await tx.query(
+              `INSERT INTO cash_movements (id, shift_id, kind, amount, reference_id, note, user_id)
+               VALUES ($1,$2,'void',$3,$4,$5,$6)`,
+              [`cm-void-${orderId}`, targetShiftId, -total, orderId, reason, req.user.id]
+            );
+          }
+          await tx.query(
+            `INSERT INTO treasury_transactions (id, type, category, amount, date, description, reference_id, performed_by, account, shift_id, order_id, reversal_of, is_legacy)
+             VALUES ($1,'expense','sale_void',$2,$3,$4,$5,$6,'cash',$7,$8,$9,false)`,
+            [
+              `tr-void-${orderId}`,
+              total,
+              dateStr,
+              `إلغاء فاتورة ${order.order_number || orderId}: ${reason}`,
+              orderId,
+              JSON.stringify({ id: req.user.id, name: req.user.name, role: req.user.role }),
+              targetShiftId,
+              orderId,
+              origTrId || orderId,
+            ]
+          );
+        } else if (pm === 'instapay' || pm === 'card') {
+          await tx.query(
+            `INSERT INTO treasury_transactions (id, type, category, amount, date, description, reference_id, performed_by, account, shift_id, order_id, reversal_of, is_legacy)
+             VALUES ($1,'expense','sale_void',$2,$3,$4,$5,$6,'instapay',$7,$8,$9,false)`,
+            [
+              `tr-void-${orderId}`,
+              total,
+              dateStr,
+              `إلغاء فاتورة InstaPay ${order.order_number || orderId}: ${reason}`,
+              orderId,
+              JSON.stringify({ id: req.user.id, name: req.user.name, role: req.user.role }),
+              order.shift_id || null,
+              orderId,
+              origTrId || orderId,
+            ]
+          );
+        } else if (pm === 'credit' && order.customer_id) {
+          const custRes = await tx.query('SELECT * FROM customers WHERE id=$1 FOR UPDATE', [order.customer_id]);
+          if (custRes.rows[0]) {
+            const newBal = subMoney(parseFloat(custRes.rows[0].balance || 0), total);
+            await tx.query('UPDATE customers SET balance=$2, updated_at=NOW() WHERE id=$1', [order.customer_id, newBal]);
+            await tx.query(
+              `INSERT INTO party_ledger (id, party_type, party_id, kind, amount, balance_after, reference_id, note, user_id)
+               VALUES ($1,'customer',$2,'void',$3,$4,$5,$6,$7)`,
+              [`pl-void-${orderId}`, order.customer_id, -total, newBal, orderId, reason, req.user.id]
+            );
+          }
+        }
+
+        if (order.shift_id) {
+          await recalcShiftStats(tx, order.shift_id);
+        }
+
+        await writeAudit(tx, req.user, 'sale.void', 'order', orderId, { reason, restock, total, paymentMethod: pm }, { reason });
+
+        return {
+          ok: true,
+          id: orderId,
+          status: 'voided',
+          voidReason: reason,
+          voidedAt: now,
+          restock,
+        };
+      });
+    });
+
+    res.status(result.status).json(result.body);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/:id/payment-method', async (req, res, next) => {
+  try {
+    await ensureD3Schema();
+    const orderId = req.params.id;
+    const d = req.body || {};
+    const newMethod = requireEnum(d.paymentMethod, 'paymentMethod', ['cash', 'instapay', 'credit']);
+    const newCustomerId = newMethod === 'credit'
+      ? requireString(d.customerId, 'customerId')
+      : optionalString(d.customerId, 'customerId', { max: 100 });
+
+    const updated = await withTransaction(async tx => {
+      const { rows: orderRows } = await tx.query('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [orderId]);
+      const order = orderRows[0];
+      if (!order) throw new HttpError(404, 'NOT_FOUND', 'الفاتورة غير موجودة');
+      if (order.status === 'voided' || order.status === 'cancelled') {
+        throw new HttpError(409, 'ORDER_VOIDED', 'لا يمكن تغيير طريقة دفع فاتورة ملغاة');
+      }
+
+      const oldMethod = String(order.payment_method || 'cash').toLowerCase();
+      if (oldMethod === newMethod && (newMethod !== 'credit' || order.customer_id === newCustomerId)) {
+        return { id: order.id, paymentMethod: newMethod, customerId: order.customer_id };
+      }
+
+      const total = parseFloat(order.total || 0);
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const uid = crypto.randomUUID().slice(0, 8);
+      const perf = JSON.stringify({ id: req.user.id, name: req.user.name, role: req.user.role });
+
+      // Reverse old
+      if (oldMethod === 'cash') {
+        if (order.shift_id) {
+          await tx.query(
+            `INSERT INTO cash_movements (id, shift_id, kind, amount, reference_id, note, user_id)
+             VALUES ($1,$2,'payment_change',$3,$4,'تغيير طريقة الدفع',$5)`,
+            [`cm-pm-rev-${orderId}-${uid}`, order.shift_id, -total, orderId, req.user.id]
+          );
+        }
+        await tx.query(
+          `INSERT INTO treasury_transactions (id, type, category, amount, date, description, reference_id, performed_by, account, shift_id, order_id, reversal_of, is_legacy)
+           VALUES ($1,'expense','payment_change',$2,$3,$4,$5,$6,'cash',$7,$8,$9,false)`,
+          [`tr-pm-rev-${orderId}-${uid}`, total, dateStr, `عكس كاش لتغيير الدفع ${order.order_number || orderId}`, orderId, perf, order.shift_id || null, orderId, orderId]
+        );
+      } else if (oldMethod === 'instapay' || oldMethod === 'card') {
+        await tx.query(
+          `INSERT INTO treasury_transactions (id, type, category, amount, date, description, reference_id, performed_by, account, shift_id, order_id, reversal_of, is_legacy)
+           VALUES ($1,'expense','payment_change',$2,$3,$4,$5,$6,'instapay',$7,$8,$9,false)`,
+          [`tr-pm-rev-${orderId}-${uid}`, total, dateStr, `عكس InstaPay لتغيير الدفع ${order.order_number || orderId}`, orderId, perf, order.shift_id || null, orderId, orderId]
+        );
+      } else if (oldMethod === 'credit' && order.customer_id) {
+        const cOld = await tx.query('SELECT * FROM customers WHERE id=$1 FOR UPDATE', [order.customer_id]);
+        if (cOld.rows[0]) {
+          const bal = subMoney(parseFloat(cOld.rows[0].balance || 0), total);
+          await tx.query('UPDATE customers SET balance=$2, updated_at=NOW() WHERE id=$1', [order.customer_id, bal]);
+          await tx.query(
+            `INSERT INTO party_ledger (id, party_type, party_id, kind, amount, balance_after, reference_id, note, user_id)
+             VALUES ($1,'customer',$2,'payment_change',$3,$4,$5,'تغيير طريقة الدفع',$6)`,
+            [`pl-pm-rev-${orderId}-${uid}`, order.customer_id, -total, bal, orderId, req.user.id]
+          );
+        }
+      }
+
+      // Apply new
+      let finalCustomerName = null;
+      if (newMethod === 'cash') {
+        if (order.shift_id) {
+          await tx.query(
+            `INSERT INTO cash_movements (id, shift_id, kind, amount, reference_id, note, user_id)
+             VALUES ($1,$2,'payment_change',$3,$4,'تغيير طريقة الدفع إلى كاش',$5)`,
+            [`cm-pm-new-${orderId}-${uid}`, order.shift_id, total, orderId, req.user.id]
+          );
+        }
+        await tx.query(
+          `INSERT INTO treasury_transactions (id, type, category, amount, date, description, reference_id, performed_by, account, shift_id, order_id, is_legacy)
+           VALUES ($1,'income','sales',$2,$3,$4,$5,$6,'cash',$7,$8,false)`,
+          [`tr-pm-new-${orderId}-${uid}`, total, dateStr, `تحصيل كاش لتغيير الدفع ${order.order_number || orderId}`, orderId, perf, order.shift_id || null, orderId]
+        );
+      } else if (newMethod === 'instapay') {
+        await tx.query(
+          `INSERT INTO treasury_transactions (id, type, category, amount, date, description, reference_id, performed_by, account, shift_id, order_id, is_legacy)
+           VALUES ($1,'income','sales',$2,$3,$4,$5,$6,'instapay',$7,$8,false)`,
+          [`tr-pm-new-${orderId}-${uid}`, total, dateStr, `تحصيل InstaPay لتغيير الدفع ${order.order_number || orderId}`, orderId, perf, order.shift_id || null, orderId]
+        );
+      } else if (newMethod === 'credit') {
+        const cNew = await tx.query('SELECT * FROM customers WHERE id=$1 FOR UPDATE', [newCustomerId]);
+        if (!cNew.rows[0]) throw new HttpError(422, 'VALIDATION', 'العميل غير موجود', { customerId: 'غير موجود' });
+        finalCustomerName = cNew.rows[0].name;
+        const bal = addMoney(parseFloat(cNew.rows[0].balance || 0), total);
+        await tx.query('UPDATE customers SET balance=$2, updated_at=NOW() WHERE id=$1', [newCustomerId, bal]);
+        await tx.query(
+          `INSERT INTO party_ledger (id, party_type, party_id, kind, amount, balance_after, reference_id, note, user_id)
+           VALUES ($1,'customer',$2,'payment_change',$3,$4,$5,'تحويل إلى آجل',$6)`,
+          [`pl-pm-new-${orderId}-${uid}`, newCustomerId, total, bal, orderId, req.user.id]
+        );
+      }
+
+      await tx.query(
+        'UPDATE orders SET payment_method=$2, customer_id=$3, customer_name=$4, updated_at=NOW() WHERE id=$1',
+        [orderId, newMethod, newMethod === 'credit' ? newCustomerId : null, finalCustomerName]
+      );
+      if (order.shift_id) await recalcShiftStats(tx, order.shift_id);
+
+      await writeAudit(tx, req.user, 'sale.payment_method', 'order', orderId, {
+        from: oldMethod,
+        to: newMethod,
+        customerId: newMethod === 'credit' ? newCustomerId : null,
+      });
+
+      return { id: orderId, paymentMethod: newMethod, customerId: newMethod === 'credit' ? newCustomerId : null };
+    });
+
+    res.json({ ok: true, ...updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+module.exports = router;

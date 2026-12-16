@@ -8,20 +8,16 @@ import { DatabaseSync } from 'node:sqlite';
 import { startTestServer } from './helpers/server.mjs';
 import { computeNextDeviceSequence } from '../services/deviceSequence.mjs';
 
-function makeOrder(id, orderNumber, total, createdAt = new Date().toISOString()) {
+function makeSale(id, orderNumber, shiftId, createdAt = new Date().toISOString(), qty = 1) {
   return {
     id,
     orderNumber,
-    items: [{ id: 'menu-001', name: 'Tea', price: total, quantity: 1 }],
-    subtotal: total,
-    discount: 0,
-    tax: 0,
-    serviceCharge: 0,
-    total,
-    paymentMethod: 'cash',
-    type: 'takeaway',
-    status: 'completed',
     createdAt,
+    source: 'pos',
+    lines: [{ menuItemId: 'menu-001', quantity: qty, unitPriceShown: 25 }],
+    payment: { method: 'cash', received: 25 * qty },
+    orderType: 'takeaway',
+    shiftId,
   };
 }
 
@@ -76,11 +72,14 @@ test('D1 Exit Gate 1: two consecutive days with 3 orders each produce 6 unique o
     const day2 = ['2026-12-15T09:00:00.000Z', '2026-12-15T13:00:00.000Z', '2026-12-15T20:00:00.000Z'];
     const timestamps = [...day1, ...day2];
 
+    const shiftRes = await srv.request('/api/shifts/open', { method: 'POST', body: { id: 'sh-d1-g1', startBalance: 0 } });
+    assert.equal(shiftRes.status, 200);
+
     for (let i = 0; i < timestamps.length; i++) {
       const num = `${code}-${String(i + 1).padStart(6, '0')}`;
-      const res = await srv.request('/api/orders', {
+      const res = await srv.request('/api/sales', {
         method: 'POST',
-        body: makeOrder(crypto.randomUUID(), num, 25 + i, timestamps[i]),
+        body: makeSale(crypto.randomUUID(), num, 'sh-d1-g1', timestamps[i], 1),
       });
       assert.equal(res.status, 200);
     }
@@ -113,16 +112,19 @@ test('D1 Exit Gate 2: two concurrent devices selling 10 orders each produce 20 u
     const before = await srv.request('/api/orders');
     const beforeCount = before.json.length;
 
+    const shiftRes = await srv.request('/api/shifts/open', { method: 'POST', body: { id: 'sh-d1-g2', startBalance: 0 } });
+    assert.equal(shiftRes.status, 200);
+
     const tasks = [];
     for (let i = 1; i <= 10; i++) {
       tasks.push(
-        srv.request('/api/orders', {
+        srv.request('/api/sales', {
           method: 'POST',
-          body: makeOrder(crypto.randomUUID(), `${d1.json.code}-${String(i).padStart(6, '0')}`, 10 + i),
+          body: makeSale(crypto.randomUUID(), `${d1.json.code}-${String(i).padStart(6, '0')}`, 'sh-d1-g2'),
         }),
-        srv.request('/api/orders', {
+        srv.request('/api/sales', {
           method: 'POST',
-          body: makeOrder(crypto.randomUUID(), `${d2.json.code}-${String(i).padStart(6, '0')}`, 20 + i),
+          body: makeSale(crypto.randomUUID(), `${d2.json.code}-${String(i).padStart(6, '0')}`, 'sh-d1-g2'),
         })
       );
     }
@@ -151,25 +153,28 @@ test('D1-1: POST /api/orders is idempotent on identical retry and returns 409 on
     const before = await srv.request('/api/orders');
     const beforeCount = before.json.length;
 
-    const order = makeOrder(crypto.randomUUID(), '01-000001', 50, '2026-12-15T10:00:00.000Z');
-    const first = await srv.request('/api/orders', { method: 'POST', body: order });
+    const shiftRes = await srv.request('/api/shifts/open', { method: 'POST', body: { id: 'sh-d1-idemp', startBalance: 0 } });
+    assert.equal(shiftRes.status, 200);
+
+    const order = makeSale(crypto.randomUUID(), '01-000001', 'sh-d1-idemp', '2026-12-15T10:00:00.000Z', 2);
+    const first = await srv.request('/api/sales', { method: 'POST', body: order });
     assert.equal(first.status, 200);
 
     // Same id, identical content -> 200 idempotent
-    const sameRetry = await srv.request('/api/orders', { method: 'POST', body: order });
+    const sameRetry = await srv.request('/api/sales', { method: 'POST', body: order });
     assert.equal(sameRetry.status, 200);
 
     // Same id, different content -> 409
-    const diffContent = await srv.request('/api/orders', {
+    const diffContent = await srv.request('/api/sales', {
       method: 'POST',
-      body: { ...order, total: 999 },
+      body: { ...order, lines: [{ menuItemId: 'menu-001', quantity: 5, unitPriceShown: 25 }] },
     });
     assert.equal(diffContent.status, 409);
 
     // Different id, duplicate orderNumber -> 409
-    const dupNumber = await srv.request('/api/orders', {
+    const dupNumber = await srv.request('/api/sales', {
       method: 'POST',
-      body: makeOrder(crypto.randomUUID(), '01-000001', 60),
+      body: makeSale(crypto.randomUUID(), '01-000001', 'sh-d1-idemp'),
     });
     assert.equal(dupNumber.status, 409);
 
@@ -220,48 +225,46 @@ test('D1-R1-2: POST /api/orders idempotency ignores object key order in items', 
   const srv = await startTestServer();
   try {
     await srv.loginAs('admin');
+    const shiftRes = await srv.request('/api/shifts/open', { method: 'POST', body: { id: 'sh-d1-keys', startBalance: 0 } });
+    assert.equal(shiftRes.status, 200);
     const id = crypto.randomUUID();
     const firstPayload = {
       id,
       orderNumber: '01-000101',
-      items: [
+      source: 'pos',
+      lines: [
         {
-          id: 'menu-001',
-          name: 'Arabic Coffee',
-          price: 25,
+          menuItemId: 'menu-001',
+          variantId: 'v1',
           quantity: 2,
+          unitPriceShown: 25,
           selectedVariant: { id: 'v1', nameAr: 'صغير', price: 25 },
         },
       ],
-      subtotal: 50,
-      discount: 0,
-      tax: 0,
-      serviceCharge: 0,
-      total: 50,
-      paymentMethod: 'cash',
-      type: 'takeaway',
-      status: 'completed',
+      payment: { method: 'cash', received: 50 },
+      orderType: 'takeaway',
+      shiftId: 'sh-d1-keys',
       createdAt: '2026-12-15T10:00:00.000Z',
     };
 
-    const res1 = await srv.request('/api/orders', { method: 'POST', body: firstPayload });
+    const res1 = await srv.request('/api/sales', { method: 'POST', body: firstPayload });
     assert.equal(res1.status, 200);
 
-    // Same content, different key order inside items & nested objects (as PostgreSQL JSONB returns)
+    // Same content, different key order inside lines & nested objects (as PostgreSQL JSONB returns)
     const reorderedPayload = {
       ...firstPayload,
-      items: [
+      lines: [
         {
           selectedVariant: { price: 25, nameAr: 'صغير', id: 'v1' },
+          unitPriceShown: 25,
           quantity: 2,
-          price: 25,
-          name: 'Arabic Coffee',
-          id: 'menu-001',
+          variantId: 'v1',
+          menuItemId: 'menu-001',
         },
       ],
     };
 
-    const res2 = await srv.request('/api/orders', { method: 'POST', body: reorderedPayload });
+    const res2 = await srv.request('/api/sales', { method: 'POST', body: reorderedPayload });
     assert.equal(res2.status, 200, 'reordered keys with identical values must return 200, not 409');
   } finally {
     await srv.stop();

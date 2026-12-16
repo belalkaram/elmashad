@@ -1,0 +1,156 @@
+const { query, withTransaction } = require('../db');
+const { ensureColumns } = require('../columns');
+
+let readyPromise = null;
+
+async function ensureD3Schema() {
+  if (!readyPromise) {
+    readyPromise = (async () => {
+      await ensureColumns('orders', {
+        order_number: 'VARCHAR(64)',
+        void_reason: 'TEXT',
+        voided_at: 'TIMESTAMPTZ',
+        voided_by: 'VARCHAR(100)',
+        cost_total: 'DECIMAL(12,2) DEFAULT 0',
+        business_date: 'VARCHAR(20)',
+        source: "VARCHAR(30) DEFAULT 'pos'",
+        updated_at: 'TIMESTAMPTZ',
+      });
+      await ensureColumns('treasury_transactions', {
+        account: "VARCHAR(20) DEFAULT 'cash'",
+        shift_id: 'VARCHAR(100)',
+        order_id: 'VARCHAR(100)',
+        reversal_of: 'VARCHAR(100)',
+        is_legacy: 'BOOLEAN DEFAULT FALSE',
+        created_at: 'TIMESTAMPTZ',
+      });
+      await ensureColumns('shifts', {
+        net_sales: 'DECIMAL(12,2) DEFAULT 0',
+        variance: 'DECIMAL(12,2)',
+        modified_after_close: 'BOOLEAN DEFAULT FALSE',
+      });
+
+      await query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_shifts_one_open_per_user
+        ON shifts (user_id) WHERE status = 'open'
+      `);
+
+      await query(`
+        CREATE TABLE IF NOT EXISTS cash_movements (
+          id VARCHAR(100) PRIMARY KEY,
+          shift_id VARCHAR(100) NOT NULL,
+          kind VARCHAR(30) NOT NULL,
+          amount DECIMAL(12,2) NOT NULL,
+          reference_id VARCHAR(100),
+          note TEXT,
+          user_id VARCHAR(100),
+          created_at TIMESTAMPTZ DEFAULT NOW()
+        )
+      `);
+
+      await query(`
+        CREATE TABLE IF NOT EXISTS party_ledger (
+          id VARCHAR(100) PRIMARY KEY,
+          party_type VARCHAR(20) NOT NULL,
+          party_id VARCHAR(100) NOT NULL,
+          kind VARCHAR(30) NOT NULL,
+          amount DECIMAL(12,2) NOT NULL,
+          balance_after DECIMAL(12,2) NOT NULL,
+          reference_id VARCHAR(100),
+          note TEXT,
+          user_id VARCHAR(100),
+          created_at TIMESTAMPTZ DEFAULT NOW()
+        )
+      `);
+
+      await migrateD3Legacy();
+    })().catch(err => {
+      readyPromise = null;
+      throw err;
+    });
+  }
+  return readyPromise;
+}
+
+async function migrateD3Legacy() {
+  await withTransaction(async tx => {
+    const sRes = await tx.query('SELECT data FROM app_settings WHERE id=1');
+    const rawSettings = sRes.rows[0]?.data;
+    const settings = typeof rawSettings === 'string'
+      ? JSON.parse(rawSettings || '{}')
+      : (rawSettings || {});
+    if (settings.d3Migrated === true) return;
+
+    const ordersRes = await tx.query('SELECT id, payment_method, total, status FROM orders');
+    const orderMap = new Map(ordersRes.rows.map(o => [o.id, o]));
+
+    const trRes = await tx.query('SELECT id, reference_id, account, order_id, is_legacy FROM treasury_transactions');
+    for (const tr of trRes.rows) {
+      if (!tr.reference_id) continue;
+      const ord = orderMap.get(tr.reference_id);
+      if (!ord) continue;
+      const pm = String(ord.payment_method || '').toLowerCase();
+      const account = pm === 'instapay' || pm === 'card' ? 'instapay' : 'cash';
+      const isLegacyCredit = pm === 'credit';
+      await tx.query(
+        'UPDATE treasury_transactions SET account=$2, order_id=$3, is_legacy=$4 WHERE id=$1',
+        [tr.id, account, ord.id, isLegacyCredit]
+      );
+    }
+
+    const custRes = await tx.query('SELECT id, balance FROM customers');
+    for (const c of custRes.rows) {
+      const bal = parseFloat(c.balance || 0);
+      if (bal === 0) continue;
+      const existing = await tx.query(
+        "SELECT COUNT(*) AS count FROM party_ledger WHERE party_type='customer' AND party_id=$1",
+        [c.id]
+      );
+      if (Number(existing.rows[0]?.count || 0) === 0) {
+        await tx.query(
+          `INSERT INTO party_ledger (id, party_type, party_id, kind, amount, balance_after, note)
+           VALUES ($1,'customer',$2,'opening',$3,$4,'رصيد افتتاحي')`,
+          [`pl-open-cust-${c.id}`, c.id, bal, bal]
+        );
+      }
+    }
+
+    const supRes = await tx.query('SELECT id, balance FROM suppliers');
+    for (const s of supRes.rows) {
+      const bal = parseFloat(s.balance || 0);
+      if (bal === 0) continue;
+      const existing = await tx.query(
+        "SELECT COUNT(*) AS count FROM party_ledger WHERE party_type='supplier' AND party_id=$1",
+        [s.id]
+      );
+      if (Number(existing.rows[0]?.count || 0) === 0) {
+        await tx.query(
+          `INSERT INTO party_ledger (id, party_type, party_id, kind, amount, balance_after, note)
+           VALUES ($1,'supplier',$2,'opening',$3,$4,'رصيد افتتاحي')`,
+          [`pl-open-sup-${s.id}`, s.id, bal, bal]
+        );
+      }
+    }
+
+    const legacyCreditOrders = ordersRes.rows
+      .filter(o => String(o.payment_method || '').toLowerCase() === 'credit')
+      .map(o => o.id);
+    const gamingSessionsRes = await tx.query('SELECT id, total_amount, payment_method FROM gaming_sessions');
+    const suspiciousGaming = gamingSessionsRes.rows
+      .filter(g => g.payment_method === 'card' || Number(g.total_amount || 0) < 0)
+      .map(g => g.id);
+
+    settings.d3Migrated = true;
+    settings.legacyMoneyReport = {
+      migratedAt: new Date().toISOString(),
+      legacyCreditOrderIds: legacyCreditOrders,
+      suspiciousGamingSessionIds: suspiciousGaming,
+    };
+    await tx.query(
+      'INSERT INTO app_settings (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data=$1, updated_at=NOW()',
+      [JSON.stringify(settings)]
+    );
+  });
+}
+
+module.exports = { ensureD3Schema };

@@ -113,7 +113,7 @@ async function priceOrderItems(tx, rawItems) {
       unitPrice,
       selectedVariant,
       selectedAddons,
-      notes: optionalString(raw.notes ?? raw.note ?? raw.specialRequest ?? '', 300) || '',
+      notes: optionalString(raw.notes ?? raw.note ?? raw.specialRequest ?? '', 'notes', { max: 300 }) || '',
       totalItemPrice: fromPiasters(linePiasters),
     });
   }
@@ -190,10 +190,10 @@ router.post('/orders', async (req, res, next) => {
   try {
     checkRateLimit(req);
     const d = req.body || {};
-    const tableNumber = optionalString(d.tableNumber, 50) || '';
-    const sessionToken = optionalString(d.sessionToken, 200) || crypto.randomUUID();
-    const customerName = optionalString(d.customerName, 120) || 'عميل';
-    const customerPhone = optionalString(d.customerPhone, 40) || '';
+    const tableNumber = optionalString(d.tableNumber, 'tableNumber', { max: 50 }) || '';
+    const sessionToken = optionalString(d.sessionToken, 'sessionToken', { max: 200 }) || crypto.randomUUID();
+    const customerName = optionalString(d.customerName, 'customerName', { max: 120 }) || 'عميل';
+    const customerPhone = optionalString(d.customerPhone, 'customerPhone', { max: 40 }) || '';
 
     const created = await withTransaction(async tx => {
       if (tableNumber) {
@@ -231,7 +231,7 @@ router.put('/orders/:id', async (req, res, next) => {
   try {
     checkRateLimit(req);
     const d = req.body || {};
-    const sessionToken = optionalString(d.sessionToken, 200);
+    const sessionToken = optionalString(d.sessionToken, 'sessionToken', { max: 200 });
     if (!sessionToken) {
       throw new HttpError(401, 'TOKEN_REQUIRED', 'رمز الجلسة مطلوب لتعديل الطلب');
     }
