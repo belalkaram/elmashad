@@ -84,14 +84,18 @@ const Treasury: React.FC = () => {
         addToast('تم تسجيل العملية بنجاح', 'success');
     };
 
-    const handleCloseShiftAction = () => {
+    const handleCloseShiftAction = async () => {
         if (actualBalance < 0) {
             addToast('المبلغ الفعلي لا يمكن أن يكون سالباً', 'error');
             return;
         }
-        closeShift(actualBalance);
-        setShowCloseModal(false);
-        addToast('تم إغلاق الوردية وترحيل التقرير للإدارة', 'success');
+        try {
+            await closeShift(actualBalance);
+            setShowCloseModal(false);
+            addToast('تم إغلاق الوردية وترحيل التقرير للإدارة', 'success');
+        } catch (err: any) {
+            addToast(err?.message || 'تعذر إغلاق الوردية', 'error');
+        }
     };
 
     // واجهة الكاشير (إغلاق الوردية)

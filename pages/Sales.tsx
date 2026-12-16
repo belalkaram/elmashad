@@ -80,7 +80,7 @@ const statusConfig: Record<string, { label: string; cls: string }> = {
 };
 
 const Sales: React.FC = () => {
-  const { orders, customers, settings, updateOrder, voidSale, changeSalePaymentMethod, unsyncedOrdersMap } = useData();
+  const { orders, customers, settings, voidSale, changeSalePaymentMethod, unsyncedOrdersMap } = useData();
   const { t, language } = useLanguage();
   const { userRole, user } = useAuth();
   const { isOn } = useFeatures();
@@ -95,8 +95,6 @@ const Sales: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('all');
 
   const [viewOrder, setViewOrder] = useState<Order | null>(null);
-  const [editOrder, setEditOrder] = useState<Order | null>(null);
-  const [editForm, setEditForm] = useState<Partial<Order>>({});
   const [showEditsModal, setShowEditsModal] = useState(false);
   const [invoiceEditLogs, setInvoiceEditLogs] = useState<InvoiceEditLog[]>(() => readSalesEdits());
   const [voidTarget, setVoidTarget] = useState<Order | null>(null);
@@ -155,45 +153,6 @@ const Sales: React.FC = () => {
     const qrValue = generateZatcaBase64(settings.restaurantNameAr, settings.taxId, order.createdAt, order.total.toString(), order.tax.toString());
     if (type === 'a4') printTaxInvoiceA4({ order, settings, currency, language, qrValue });
     else printThermalReceipt({ order, settings, currency, language, qrValue });
-  };
-
-  const handleOpenEdit = (order: Order) => {
-    setEditOrder(order);
-    setEditForm({
-      customerName: order.customerName || '',
-      paymentMethod: order.paymentMethod,
-      status: order.status,
-      type: order.type,
-    });
-  };
-
-  const handleSaveEdit = () => {
-    if (!editOrder) return;
-    const changed: string[] = [];
-    if (editForm.customerName !== undefined && editForm.customerName !== editOrder.customerName) changed.push(`العميل: ${editOrder.customerName || '—'} -> ${editForm.customerName || '—'}`);
-    if (editForm.paymentMethod !== undefined && editForm.paymentMethod !== editOrder.paymentMethod) changed.push(`الدفع: ${paymentLabel(editOrder.paymentMethod)} -> ${paymentLabel(editForm.paymentMethod as any)}`);
-    if (editForm.status !== undefined && editForm.status !== editOrder.status) changed.push(`الحالة: ${statusConfig[editOrder.status]?.label || editOrder.status} -> ${statusConfig[editForm.status as string]?.label || String(editForm.status)}`);
-    if (editForm.type !== undefined && editForm.type !== editOrder.type) changed.push(`نوع الخدمة: ${ORDER_TYPES[editOrder.type]?.ar} -> ${ORDER_TYPES[editForm.type]?.ar}`);
-
-    if (typeof updateOrder === 'function') {
-      updateOrder(editOrder.id, editForm);
-    }
-
-    if (changed.length > 0) {
-      const newLog: InvoiceEditLog = {
-        id: `edit_${Date.now()}`,
-        orderId: getOrderDisplayNumber(editOrder),
-        editedBy: user || 'مستخدم',
-        editedByRole: userRole || 'cashier',
-        editedAt: new Date().toISOString(),
-        changesSummary: changed.join(' | '),
-      };
-      const nextLogs = [newLog, ...invoiceEditLogs];
-      setInvoiceEditLogs(nextLogs);
-      writeSalesEdits(nextLogs);
-    }
-
-    setEditOrder(null);
   };
 
   const visibleInvoiceEditLogs = useMemo(() => {
@@ -491,15 +450,6 @@ const Sales: React.FC = () => {
                         >
                           <Eye size={15} />
                         </button>
-                        {isOn('cap:sales.edit') && (
-                          <button
-                            onClick={() => handleOpenEdit(order)}
-                            title="تعديل"
-                            className="p-2 bg-background border border-cardAccent text-secondary hover:text-accentBlue hover:border-accentBlue/30 rounded-xl transition-all"
-                          >
-                            <Edit3 size={15} />
-                          </button>
-                        )}
                         {userRole !== 'cashier' && isOn('cap:sales.payment_change') && order.status === 'completed' && (
                           <button
                             onClick={() => {
@@ -610,64 +560,6 @@ const Sales: React.FC = () => {
               <Button onClick={() => handlePrint(viewOrder, 'thermal')} className="gap-1">
                 <Printer size={14} /> حراري
               </Button>
-            </div>
-          </Modal.Footer>
-        </Modal>
-      )}
-
-      {/* Edit Order Modal */}
-      {editOrder && (
-        <Modal isOpen={!!editOrder} onClose={() => setEditOrder(null)}>
-          <Modal.Header title={`تعديل فاتورة #${getOrderDisplayNumber(editOrder)}`} />
-          <Modal.Body>
-            <div className="space-y-4">
-              <div>
-                <label className="text-[10px] font-black text-secondary uppercase block mb-1.5">اسم العميل</label>
-                <input
-                  className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary text-sm"
-                  value={editForm.customerName || ''}
-                  onChange={e => setEditForm(p => ({ ...p, customerName: e.target.value }))}
-                />
-              </div>
-              <div>
-                <label className="text-[10px] font-black text-secondary uppercase block mb-1.5">طريقة الدفع</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[['cash', 'نقدي', 'text-accentGreen'], ['instapay', 'InstaPay', 'text-accentBlue'], ['credit', 'آجل', 'text-orange-400']].map(([v, l, c]) => (
-                    <button key={v} onClick={() => setEditForm(p => ({ ...p, paymentMethod: v as any }))}
-                      className={`py-2.5 rounded-xl border-2 text-xs font-black transition-all ${editForm.paymentMethod === v ? `border-current ${c} bg-current/5` : 'border-cardAccent text-secondary'}`}>
-                      {l}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label className="text-[10px] font-black text-secondary uppercase block mb-1.5">نوع الخدمة</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {[['takeaway', 'تيك أواي'], ['customer', 'عميل']].map(([v, l]) => (
-                    <button key={v} onClick={() => setEditForm(p => ({ ...p, type: v as any }))}
-                      className={`py-2.5 rounded-xl border-2 text-xs font-black transition-all ${editForm.type === v ? 'border-primary text-primary bg-primary/5' : 'border-cardAccent text-secondary'}`}>
-                      {l}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label className="text-[10px] font-black text-secondary uppercase block mb-1.5">حالة الطلب</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[['completed', 'مكتمل'], ['pending', 'معلق'], ['cancelled', 'ملغي']].map(([v, l]) => (
-                    <button key={v} onClick={() => setEditForm(p => ({ ...p, status: v as any }))}
-                      className={`py-2.5 rounded-xl border-2 text-xs font-black transition-all ${editForm.status === v ? 'border-accentGreen text-accentGreen bg-accentGreen/5' : 'border-cardAccent text-secondary'}`}>
-                      {l}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </Modal.Body>
-          <Modal.Footer>
-            <div className="grid grid-cols-2 gap-2">
-              <Button variant="outline" onClick={() => setEditOrder(null)}>إلغاء</Button>
-              <Button onClick={handleSaveEdit} className="gap-1"><Save size={14} /> حفظ التعديلات</Button>
             </div>
           </Modal.Footer>
         </Modal>

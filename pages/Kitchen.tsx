@@ -108,7 +108,7 @@ const KitchenTicket = React.memo(({
 });
 
 const Kitchen: React.FC = () => {
-    const { orders, updateOrderStatus, tables, updateTable, refreshTables, recallLastOrder, lastCompletedOrderId, categories } = useData();
+    const { orders, tables, updateTable, refreshTables, categories } = useData();
     const [stationFilter, setStationFilter] = useState('all');
     const [prevOrdersCount, setPrevOrdersCount] = useState(0);
     const [isMuted, setIsMuted] = useState(false);
@@ -129,7 +129,7 @@ const Kitchen: React.FC = () => {
     }, [refreshTables]);
 
     const handleStatus = async (id, status) => {
-        if (!activeOrders.find(o => o.id === id)?.tableBatch) { updateOrderStatus(id, status); return; }
+        if (!activeOrders.find(o => o.id === id)?.tableBatch) return;
         const table = (await refreshTables()).find(t => t.tab?.batches.some(b => b.id === id));
         if (table) updateTable(setBatchStatus(table, id, status));
     };
@@ -171,11 +171,6 @@ const Kitchen: React.FC = () => {
                 </div>
 
                 <div className="flex gap-2">
-                    {lastCompletedOrderId && (
-                        <button onClick={recallLastOrder} className="flex items-center gap-1.5 bg-purple-600/20 text-purple-400 border border-purple-600/30 px-3 py-1.5 rounded-xl font-black text-[9px] hover:bg-purple-600 hover:text-white transition-all">
-                            <RotateCcw size={12} /> تراجع
-                        </button>
-                    )}
                     <div className="flex bg-background p-1 rounded-xl border border-white/10">
                         <button onClick={() => setStationFilter('all')} className={`px-3 py-1 rounded-lg font-black text-[9px] transition-all ${stationFilter === 'all' ? 'bg-primary text-background shadow-sm' : 'text-secondary'}`}>الكل</button>
                         {categories.slice(0, 3).map(cat => (

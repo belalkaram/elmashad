@@ -58,10 +58,6 @@ interface DataContextType {
   addOrder: (order: Order) => Promise<Order>;
   voidSale: (id: string, reason: string, restock?: boolean) => Promise<void>;
   changeSalePaymentMethod: (id: string, paymentMethod: 'cash' | 'instapay' | 'credit', customerId?: string) => Promise<void>;
-  updateOrder: (id: string, updates: Partial<Order>) => void;
-  deleteOrder: (id: string) => void;
-  updateOrderStatus: (id: string, status: Order['status']) => void;
-  recallLastOrder: () => void;
   lastCompletedOrderId: string | null;
   deviceCode: string | null;
   nextOrderPreview: string | null;
@@ -601,16 +597,6 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     await refreshData();
   }, [refreshData]);
 
-  const updateOrder = useCallback((id: string, updates: Partial<Order>) => {
-    setOrders(prev => prev.map(o => o.id === id ? { ...o, ...updates } : o));
-  }, []);
-
-  const deleteOrder = useCallback((id: string) => {
-    setOrders(prev => prev.filter(o => o.id !== id));
-    void idbDelete('orders', id);
-    void dismissQueuedTreasuryForOrder(id);
-  }, []);
-
   const retryOrderWithNewNumber = useCallback(async (queueItemId: string) => {
     const identity = allocateOrderIdentity();
     const res = await reassignOrderNumberAndRetry(queueItemId, identity.id, identity.orderNumber);
@@ -637,19 +623,6 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setTreasury(prev => prev.filter(t => t.referenceId !== orderId));
     }
   }, []);
-
-  const updateOrderStatus = useCallback((id: string, status: Order['status']) => {
-    if (status === 'completed') setLastCompletedOrderId(id);
-    setOrders(prev => prev.map(o => o.id === id ? { ...o, status, completedAt: status === 'completed' ? new Date().toISOString() : o.completedAt } : o));
-    void writeAndSync('orders', 'orders', 'update', { id, status });
-  }, []);
-
-  const recallLastOrder = useCallback(() => {
-    if (!lastCompletedOrderId) return;
-    setOrders(prev => prev.map(o => o.id === lastCompletedOrderId ? { ...o, status: 'ready' } : o));
-    void writeAndSync('orders', 'orders', 'update', { id: lastCompletedOrderId, status: 'ready' });
-    setLastCompletedOrderId(null);
-  }, [lastCompletedOrderId]);
 
   // ── Tables ────────────────────────────────────────────────────────────────
   const addTable = useCallback((t: Table) => {
@@ -944,7 +917,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     <DataContext.Provider value={{
       categories, addCategory, updateCategory, deleteCategory,
       menuItems, setMenuItems, addMenuItem, updateMenuItem, deleteMenuItem,
-      orders, setOrders, createSale, addOrder, voidSale, changeSalePaymentMethod, updateOrder, deleteOrder, updateOrderStatus, recallLastOrder,
+      orders, setOrders, createSale, addOrder, voidSale, changeSalePaymentMethod,
       lastCompletedOrderId, deviceCode, nextOrderPreview,
       customerOrders, refreshCustomerOrders,
       tables, addTable, updateTable, deleteTable, refreshTables,

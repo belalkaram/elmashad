@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { startTestServer } from './helpers/server.mjs';
 import { startPgTestServer } from './helpers/pg.mjs';
 import { buildSalePayloadFromOrder, mergeServerAndQueuedOrders } from '../core/salePayload.mjs';
@@ -555,3 +557,21 @@ for (const driver of DRIVERS) {
     }
   });
 }
+
+test('B1-R1-7: no local-only order mutations (updateOrder/deleteOrder/updateOrderStatus/recallLastOrder) remain in UI or DataContext', () => {
+  const files = [
+    'context/DataContext.tsx',
+    'pages/Sales.tsx',
+    'pages/Gaming/PlayStation.tsx',
+    'pages/Gaming/Billiard.tsx',
+    'pages/Kitchen.tsx',
+  ];
+  for (const rel of files) {
+    const src = fs.readFileSync(path.resolve(rel), 'utf8');
+    assert.equal(/\b(updateOrder|deleteOrder|updateOrderStatus|recallLastOrder)\b/.test(src), false, `${rel} must not contain local-only order mutation helpers`);
+  }
+  const psSrc = fs.readFileSync(path.resolve('pages/Gaming/PlayStation.tsx'), 'utf8');
+  const bilSrc = fs.readFileSync(path.resolve('pages/Gaming/Billiard.tsx'), 'utf8');
+  assert.match(psSrc, /voidSale/);
+  assert.match(bilSrc, /voidSale/);
+});

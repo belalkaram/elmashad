@@ -45,7 +45,7 @@ const writeGamingEdits = (logs: GamingEditLog[]) => {
 };
 
 const Billiard: React.FC = () => {
-  const { customers, settings, orders, gamingDevices, setGamingDevices, gamingSessions, setGamingSessions, createSale, updateOrder, deleteOrder, activeShift } = useData();
+  const { customers, settings, gamingDevices, setGamingDevices, gamingSessions, setGamingSessions, createSale, voidSale, activeShift } = useData();
   const { user, userRole } = useAuth();
   const { language } = useLanguage();
   const { addToast } = useToastStore();
@@ -146,35 +146,42 @@ const Billiard: React.FC = () => {
     setShowDeviceModal(true);
   };
 
-  const handleSaveDevice = () => {
+  const handleSaveDevice = async () => {
     if (!deviceForm.name.trim()) { addToast('يرجى إدخال اسم الطاولة', 'error'); return; }
-    if (editDevice) {
-      const updated: GamingDevice = { ...editDevice, name: deviceForm.name, hourlyRate: deviceForm.hourlyRate };
-      setGamingDevices(prev => prev.map(d => d.id === editDevice.id ? updated : d));
-      void syncDevice('update', updated);
-      addToast('تم تحديث الطاولة', 'success');
-    } else {
-      const newDevice: GamingDevice = { id: `bil_${Date.now()}`, name: deviceForm.name, type: 'billiard', hourlyRate: deviceForm.hourlyRate, status: 'available' };
-      setGamingDevices(prev => [...prev, newDevice]);
-      void syncDevice('create', newDevice);
-      addToast('تم إضافة الطاولة', 'success');
+    try {
+      if (editDevice) {
+        const updated: GamingDevice = { ...editDevice, name: deviceForm.name, hourlyRate: deviceForm.hourlyRate };
+        await syncDevice('update', updated);
+        setGamingDevices(prev => prev.map(d => d.id === editDevice.id ? updated : d));
+        addToast('تم تحديث الطاولة', 'success');
+      } else {
+        const newDevice: GamingDevice = { id: `bil_${Date.now()}`, name: deviceForm.name, type: 'billiard', hourlyRate: deviceForm.hourlyRate, status: 'available' };
+        await syncDevice('create', newDevice);
+        setGamingDevices(prev => [...prev, newDevice]);
+        addToast('تم إضافة الطاولة', 'success');
+      }
+      setShowDeviceModal(false);
+    } catch (err: any) {
+      addToast(err?.message || 'تعذر حفظ الطاولة', 'error');
     }
-    setShowDeviceModal(false);
   };
 
-  const handleDeleteDevice = (deviceId: string) => {
+  const handleDeleteDevice = async (deviceId: string) => {
     if (gamingDevices.find(d => d.id === deviceId)?.status === 'in_session') {
       addToast('لا يمكن حذف طاولة في جلسة نشطة', 'error'); return;
     }
     const device = gamingDevices.find(d => d.id === deviceId);
-    if (device) {
+    if (!device) return;
+    try {
+      await syncDevice('delete', device);
       setGamingDevices(prev => prev.filter(d => d.id !== deviceId));
-      void syncDevice('delete', device);
+      addToast('تم حذف الطاولة', 'info');
+    } catch (err: any) {
+      addToast(err?.message || 'تعذر حذف الطاولة', 'error');
     }
-    addToast('تم حذف الطاولة', 'info');
   };
 
-  const handleStartSession = () => {
+  const handleStartSession = async () => {
     if (!startDevice) return;
     const session: GamingSession = {
       id: `bils_${Date.now()}`,
@@ -189,12 +196,16 @@ const Billiard: React.FC = () => {
       notes: startNotes || undefined,
     };
     const updatedDevice: GamingDevice = { ...startDevice, status: 'in_session' };
-    setGamingSessions(prev => [...prev, session]);
-    setGamingDevices(prev => prev.map(d => d.id === startDevice.id ? updatedDevice : d));
-    void syncSession('create', session);
-    addToast(`بدأت جلسة ${startDevice.name}`, 'success');
-    setShowStartModal(false);
-    setStartCustomerId(''); setStartCustomerName(''); setStartNotes('');
+    try {
+      await syncSession('create', session);
+      setGamingSessions(prev => [...prev, session]);
+      setGamingDevices(prev => prev.map(d => d.id === startDevice.id ? updatedDevice : d));
+      addToast(`بدأت جلسة ${startDevice.name}`, 'success');
+      setShowStartModal(false);
+      setStartCustomerId(''); setStartCustomerName(''); setStartNotes('');
+    } catch (err: any) {
+      addToast(err?.message || 'تعذر بدء الجلسة', 'error');
+    }
   };
 
   const handleOpenEndModal = (session: GamingSession) => {
@@ -288,61 +299,14 @@ const Billiard: React.FC = () => {
     }
   };
 
-  const handleOpenEditInvoice = (session: GamingSession) => {
-    setEditInvoiceSession(session);
-    setEditInvoiceAmount((session.totalAmount || 0).toString());
-    setEditInvoiceDuration((session.durationMinutes || 0).toString());
-  };
-
-  const handleSaveInvoice = () => {
-    if (!editInvoiceSession) return;
-    const amount = Math.max(0, parseFloat(editInvoiceAmount) || 0);
-    const duration = Math.max(0, parseInt(editInvoiceDuration) || 0);
-
-    const changed: string[] = [];
-    if (amount !== editInvoiceSession.totalAmount) changed.push(`الإجمالي: ${editInvoiceSession.totalAmount} -> ${amount}`);
-    if (duration !== editInvoiceSession.durationMinutes) changed.push(`المدة: ${editInvoiceSession.durationMinutes || 0} دقيقة -> ${duration} دقيقة`);
-
-    const updatedSession = { ...editInvoiceSession, totalAmount: amount, durationMinutes: duration };
-    setGamingSessions(prev => prev.map(s => s.id === editInvoiceSession.id ? updatedSession : s));
-    updateOrder(`GAME-${editInvoiceSession.id}`, {
-      subtotal: amount,
-      total: amount,
-      amountReceived: amount,
-      items: (orders.find(o => o.id === `GAME-${editInvoiceSession.id}`)?.items || []).map(item => ({
-        ...item,
-        nameAr: `جلسة ${editInvoiceSession.deviceType === 'playstation' ? 'بلايستيشن' : 'بينج'} - ${editInvoiceSession.deviceName} (${formatDuration(duration)})`,
-        nameEn: `Gaming session - ${editInvoiceSession.deviceName} (${formatDuration(duration)})`,
-        basePrice: amount,
-        totalItemPrice: amount
-      }))
-    });
-    void syncSession('update', updatedSession);
-
-    if (changed.length > 0) {
-      const newLog: GamingEditLog = {
-        id: `edit_${Date.now()}`,
-        sessionId: editInvoiceSession.id,
-        deviceName: editInvoiceSession.deviceName,
-        deviceType: 'billiard',
-        editedBy: user || 'مستخدم',
-        editedByRole: userRole || 'cashier',
-        editedAt: new Date().toISOString(),
-        changesSummary: changed.join(' | '),
-      };
-      const nextLogs = [newLog, ...gamingEditLogs];
-      setGamingEditLogs(nextLogs);
-      writeGamingEdits(nextLogs);
+  const handleVoidInvoice = async (session: GamingSession) => {
+    if (!await confirmAsync(`إلغاء فاتورة ${session.deviceName}؟`)) return;
+    try {
+      await voidSale(`GAME-${session.id}`, 'إلغاء فاتورة جلسة بلياردو', false);
+      addToast('تم إلغاء فاتورة الجلسة', 'info');
+    } catch (err: any) {
+      addToast(err?.message || 'تعذر إلغاء فاتورة الجلسة', 'error');
     }
-
-    addToast('تم تعديل فاتورة الجلسة', 'success');
-    setEditInvoiceSession(null);
-  };
-
-  const handleDeleteInvoice = async (session: GamingSession) => {
-    if (!await confirmAsync(`حذف فاتورة ${session.deviceName}؟`)) return;
-    deleteOrder(`GAME-${session.id}`);
-    addToast('تم حذف فاتورة الجلسة', 'info');
   };
 
   const completedSessions = sessions.filter(s => s.status !== 'active').sort((a, b) => (b.endTime || '').localeCompare(a.endTime || ''));
@@ -455,11 +419,8 @@ const Billiard: React.FC = () => {
                     <td className="py-2.5 text-secondary text-[10px]">{s.endTime ? new Date(s.endTime).toLocaleString('ar-EG') : ''}</td>
                     <td className="py-2.5">
                       <div className="flex items-center justify-center gap-1">
-                        <button onClick={() => handleOpenEditInvoice(s)} className="p-2 bg-background border border-cardAccent text-secondary hover:text-primary rounded-xl">
-                          <Edit3 size={14} />
-                        </button>
                         {userRole !== 'cashier' && (
-                          <button onClick={() => handleDeleteInvoice(s)} className="p-2 bg-background border border-cardAccent text-secondary hover:text-red-500 rounded-xl">
+                          <button onClick={() => handleVoidInvoice(s)} title="إلغاء الفاتورة" className="p-2 bg-background border border-cardAccent text-secondary hover:text-red-500 rounded-xl">
                             <Trash2 size={14} />
                           </button>
                         )}
@@ -565,37 +526,6 @@ const Billiard: React.FC = () => {
         </Modal.Footer>
       </Modal>
 
-      <Modal isOpen={!!editInvoiceSession} onClose={() => setEditInvoiceSession(null)}>
-        <Modal.Header title={`تعديل فاتورة ${editInvoiceSession?.deviceName || ''}`} />
-        <Modal.Body>
-          <div>
-              <label className="text-xs font-black text-secondary uppercase block mb-1.5">إجمالي الفاتورة ({currency})</label>
-              <input
-                autoFocus
-                type="number"
-                className="w-full p-4 bg-background border border-cardAccent rounded-xl text-textPrimary font-black text-xl text-center outline-none focus:border-primary"
-                value={editInvoiceAmount}
-                onChange={e => setEditInvoiceAmount(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="text-xs font-black text-secondary uppercase block mb-1.5">إجمالي المدة (بالدقائق)</label>
-              <input
-                type="number"
-                className="w-full p-4 bg-background border border-cardAccent rounded-xl text-textPrimary font-black text-xl text-center outline-none focus:border-primary"
-                value={editInvoiceDuration}
-                onChange={e => setEditInvoiceDuration(e.target.value)}
-              />
-            </div>
-        </Modal.Body>
-        <Modal.Footer>
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" onClick={() => setEditInvoiceSession(null)}>إلغاء</Button>
-            <Button onClick={handleSaveInvoice}>حفظ التعديل</Button>
-          </div>
-        </Modal.Footer>
-      </Modal>
-    
       {showEditsModal && (
         <Modal isOpen={showEditsModal} onClose={() => setShowEditsModal(false)}>
           <Modal.Header title="سجل التعديلات" subtitle={userRole === 'cashier' ? 'تعديلاتك فقط' : 'كل التعديلات'} />
