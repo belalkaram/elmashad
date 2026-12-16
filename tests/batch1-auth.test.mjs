@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { startTestServer } from './helpers/server.mjs';
 import { startPgTestServer } from './helpers/pg.mjs';
+import { createLegacyFixtureDb } from './fixtures/legacyDb.mjs';
 
 const DRIVERS = [
   { name: 'SQLite', start: startTestServer },
@@ -371,12 +372,13 @@ for (const driver of DRIVERS) {
       assert.equal(fourth.status, 429);
       assert.equal(fourth.json.code, 'TABLE_ORDER_LIMIT');
 
-      // Rate limit: 10 requests per 10 minutes per IP (we already did 5 writes above; 6th+ hits 429 RATE_LIMIT)
+      // Rate limit: 10 requests per 10 minutes per customer session/table
       let hitRateLimit = false;
-      for (let i = 0; i < 10; i++) {
+      const rateSession = crypto.randomUUID();
+      for (let i = 0; i < 12; i++) {
         const res = await srv.request('/api/public/orders', {
           method: 'POST',
-          body: { sessionToken: crypto.randomUUID(), items: [{ menuItemId: 'menu-001', quantity: 1 }] },
+          body: { sessionToken: rateSession, items: [{ menuItemId: 'menu-001', quantity: 1 }] },
         });
         if (res.status === 429 && res.json?.code === 'RATE_LIMIT') {
           hitRateLimit = true;
@@ -390,14 +392,10 @@ for (const driver of DRIVERS) {
   });
 }
 
-test('[SQLite] D2 .data copy migration hashes passwords and clears plaintext from app_settings and employees', async () => {
+test('[SQLite] D2 legacy copy migration hashes passwords and clears plaintext from app_settings and employees', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'elmashad-d2-data-'));
   const copyDb = path.join(tmpDir, 'copy.db');
-  for (const s of ['', '-wal', '-shm']) {
-    if (fs.existsSync('.data/elmashad.db' + s)) {
-      fs.copyFileSync('.data/elmashad.db' + s, copyDb + s);
-    }
-  }
+  createLegacyFixtureDb(copyDb);
 
   const rawDb = new DatabaseSync(copyDb);
   const settingsRow = rawDb.prepare('SELECT data FROM app_settings WHERE id=1').get();

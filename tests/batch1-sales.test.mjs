@@ -7,6 +7,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { startTestServer } from './helpers/server.mjs';
 import { startPgTestServer } from './helpers/pg.mjs';
+import { createLegacyFixtureDb } from './fixtures/legacyDb.mjs';
 
 const DRIVERS = [
   { name: 'SQLite', start: startTestServer },
@@ -263,14 +264,10 @@ for (const driver of DRIVERS) {
   });
 }
 
-test('[SQLite] D3 .data copy migration preserves 13 orders (2722) and customer/supplier balances (34250, 34000)', async () => {
+test('[SQLite] D3 legacy copy migration preserves 13 orders (2722) and customer/supplier balances (34250, 34000)', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'elmashad-d3-data-'));
   const copyDb = path.join(tmpDir, 'copy.db');
-  for (const s of ['', '-wal', '-shm']) {
-    if (fs.existsSync('.data/elmashad.db' + s)) {
-      fs.copyFileSync('.data/elmashad.db' + s, copyDb + s);
-    }
-  }
+  createLegacyFixtureDb(copyDb);
   const rawDb = new DatabaseSync(copyDb);
   const parsed = JSON.parse(rawDb.prepare('SELECT data FROM app_settings WHERE id=1').get().data);
   const adminUser = parsed.adminUsername || 'elmashad';

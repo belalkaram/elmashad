@@ -8,6 +8,7 @@ import { startTestServer } from '../helpers/server.mjs';
 import { startPgTestServer } from '../helpers/pg.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { processQueueItems } from '../../services/syncQueueLogic.mjs';
+import { createLegacyFixtureDb } from '../fixtures/legacyDb.mjs';
 
 const DRIVERS = [
   { name: 'SQLite', start: startTestServer },
@@ -345,14 +346,10 @@ for (const driver of DRIVERS) {
   });
 }
 
-test('[SQLite] Batch 1 Acceptance — .data copy upgrade preserves 13 orders (2722) and balances across restarts', async () => {
+test('[SQLite] Batch 1 Acceptance — legacy copy upgrade preserves 13 orders (2722) and balances across restarts', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'elmashad-b1-data-'));
   const copyDb = path.join(tmpDir, 'copy.db');
-  for (const s of ['', '-wal', '-shm']) {
-    if (fs.existsSync('.data/elmashad.db' + s)) {
-      fs.copyFileSync('.data/elmashad.db' + s, copyDb + s);
-    }
-  }
+  createLegacyFixtureDb(copyDb);
 
   const rawDb = new DatabaseSync(copyDb);
   const parsed = JSON.parse(rawDb.prepare('SELECT data FROM app_settings WHERE id=1').get().data);
