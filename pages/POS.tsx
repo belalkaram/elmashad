@@ -207,10 +207,17 @@ const POS: React.FC = () => {
 
   const getCustomerOrderItemTotal = (item: any) => {
     const quantity = Number(item?.quantity || 1);
-    const storedLineTotal = Number(item?.totalItemPrice ?? item?.lineTotal ?? item?.total ?? 0);
-
-    if (storedLineTotal > 0) {
-      return storedLineTotal;
+    const explicitLineTotal = Number(item?.lineTotal ?? item?.total ?? 0);
+    if (explicitLineTotal > 0) {
+      return explicitLineTotal;
+    }
+    const unitOrStored = Number(item?.totalItemPrice ?? 0);
+    if (unitOrStored > 0) {
+      const unitPrice = Number(item?.unitPrice ?? 0);
+      if (unitPrice > 0 && Math.abs(unitOrStored - unitPrice) < 0.01) {
+        return unitOrStored * quantity;
+      }
+      return unitOrStored > unitPrice && quantity > 1 && unitPrice > 0 ? unitOrStored : unitOrStored * quantity;
     }
 
     const matchedMenuItem = menuItems.find(menuItem =>

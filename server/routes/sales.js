@@ -134,6 +134,7 @@ router.post('/', async (req, res, next) => {
             quantity: 1,
             unitPrice: total,
             totalItemPrice: total,
+            lineTotal: total,
             durationMinutes,
           }];
 
@@ -229,7 +230,8 @@ router.post('/', async (req, res, next) => {
               selectedVariant,
               selectedAddons,
               notes: optionalString(line.note || line.notes, 'note', { max: 300 }) || '',
-              totalItemPrice: fromPiasters(lineTotalPiasters),
+              totalItemPrice: effectiveUnitPrice,
+              lineTotal: fromPiasters(lineTotalPiasters),
             });
           }
 

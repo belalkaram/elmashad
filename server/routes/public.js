@@ -114,7 +114,8 @@ async function priceOrderItems(tx, rawItems) {
       selectedVariant,
       selectedAddons,
       notes: optionalString(raw.notes ?? raw.note ?? raw.specialRequest ?? '', 'notes', { max: 300 }) || '',
-      totalItemPrice: fromPiasters(linePiasters),
+      totalItemPrice: unitPrice,
+      lineTotal: fromPiasters(linePiasters),
     });
   }
 

@@ -201,7 +201,7 @@ export const CustomerOrderPage: React.FC = () => {
         const next = [...prev];
         const updatedItem = { ...next[existingIdx] };
         updatedItem.quantity = updatedItem.quantity + 1;
-        updatedItem.totalItemPrice = calculateLineTotal(unitPrice, updatedItem.quantity);
+        updatedItem.totalItemPrice = unitPrice;
         next[existingIdx] = updatedItem;
         return next;
       }
@@ -230,7 +230,7 @@ export const CustomerOrderPage: React.FC = () => {
         next[index] = {
           ...currentItem,
           quantity: newQty,
-          totalItemPrice: calculateLineTotal(unitPrice, newQty)
+          totalItemPrice: unitPrice
         };
       }
       return next;
@@ -238,7 +238,7 @@ export const CustomerOrderPage: React.FC = () => {
   };
 
   // Calculations (Tax disabled/removed)
-  const cartSubtotal = cart.reduce((sum, item) => sum + item.totalItemPrice, 0);
+  const cartSubtotal = cart.reduce((sum, item) => sum + item.totalItemPrice * item.quantity, 0);
   const cartTax = 0; // Tax cancelled
   const cartTotal = cartSubtotal + cartTax;
 
@@ -563,7 +563,7 @@ export const CustomerOrderPage: React.FC = () => {
                           </p>
                         )}
                         <p className="text-xs font-black text-textPrimary mt-1.5">
-                          {item.totalItemPrice} {currency}
+                          {(item.totalItemPrice * item.quantity).toFixed(2)} {currency}
                         </p>
                       </div>
 

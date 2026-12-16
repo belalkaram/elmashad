@@ -90,4 +90,70 @@ for (const driver of DRIVERS) {
       await srv.stop();
     }
   });
+
+  test(`[${driver.name}] B1-R1-2: totalItemPrice is single-unit price on server, orders, and sum(totalItemPrice * quantity) === subtotal`, async () => {
+    const srv = await driver.start({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    try {
+      const login = await srv.request('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'elmashad', password: 'TestAdmin!123' },
+      });
+      assert.equal(login.status, 200);
+
+      const dev = await srv.request('/api/devices/register', {
+        method: 'POST',
+        body: { deviceKey: crypto.randomUUID(), label: 'R1-2-POS' },
+      });
+      assert.equal(dev.status, 200);
+      const code = dev.json.code;
+
+      assert.equal((await srv.request('/api/menu', {
+        method: 'POST',
+        body: { id: 'r12-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 18, cost: 3, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] },
+      })).status, 200);
+      assert.equal((await srv.request('/api/menu', {
+        method: 'POST',
+        body: { id: 'r12-coffee', nameAr: 'قهوة', nameEn: 'Coffee', basePrice: 25, cost: 5, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] },
+      })).status, 200);
+
+      const shiftId = crypto.randomUUID();
+      assert.equal((await srv.request('/api/shifts/open', {
+        method: 'POST',
+        body: { id: shiftId, startBalance: 0 },
+      })).status, 200);
+
+      const orderId = crypto.randomUUID();
+      const payload = buildSalePayloadFromOrder({
+        id: orderId,
+        orderNumber: `${code}-000001`,
+        type: 'takeaway',
+        paymentMethod: 'cash',
+        amountReceived: 111,
+        items: [
+          { id: 'r12-tea', nameAr: 'شاي', basePrice: 18, quantity: 2, totalItemPrice: 18 },
+          { id: 'r12-coffee', nameAr: 'قهوة', basePrice: 25, quantity: 3, totalItemPrice: 25 },
+        ],
+      }, shiftId);
+
+      const saleRes = await srv.request('/api/sales', { method: 'POST', body: payload });
+      assert.equal(saleRes.status, 200);
+      assert.equal(saleRes.json.subtotal, 111);
+
+      const teaLine = saleRes.json.items.find(i => i.menuItemId === 'r12-tea');
+      const coffeeLine = saleRes.json.items.find(i => i.menuItemId === 'r12-coffee');
+      assert.equal(teaLine.totalItemPrice, 18);
+      assert.equal(teaLine.lineTotal, 36);
+      assert.equal(coffeeLine.totalItemPrice, 25);
+      assert.equal(coffeeLine.lineTotal, 75);
+
+      const ordersRes = await srv.request('/api/orders');
+      assert.equal(ordersRes.status, 200);
+      const fetched = ordersRes.json.find(o => o.id === orderId);
+      const sumFromUnitPrice = fetched.items.reduce((s, it) => s + it.totalItemPrice * it.quantity, 0);
+      assert.equal(sumFromUnitPrice, fetched.subtotal);
+      assert.equal(fetched.items.find(i => i.menuItemId === 'r12-tea').totalItemPrice, 18);
+    } finally {
+      await srv.stop();
+    }
+  });
 }
