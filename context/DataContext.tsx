@@ -12,7 +12,7 @@ import {
   idbPut, idbDelete, idbGetAll, idbClear
 } from '../services/offlineDB';
 import { tabSignature } from '../features/pos/tableTabs';
-import { buildSalePayloadFromOrder } from '../core/salePayload.mjs';
+import { buildSalePayloadFromOrder, mergeServerAndQueuedOrders } from '../core/salePayload.mjs';
 import {
   getSyncStatus, queueOperation, processSyncQueue, initSyncService, onSyncStatusChange, SyncStatus,
   hasPendingOrReviewForRecord, getSyncQueueItems, reassignOrderNumberAndRetry, dismissQueueItem, dismissQueuedTreasuryForOrder
@@ -376,16 +376,12 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             api.customerOrders.list(),
           ]);
 
-          const queuedItems = await getSyncQueueItems();
-          const queuedOrders = queuedItems
-            .filter(q => (q.entity === 'orders' || q.entity === 'sales') && q.operation === 'create' && q.data && typeof q.data === 'object')
-            .map(q => q.data as Order);
-          const mergedOrders = [...ords];
-          for (const qo of queuedOrders) {
-            if (!mergedOrders.some(o => o.id === qo.id)) {
-              mergedOrders.unshift(qo);
-            }
-          }
+          const [queuedItems, localIdbOrders] = await Promise.all([
+            getSyncQueueItems(),
+            idbGetAll<Order>('orders').catch(() => [] as Order[]),
+          ]);
+          const mergedOrders = mergeServerAndQueuedOrders(ords, queuedItems, localIdbOrders, menu);
+          const queuedOrders = mergedOrders.filter(o => !ords.some(so => so.id === o.id));
 
           setCategories(cats);
           setMenuItems(menu);
@@ -456,11 +452,18 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         // Fallback to IndexedDB
         console.log('ℹ️ Loading from IndexedDB (offline mode)');
         const data = await getAllOfflineData();
+        const queuedOffline = await getSyncQueueItems().catch(() => []);
+        const offlineMergedOrders = mergeServerAndQueuedOrders(
+          data.orders as Order[],
+          queuedOffline,
+          data.orders as Order[],
+          data.menuItems as MenuItem[]
+        );
         setIsUsingOfflineData(true);
         setLoadError(error instanceof Error ? error.message : 'تعذر تحميل البيانات من قاعدة البيانات.');
         setCategories(data.categories as Category[]);
         setMenuItems(data.menuItems as MenuItem[]);
-        setOrders(data.orders as Order[]);
+        setOrders(offlineMergedOrders);
         setWarehouses(data.warehouses as Warehouse[]);
         setInventory(data.inventory as InventoryItem[]);
         setStockMovements(data.stockMovements as StockMovement[]);

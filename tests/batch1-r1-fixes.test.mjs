@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { startTestServer } from './helpers/server.mjs';
 import { startPgTestServer } from './helpers/pg.mjs';
-import { buildSalePayloadFromOrder } from '../core/salePayload.mjs';
+import { buildSalePayloadFromOrder, mergeServerAndQueuedOrders } from '../core/salePayload.mjs';
 import { migrateLegacyQueueItems, processQueueItems } from '../services/syncQueueLogic.mjs';
 import { tabSignature, sendToTable, removeFromTab } from '../features/pos/tableTabs.ts';
 
@@ -450,3 +450,36 @@ for (const driver of DRIVERS) {
     }
   });
 }
+
+test('B1-R1-5: mergeServerAndQueuedOrders converts queued sales.create payloads into full Orders (H9)', () => {
+  const payload = buildSalePayloadFromOrder({
+    id: 'ord-h9-1',
+    orderNumber: '08-000099',
+    createdAt: '2026-12-16T10:00:00.000Z',
+    type: 'takeaway',
+    paymentMethod: 'cash',
+    amountReceived: 54,
+    items: [
+      { id: 'tea-1', nameAr: 'شاي', basePrice: 18, quantity: 3, totalItemPrice: 18, selectedAddons: [] },
+    ],
+  }, 'shift-h9');
+
+  const queuedItems = [
+    { id: 'sq-1', entity: 'sales', operation: 'create', status: 'pending', data: payload },
+  ];
+  const merged = mergeServerAndQueuedOrders(
+    [],
+    queuedItems,
+    [],
+    [{ id: 'tea-1', nameAr: 'شاي', nameEn: 'Tea', basePrice: 18 }]
+  );
+  assert.equal(merged.length, 1);
+  const o = merged[0];
+  assert.equal(Array.isArray(o.items), true);
+  assert.equal(o.items.slice(0, 1).length, 1);
+  assert.equal(o.items[0].nameAr, 'شاي');
+  assert.equal(o.items[0].totalItemPrice, 18);
+  assert.equal(o.total, 54);
+  assert.equal(o.paymentMethod, 'cash');
+  assert.equal(o.status, 'completed');
+});

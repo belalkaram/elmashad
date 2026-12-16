@@ -52,3 +52,90 @@ export function buildSalePayloadFromOrder(order, activeShiftId = '') {
     shiftId: shiftIdToUse,
   };
 }
+
+/**
+ * Convert a queued SaleRequestPayload into a valid display Order object
+ * so Sales/Dashboard/Reports/Shifts never crash when `items` or `total` are absent.
+ */
+export function salePayloadToDisplayOrder(payload, menuItems = []) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  if (Array.isArray(p.items) && typeof p.total === 'number') {
+    return {
+      ...p,
+      status: p.status || 'completed',
+      paymentMethod: p.paymentMethod || 'cash',
+      type: p.type || 'takeaway',
+      createdAt: p.createdAt || new Date().toISOString(),
+    };
+  }
+
+  const lines = Array.isArray(p.lines) ? p.lines : [];
+  const items = lines.map((line, idx) => {
+    const m = Array.isArray(menuItems) ? menuItems.find(x => x.id === line.menuItemId) : null;
+    const qty = Number(line.quantity || 1);
+    const unitPrice = round2(
+      line.unitPriceShown ?? m?.basePrice ?? 0
+    );
+    return {
+      id: line.id || `${line.menuItemId || 'item'}-${idx}`,
+      menuItemId: line.menuItemId,
+      nameAr: m?.nameAr || line.name || 'صنف',
+      nameEn: m?.nameEn || line.name || 'Item',
+      basePrice: Number(m?.basePrice ?? unitPrice),
+      quantity: qty,
+      selectedAddons: Array.isArray(line.addonIds) ? line.addonIds.map(id => ({ id, nameAr: '', nameEn: '', price: 0 })) : [],
+      notes: line.note || '',
+      totalItemPrice: unitPrice,
+    };
+  });
+
+  const subtotal = items.reduce((s, it) => s + round2(it.totalItemPrice * it.quantity), 0);
+  const discount = round2(p.discount || 0);
+  const total = Math.max(0, round2(subtotal - discount));
+  const method = p.payment?.method || 'cash';
+  return {
+    id: String(p.id || ''),
+    orderNumber: String(p.orderNumber || p.id || ''),
+    items,
+    subtotal,
+    discount,
+    tax: 0,
+    serviceCharge: 0,
+    total,
+    paymentMethod: method,
+    amountReceived: p.payment?.received ?? total,
+    changeAmount: method === 'cash' ? Math.max(0, round2((p.payment?.received ?? total) - total)) : 0,
+    type: p.orderType === 'dine_in' ? 'dine-in' : (p.source === 'gaming' ? 'gaming' : 'takeaway'),
+    source: p.source || 'pos',
+    tableId: p.table?.id,
+    tableName: p.table?.name,
+    customerId: p.customerId,
+    shiftId: p.shiftId || '',
+    status: 'completed',
+    createdAt: p.createdAt || new Date().toISOString(),
+  };
+}
+
+/**
+ * Merge server orders with locally queued pending/needs_review sales,
+ * preferring the full Order saved in IndexedDB when available.
+ */
+export function mergeServerAndQueuedOrders(serverOrders = [], queuedItems = [], idbOrders = [], menuItems = []) {
+  const merged = Array.isArray(serverOrders) ? [...serverOrders] : [];
+  const seenIds = new Set(merged.map(o => o.id));
+  const idbById = new Map((Array.isArray(idbOrders) ? idbOrders : []).map(o => [o.id, o]));
+
+  for (const q of Array.isArray(queuedItems) ? queuedItems : []) {
+    if (!q || (q.entity !== 'orders' && q.entity !== 'sales') || q.operation !== 'create') continue;
+    if (!q.data || typeof q.data !== 'object') continue;
+    const id = String(q.data.id || '');
+    if (!id || seenIds.has(id)) continue;
+    seenIds.add(id);
+    const fromIdb = idbById.get(id);
+    const displayOrder = (fromIdb && Array.isArray(fromIdb.items))
+      ? fromIdb
+      : salePayloadToDisplayOrder(q.data, menuItems);
+    merged.unshift(displayOrder);
+  }
+  return merged;
+}

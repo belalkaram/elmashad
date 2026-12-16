@@ -7,3 +7,10 @@ export function buildSalePayloadFromOrder(order: Order & {
   tableSplit?: boolean;
   tablePaidItems?: any[];
 }, activeShiftId?: string): SaleRequestPayload;
+export function salePayloadToDisplayOrder(payload: any, menuItems?: any[]): Order;
+export function mergeServerAndQueuedOrders(
+  serverOrders: Order[],
+  queuedItems: any[],
+  idbOrders?: Order[],
+  menuItems?: any[]
+): Order[];
