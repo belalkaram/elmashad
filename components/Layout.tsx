@@ -200,6 +200,7 @@ const Layout: React.FC = () => {
   const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
   const [showCloseShiftModal, setShowCloseShiftModal] = useState(false);
   const [closingBalance, setClosingBalance] = useState('');
+  const [closeSummary, setCloseSummary] = useState<Awaited<ReturnType<typeof closeShift>>>(null);
   const [showPassModal, setShowPassModal] = useState(false);
   const [passForm, setPassForm] = useState({ current: '', next: '', confirm: '' });
   const [passBusy, setPassBusy] = useState(false);
@@ -253,7 +254,7 @@ const Layout: React.FC = () => {
 
   const handleLogoutClick = () => {
     if (effectiveRole === 'cashier' && activeShift) {
-      setClosingBalance(String(activeShift.startBalance + activeShift.totalSales));
+      setClosingBalance('');
       setShowCloseShiftModal(true);
       return;
     }
@@ -261,12 +262,16 @@ const Layout: React.FC = () => {
     logout();
   };
 
-  const handleCloseShiftAndLogout = () => {
+  const handleCloseShiftAndLogout = async () => {
     const numericBalance = Number(closingBalance);
-    closeShift(Number.isFinite(numericBalance) ? numericBalance : 0);
+    const summary = await closeShift(Number.isFinite(numericBalance) ? numericBalance : 0);
     setShowCloseShiftModal(false);
     setClosingBalance('');
-    logout();
+    if (summary) {
+      setCloseSummary(summary);
+    } else {
+      logout();
+    }
   };
 
   return (
@@ -401,10 +406,6 @@ const Layout: React.FC = () => {
           <Modal.Header title="إغلاق الوردية" subtitle={`وردية: ${activeShift.userName}`} />
           <Modal.Body>
             <div className="space-y-4">
-              <div className="bg-background border border-cardAccent rounded-2xl p-3 space-y-1.5">
-                <p className="text-[10px] font-black text-secondary uppercase">العهدة المتوقعة</p>
-                <p className="text-2xl font-black text-primary">{(activeShift.startBalance + activeShift.totalSales).toFixed(2)} <span className="text-xs opacity-50">{language === 'ar' ? settings.currencyAr : settings.currencyEn}</span></p>
-              </div>
               <div>
                 <label className="text-[10px] font-black text-secondary uppercase block mb-1.5">العهدة الفعلية عند الإغلاق</label>
                 <Input
@@ -423,6 +424,44 @@ const Layout: React.FC = () => {
               <Button variant="outline" onClick={() => setShowCloseShiftModal(false)}>إلغاء</Button>
               <Button variant="danger" onClick={handleCloseShiftAndLogout}>إغلاق الوردية وتسجيل الخروج</Button>
             </div>
+          </Modal.Footer>
+        </Modal>
+      )}
+
+      {closeSummary && (
+        <Modal isOpen onClose={() => { setCloseSummary(null); logout(); }}>
+          <Modal.Header title="تقرير إغلاق الوردية" subtitle={`وردية: ${closeSummary.userName}`} />
+          <Modal.Body>
+            <div className="space-y-2 text-sm">
+              {[
+                ['رصيد البداية', closeSummary.startBalance],
+                ['مبيعات نقدي', closeSummary.cashSales],
+                ['مبيعات InstaPay', closeSummary.instapaySales],
+                ['مبيعات آجل', closeSummary.creditSales],
+                ['التحصيلات', closeSummary.collections],
+                ['المصروفات', closeSummary.expenses],
+                ['المرتجعات / الملغي', closeSummary.voids],
+                ['الرصيد المتوقع', closeSummary.expectedBalance ?? 0],
+                ['الرصيد الفعلي', closeSummary.endBalance ?? 0],
+              ].map(([label, val]) => (
+                <div key={String(label)} className="flex justify-between items-center bg-background px-3 py-2 rounded-xl border border-cardAccent font-bold">
+                  <span className="text-secondary">{label}</span>
+                  <span className="text-textPrimary">{Number(val || 0).toFixed(2)} {language === 'ar' ? settings.currencyAr : settings.currencyEn}</span>
+                </div>
+              ))}
+              {(() => {
+                const variance = Number((closeSummary as any).variance ?? ((closeSummary.endBalance ?? 0) - (closeSummary.expectedBalance ?? 0)));
+                return (
+                  <div className={`flex justify-between items-center px-3 py-2.5 rounded-xl border font-black ${variance < 0 ? 'bg-red-500/10 border-red-500/30 text-red-500' : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500'}`}>
+                    <span>العجز / الزيادة</span>
+                    <span>{variance.toFixed(2)} {language === 'ar' ? settings.currencyAr : settings.currencyEn}</span>
+                  </div>
+                );
+              })()}
+            </div>
+          </Modal.Body>
+          <Modal.Footer>
+            <Button className="w-full" onClick={() => { setCloseSummary(null); logout(); }}>تسجيل الخروج</Button>
           </Modal.Footer>
         </Modal>
       )}

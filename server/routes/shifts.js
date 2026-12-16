@@ -34,10 +34,12 @@ function isUniqueViolation(err) {
   );
 }
 
-router.get('/', async (_req, res, next) => {
+router.get('/', async (req, res, next) => {
   try {
     await ensureD3Schema();
-    const { rows } = await query('SELECT * FROM shifts ORDER BY start_time DESC');
+    const { rows } = req.user?.role === 'cashier'
+      ? await query('SELECT * FROM shifts WHERE user_id=$1 ORDER BY start_time DESC', [req.user.id])
+      : await query('SELECT * FROM shifts ORDER BY start_time DESC');
     res.json(rows.map(toClient));
   } catch (e) { next(e); }
 });
