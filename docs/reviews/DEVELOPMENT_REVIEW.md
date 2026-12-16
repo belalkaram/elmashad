@@ -46,6 +46,74 @@
 
 ## الجولات
 
+### الدفعة 1: تسليم الجولة 2 (2026-12-16)
+**الفرع والـ commits:** فرع `batch-1-core` (مبني على `539e327` توثيق مراجعة الجولة 1)
+- `539e327`: `docs(batch1): commit Round 1 review and Q9 decision`
+- `17dbf43`: `fix(batch1): B1-R1-1 send unit price totalItemPrice in addOrder`
+- `6ec71c7`: `fix(batch1): B1-R1-2 unify totalItemPrice as unit price across server and UI`
+- `7faa17a`: `fix(batch1): B1-R1-3 fix legacy sync queue migration for variants, shifts, and 403 treasury`
+- `7fc34e2`: `fix(batch1): B1-R1-4 enforce table signature, atomic split, and active gaming session lock`
+- `40b4572`: `fix(batch1): B1-R1-5 merge queued sales safely as full Orders on reload`
+- `ac66077`: `fix(batch1): B1-R1-6 target usr-owner explicitly in updateOwnerAccount`
+- `934854c`: `fix(batch1): B1-R1-7 remove local-only order mutations and await server before success toasts`
+- `75984b5`: `fix(batch1): B1-R1-8 require shift for admin sales and migrate legacy open shifts`
+- `5e684da`: `feat(batch1): B1-R1-21 scope cashier orders to own open shift on server and client`
+- `c5a12e3`: `fix(batch1): B1-R1-9 B1-R1-10 B1-R1-11 strip cashier cost, enforce shift ownership, and harden sale/customer validation`
+- `c9670c9`: `fix(batch1): B1-R1-12 B1-R1-13 B1-R1-14 QR caps, voided filter, and unified gaming charge`
+- `cfaf013`: `test(batch1): B1-R1-15 replace .data reads with synthetic legacyDb fixture and add r1-fixes to npm test`
+- `ab84a74`: `fix(batch1): B1-R1-16..20 backup, guards, role mapping, idempotency reserve, migrations & changePassword`
+- `f9e7da1`: `fix(batch1): fix StorePage useData crash and Shifts close userName crash`
+
+**جدول ملاحظات الجولة 1:**
+
+| رقم الملاحظة | الـ commit | اسم الاختبار (`tests/batch1-r1-fixes.test.mjs` وغيرها) | النتيجة الفعلية |
+|---|---|---|---|
+| **B1-R1-1** 🔴 | `17dbf43` | `[SQLite/PGlite] B1-R1-1: buildSalePayloadFromOrder sends unit price...` | فشل قبل الإصلاح، ونجح بعده (كميات 1، 2، 3، حجم+إضافة، تقسيم، أونلاين وأوفلاين = `18, 36, 54, 60` بدون `409`) |
+| **B1-R1-2** 🔴 | `6ec71c7` | `[SQLite/PGlite] B1-R1-2: totalItemPrice is single-unit price on server, orders...` | فشل قبل الإصلاح (`36 !== 18`)، ونجح بعده (`totalItemPrice=18`, `lineTotal=36`, مجموع السطور = `111`) |
+| **B1-R1-3** 🔴 | `7faa17a` | `B1-R1-3: migrateLegacyQueueItems preserves variant price, migrates offline shift.create...` | فشل قبل الإصلاح، ونجح بعده (حجم `35` محفوظ، فتح وردية أوفلاين + بيع `70`، حذف `orders.update` اليتيم، تحصيل `403` بقي في `needs_review`) |
+| **B1-R1-4** 🔴 | `7fc34e2` | `[SQLite/PGlite] B1-R1-4: concurrent table full/split payments & gaming session endings...` | فشل قبل الإصلاح، ونجح بعده (`[200, 409 TABLE_CHANGED]` للطاولة/التقسيم، `[200, 409 SESSION_CLOSED]` للعبة) |
+| **B1-R1-5** 🔴 | `40b4572` | `B1-R1-5: mergeServerAndQueuedOrders converts queued sales.create payloads into full Orders (H9)` | فشل قبل الإصلاح، ونجح بعده (`items.slice(0)` و`total=54` و`paymentMethod='cash'`) |
+| **B1-R1-6** 🔴 | `ac66077` | `[SQLite/PGlite] B1-R1-6: PUT /api/platform/store updates usr-owner only...` | فشل قبل الإصلاح (`401 !== 200` على `mgr001`)، ونجح بعده (`newowner` و`mgr001` الاتنين `200`) |
+| **B1-R1-7** 🔴 | `934854c` | `B1-R1-7: no local-only order mutations...` | فشل قبل الإصلاح، ونجح بعده (صفر تعديل/حذف محلي، إلغاء لعب عبر `voidSale`، وانتظار السيرفر قبل رسائل النجاح) |
+| **B1-R1-8** 🔴 | `75984b5` | `[SQLite/PGlite] B1-R1-8: requiresShiftToSell blocks admin without shift, and legacy open shifts...` | فشل قبل الإصلاح، ونجح بعده (البيع بدون وردية `422`، وترحيل وردية `'M4D CAFE'` لـ `usr-owner` وإغلاقها) |
+| **B1-R1-21** (Q9) | `5e684da` | `[SQLite/PGlite] B1-R1-21 (Q9): cashier sees only own open shift orders...` | فشل قبل الإصلاح، ونجح بعده (كاشير 1 = ورديته فقط بما فيها الملغي، كاشير 2 = ورديته فقط، المدير = الكل، وبعد القفل `[]` في `/orders` و`/sync/pull` + `filterOrdersForRole`) |
+| **B1-R1-9** 🟠 | `c5a12e3` | `[SQLite/PGlite] B1-R1-9, R1-10, R1-11...` | صفر مفاتيح `/cost/i` في كل ردود الكاشير (`sales`, `orders`, `menu`, `inventory`, `sync/pull`) |
+| **B1-R1-10** 🟠 | `c5a12e3` | `[SQLite/PGlite] B1-R1-9, R1-10, R1-11...` | بيع أو مصروف على وردية مستخدم آخر = `403` |
+| **B1-R1-11** 🟠 | `c5a12e3` | `[SQLite/PGlite] B1-R1-9, R1-10, R1-11...` | تاريخ غلط/مستقبلي = `422`، خصم أكبر من الإجمالي = `422`، خصم كاشير = `403`، رصيد عميل سالب = `422`/كاشير `403`، وتنبيه فرق سعر أوفلاين في `notifications` |
+| **B1-R1-12** 🟠 | `c9670c9` | `B1-R1-12, R1-13, R1-14...` + `D2 Public QR` | استبعاد `rejected` من حد الطاولة 3، وحد 10 لكل جلسة/طاولة بدون حظر T-2 على نفس الواي فاي |
+| **B1-R1-13** 🟠 | `c9670c9` | `B1-R1-12, R1-13, R1-14...` | `isCountedSale` في `Sales.tsx` و`Dashboard.tsx` و`Reports.tsx` + فلتر `ملغي` (`voided`) |
+| **B1-R1-14** 🟠 | `c9670c9` | `B1-R1-12, R1-13, R1-14...` | `calcGamingSessionCharge` مشترك (`0.42`) وإزالة `PUT /gaming/sessions/:id` بعد البيع |
+| **B1-R1-15** 🟠 | `cfaf013` | `tests/fixtures/legacyDb.mjs` + `batch1-auth/sales/acceptance` | صفر قراءة من `.data/` في الاختبارات، وتشغيل `tests/batch1-r1-fixes.test.mjs` ضمن `npm test` |
+| **B1-R1-16** 🟠 | `ab84a74` | `B1-R1-16..R1-20...` | النسخة الاحتياطية تشمل `cash_movements`, `party_ledger`, `audit_log`, `app_users` (من غير `password_hash` ولا `user_sessions`) |
+| **B1-R1-17** 🟠 | `ab84a74` | `B1-R1-16..R1-20...` | مبلغ الخزينة <= 0 = `422`، تعديل/مسح قيد خزينة مربوط = `409`، مسح عميل/مورد عليه رصيد = `409` |
+| **B1-R1-18** 🟠 | `ab84a74` | `B1-R1-16..R1-20...` | `chef` و`accountant` = `403` على `/employees` و`/treasury` (صلاحية كاشير فقط) |
+| **B1-R1-19** 🟠 | `ab84a74` | `B1-R1-16..R1-20...` | حجز `request_log` أول المعاملة بـ `ON CONFLICT (id) DO NOTHING RETURNING id` |
+| **B1-R1-20** 🟠 | `ab84a74` | `B1-R1-16..R1-20...` | جدول `schema_migrations` مستقل + شاشة تغيير كلمة المرور على `PUT /api/auth/password` في `Settings.tsx` و`Layout.tsx` |
+| **إصلاحات الواجهة** | `f9e7da1` | تجربة المتصفح (إعادة الاختبار) | إصلاح خطأ `useData` في `StorePage.tsx` (`#/super-admin/store`) وخطأ `toLowerCase` عند قفل الوردية في `Shifts.tsx`/`DataContext.tsx` |
+
+**تجربة المتصفح الفعلية (على نسخة مؤقتة من `.data/elmashad.db`):**
+1. **البيع 1، 2، 3 قطع + حجم وإضافة (أونلاين):** `#08-000009` (`18.00`)، `#08-000012`/`#08-000014` (`36.00`)، `#08-000010` (`54.00`)، ولاتيه كبير `12` + شوكولاتة `5` (`#08-000013` = `17.00`): الشاشة = السيرفر (`200 OK`) = عرض الفاتورة (`0` أخطاء `409`).
+2. **طاولة وتقسيم + دفع متزامن:** تقسيم `1x` شاي (`#08-000015` = `20.16` شامل 12% خدمة `200 OK`) ← محاولتين متزامنتين للباقي: فاتورة واحدة `#08-000016` (`20.16`، `200 OK`) والتانية `409` (صفر تكرار).
+3. **جلسة بلايستيشن + إنهاء من نافذتين:** `PlayStation 1` (`pss_1797443248209`): محاولتين متزامنتين -> فاتورة واحدة `#08-000019` (`0.33 ج.م`، `200 OK`) والتانية `409` (`"تم إرسال نفس المعرّف ببيانات مختلفة"`).
+4. **طابور معلّق + تحديث الصفحة:** `لم تُرسل (1)` + `page.reload()` ← فتح `#/` و`#/invoices/sales` و`#/pos/shifts` و`#/pos/reports` (`25` فاتورة، `3,069.81`) بدون أي انهيار.
+5. **Q9 كاشير (`mohamed`) مقابل مدير (`ahmed`):** فتح `mohamed` وردية `100` وباع **3** فواتير (`#08-000021..23`) ← شاف في `#/invoices/sales` **`3` فواتير فقط** ← قفل الوردية (`154/154` فرق `0`) ← ظهرت **`0` فواتير** ورسالة **`"افتح وردية عشان تشوف فواتيرها"`** ← المدير `ahmed` شاف **`28` فاتورة** (`3,123.81`).
+6. **مدير من غير وردية:** محاولة البيع بـ `ahmed` بدون وردية فتحت نافذة **`"بدء الوردية"`** (`0` طلبات `POST /api/sales` فاشلة).
+7. **مشتريات آجل + إلغاء + قفل وردية:** تفعيل `purchases` من السوبر أدمن (`200`) ← شراء آجل `PUR-QA-001` (`500 ج.م`، `200`) ← إلغاء `#08-000018` (`20.16`، `200` -> `ملغي` ونزل الإجمالي لـ `3,103.65`) ← قفل وردية `elmashad` (`SH-1797369179840`: عهدة `100`, فعلي `100`, فرق `0`, `200 OK` بدون أي خطأ).
+8. **تغيير باسورد المالك من السوبر أدمن:** `PUT /api/platform/store` (`elmashad`، `200 OK`) ← `ahmed` (`manager`) دخل بـ `123456` (`200 OK`) و`elmashad` دخل بالباسورد الجديد (`200 OK`).
+
+**لم يُجرَّب:**
+- محاكاة قطع الإنترنت الفعلي داخل نافذة المتصفح (`setOffline`/`evaluate` غير متاحين في sandbox المتصفح؛ مسار البيع الأوفلاين والطابور + `401` مغطى بالكامل في `batch1-r1-fixes.test.mjs` و`acceptance/batch-1.test.mjs`).
+- قاعدة Neon الحية والطباعة الورقية الفعلية.
+
+**npm run check (النهائي):**
+- `tsc --noEmit` ناجح (exit `0`)
+- `npm test`: `tests 90`, `pass 90`, `fail 0`, `cancelled 0`, `skipped 0`, `todo 0`, `duration_ms 76701.6214`
+- `vite build`: `✓ built in 8.05s`
+
+**قاعدة `.data/elmashad.db` الأصلية:** سليمة ولم تُمسّ (`orders: 14, sum_total: 2740`, `customers: 8, sum_bal: 34250`, `suppliers: 5, sum_bal: 34000`).
+
+---
+
 ### الدفعة 1: مراجعة الجولة 1 (2026-12-16)
 **الحكم:** 🔴 محتاجة تعديل.
 
