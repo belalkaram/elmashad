@@ -487,17 +487,23 @@ const POS: React.FC = () => {
         }
         const part = linesTotal(taken);
         const now = new Date().toISOString();
-        const order: Order = {
+        const order: Order & { tableSignature?: string; tableSplit?: boolean; tablePaidItems?: CartItem[] } = {
           id: identity.id, orderNumber: identity.orderNumber, items: taken,
           subtotal: part, discount: 0, serviceCharge: 0, tax: 0, total: part,
           paymentMethod: method, amountReceived: part, changeAmount: 0,
+          source: 'split',
           type: 'dine-in', ...tableFields(table),
+          tableSignature: tabSignature(table),
+          tableSplit: true,
+          tablePaidItems: taken,
           customerId: selectedCustomerId || undefined, customerName: selectedCustomerName || undefined,
           status: 'completed', createdAt: now, completedAt: now,
           performedBy: { name: user || 'Anonymous', role: userRole || 'Unknown' }
         };
         const saved = await addOrder(order);
-        updateTable(after.value);
+        if (!navigator.onLine) {
+          updateTable(after.value);
+        }
         clearCart();
         setTableModal(null);
         setLastOrder(saved);
@@ -525,7 +531,7 @@ const POS: React.FC = () => {
     checkoutLockRef.current = true;
     setIsSubmittingOrder(true);
     try {
-      const buildAndSaveOrder = async () => {
+      const buildAndSaveOrder = async (tableCtx?: Table) => {
         let identity: { id: string; orderNumber: string };
         try {
           identity = allocateOrderIdentity();
@@ -533,7 +539,7 @@ const POS: React.FC = () => {
           addToast(ar ? 'الجهاز غير مسجل. يلزم الاتصال بالسيرفر أول مرة قبل البيع.' : 'Device not registered. Connect to server first.', 'error');
           return null;
         }
-        const order: Order = {
+        const order: Order & { tableSignature?: string } = {
           id: identity.id,
           orderNumber: identity.orderNumber,
           items: [...billLines],
@@ -541,8 +547,9 @@ const POS: React.FC = () => {
           paymentMethod: method,
           amountReceived: method === 'cash' ? (tender.received || total) : total,
           changeAmount: method === 'cash' ? tender.change : 0,
+          source: tableCtx ? 'table' : 'pos',
           type: orderType,
-          ...(selectedTable ? tableFields(selectedTable) : {}),
+          ...(tableCtx ? { ...tableFields(tableCtx), tableSignature: hasTab(tableCtx) ? tabSignature(tableCtx) : '' } : {}),
           customerId: selectedCustomerId || undefined,
           customerName: selectedCustomerName || undefined,
           status: 'completed',
@@ -565,9 +572,9 @@ const POS: React.FC = () => {
       await withTable(true, async table => {
         const cooking = kitchenOn && table.tab?.batches.some(b => b.status === 'pending' || b.status === 'preparing');
         if (cooking && !await confirmAsync(ar ? 'فيه أصناف لسه ما خلصتش في المطبخ وهتختفي من شاشته. تقفل الحساب؟' : 'Some items are not ready yet and will leave the kitchen screen. Close the bill?')) return;
-        const saved = await buildAndSaveOrder();
+        const saved = await buildAndSaveOrder(table);
         if (!saved) return;
-        if (hasTab(table)) updateTable(freeTable(table));
+        if (hasTab(table) && !navigator.onLine) updateTable(freeTable(table));
         setLastOrder(saved);
         setShowSuccessModal(true);
       });

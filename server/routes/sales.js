@@ -9,6 +9,7 @@ const { writeAudit } = require('../lib/userAuth');
 const { ensureD3Schema } = require('../lib/d3Schema');
 const { ensureD4Schema } = require('../lib/d4Schema');
 const { lockInventoryItems, applyStockDelta, roundQty4 } = require('../lib/stock');
+const { hasTab, tabSignature, removeFromTab } = require('../../core/tableTabs.mjs');
 
 const parseJson = (v, fallback) => {
   if (v == null) return fallback;
@@ -120,6 +121,9 @@ router.post('/', async (req, res, next) => {
           const gs = gsRes.rows[0];
           if (!gs) {
             throw new HttpError(422, 'VALIDATION', 'جلسة اللعب غير موجودة', { gamingSessionId: 'غير موجودة' });
+          }
+          if (gs.status !== 'active') {
+            throw new HttpError(409, 'SESSION_CLOSED', 'تم إنهاء هذه الجلسة بالفعل');
           }
           const endTime = d.endTime ? new Date(d.endTime) : new Date(createdAt);
           const startTime = new Date(gs.start_time);
@@ -290,13 +294,25 @@ router.post('/', async (req, res, next) => {
             throw new HttpError(422, 'VALIDATION', 'الطاولة غير موجودة', { 'table.id': 'غير موجودة' });
           }
           tableName = tableName || tableRow.name;
-          if (d.table?.signature && tableRow.tab) {
-            const tab = parseJson(tableRow.tab, null);
-            if (tab?.signature && tab.signature !== d.table.signature) {
+          const parsedTab = parseJson(tableRow.tab, null);
+          const tableObj = { ...tableRow, tab: parsedTab };
+          if (d.table?.signature !== undefined) {
+            const currentSig = hasTab(tableObj) ? tabSignature(tableObj) : '';
+            if (d.table.signature !== currentSig) {
               throw new HttpError(409, 'TABLE_CHANGED', 'تم تعديل حساب الطاولة من جهاز آخر');
             }
           }
-          if (!d.table?.split) {
+          if (d.table?.split && Array.isArray(d.table.paidItems)) {
+            const after = removeFromTab(tableObj, d.table.paidItems);
+            if (!after.ok) {
+              throw new HttpError(409, 'TABLE_CHANGED', 'تم تعديل حساب الطاولة من جهاز آخر');
+            }
+            const nextTabJson = after.value.tab ? JSON.stringify(after.value.tab) : null;
+            await tx.query(
+              'UPDATE tables SET status=$2, tab=$3, updated_at=NOW() WHERE id=$1',
+              [tableId, after.value.status, nextTabJson]
+            );
+          } else if (!d.table?.split) {
             await tx.query("UPDATE tables SET status='available', tab=NULL, updated_at=NOW() WHERE id=$1", [tableId]);
           }
         }

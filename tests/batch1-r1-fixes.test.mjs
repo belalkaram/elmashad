@@ -5,6 +5,7 @@ import { startTestServer } from './helpers/server.mjs';
 import { startPgTestServer } from './helpers/pg.mjs';
 import { buildSalePayloadFromOrder } from '../core/salePayload.mjs';
 import { migrateLegacyQueueItems, processQueueItems } from '../services/syncQueueLogic.mjs';
+import { tabSignature, sendToTable, removeFromTab } from '../features/pos/tableTabs.ts';
 
 const DRIVERS = [
   { name: 'SQLite', start: startTestServer },
@@ -298,3 +299,154 @@ test('B1-R1-3: migrateLegacyQueueItems preserves variant price, migrates offline
     await srv.stop();
   }
 });
+
+for (const driver of DRIVERS) {
+  test(`[${driver.name}] B1-R1-4: concurrent table full/split payments & gaming session endings produce 1 invoice + 409 conflict`, async () => {
+    const srv = await driver.start({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    try {
+      const login = await srv.request('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'elmashad', password: 'TestAdmin!123' },
+      });
+      assert.equal(login.status, 200);
+
+      const dev = await srv.request('/api/devices/register', {
+        method: 'POST',
+        body: { deviceKey: crypto.randomUUID(), label: 'R1-4-POS' },
+      });
+      const code = dev.json.code;
+
+      assert.equal((await srv.request('/api/menu', {
+        method: 'POST',
+        body: { id: 'r14-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 20, cost: 3, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] },
+      })).status, 200);
+
+      const shiftId = crypto.randomUUID();
+      assert.equal((await srv.request('/api/shifts/open', {
+        method: 'POST',
+        body: { id: shiftId, startBalance: 0 },
+      })).status, 200);
+
+      // Create table with 2x Tea (40)
+      const teaLine = { id: 'r14-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 20, quantity: 2, selectedAddons: [], notes: '', totalItemPrice: 20 };
+      const tabRes = sendToTable({ id: 't-r14', name: 'T14', capacity: 4, status: 'available' }, [teaLine], new Date().toISOString(), 'b-1');
+      assert.equal(tabRes.ok, true);
+      const tableWithTab = tabRes.value;
+      assert.equal((await srv.request('/api/tables', { method: 'POST', body: tableWithTab })).status, 200);
+
+      // 1) Split 1 Tea -> server removes 1 Tea atomically inside POST /api/sales
+      const splitPayload = buildSalePayloadFromOrder({
+        id: crypto.randomUUID(),
+        orderNumber: `${code}-000001`,
+        source: 'split',
+        type: 'dine-in',
+        paymentMethod: 'cash',
+        amountReceived: 20,
+        tableId: 't-r14',
+        tableName: 'T14',
+        tableSignature: tabSignature(tableWithTab),
+        tableSplit: true,
+        tablePaidItems: [{ ...teaLine, quantity: 1 }],
+        items: [{ ...teaLine, quantity: 1 }],
+      }, shiftId);
+      const splitRes = await srv.request('/api/sales', { method: 'POST', body: splitPayload });
+      assert.equal(splitRes.status, 200);
+
+      // Fetch updated table from server -> should still be occupied with 1 Tea left
+      const tablesAfterSplit = await srv.request('/api/tables');
+      const tAfter = tablesAfterSplit.json.find(t => t.id === 't-r14');
+      assert.equal(tAfter.status, 'occupied');
+      const sigAfterSplit = tabSignature(tAfter);
+      assert.ok(sigAfterSplit && sigAfterSplit !== tabSignature(tableWithTab));
+
+      // 2) Two concurrent payments of the remainder -> 1 succeeds, 1 gets 409 TABLE_CHANGED
+      const payA = buildSalePayloadFromOrder({
+        id: crypto.randomUUID(),
+        orderNumber: `${code}-000002`,
+        source: 'table',
+        type: 'dine-in',
+        paymentMethod: 'cash',
+        amountReceived: 20,
+        tableId: 't-r14',
+        tableName: 'T14',
+        tableSignature: sigAfterSplit,
+        items: [{ ...teaLine, quantity: 1 }],
+      }, shiftId);
+      const payB = buildSalePayloadFromOrder({
+        id: crypto.randomUUID(),
+        orderNumber: `${code}-000003`,
+        source: 'table',
+        type: 'dine-in',
+        paymentMethod: 'cash',
+        amountReceived: 20,
+        tableId: 't-r14',
+        tableName: 'T14',
+        tableSignature: sigAfterSplit,
+        items: [{ ...teaLine, quantity: 1 }],
+      }, shiftId);
+
+      const [resA, resB] = await Promise.all([
+        srv.request('/api/sales', { method: 'POST', body: payA }),
+        srv.request('/api/sales', { method: 'POST', body: payB }),
+      ]);
+      const statuses = [resA.status, resB.status].sort((a, b) => a - b);
+      assert.deepEqual(statuses, [200, 409], `Expected [200, 409] for concurrent table pay, got ${JSON.stringify(statuses)}`);
+      const failedTableRes = resA.status === 409 ? resA : resB;
+      assert.equal(failedTableRes.json.code, 'TABLE_CHANGED');
+
+      // 3) Gaming session: 2 concurrent endings with different sale ids -> 1 succeeds, 1 gets 409 SESSION_CLOSED
+      assert.equal((await srv.request('/api/gaming/devices', {
+        method: 'POST',
+        body: { id: 'dev-r14', name: 'PS R14', type: 'playstation', hourlyRate: 60, status: 'available' },
+      })).status, 200);
+      const sessId = 'sess-r14';
+      assert.equal((await srv.request('/api/gaming/sessions', {
+        method: 'POST',
+        body: {
+          id: sessId,
+          deviceId: 'dev-r14',
+          deviceName: 'PS R14',
+          deviceType: 'playstation',
+          hourlyRate: 60,
+          startTime: new Date(Date.now() - 10 * 60_000).toISOString(),
+          status: 'active',
+        },
+      })).status, 200);
+
+      const [gA, gB] = await Promise.all([
+        srv.request('/api/sales', {
+          method: 'POST',
+          body: {
+            id: crypto.randomUUID(),
+            orderNumber: `${code}-000004`,
+            source: 'gaming',
+            gamingSessionId: sessId,
+            endTime: new Date().toISOString(),
+            payment: { method: 'cash', received: 10 },
+            orderType: 'gaming',
+            shiftId,
+          },
+        }),
+        srv.request('/api/sales', {
+          method: 'POST',
+          body: {
+            id: crypto.randomUUID(),
+            orderNumber: `${code}-000005`,
+            source: 'gaming',
+            gamingSessionId: sessId,
+            endTime: new Date().toISOString(),
+            payment: { method: 'cash', received: 10 },
+            orderType: 'gaming',
+            shiftId,
+          },
+        }),
+      ]);
+      const gStatuses = [gA.status, gB.status].sort((a, b) => a - b);
+      assert.deepEqual(gStatuses, [200, 409], `Expected [200, 409] for concurrent gaming end, got ${JSON.stringify(gStatuses)}`);
+      const failedGameRes = gA.status === 409 ? gA : gB;
+      assert.equal(failedGameRes.json.code, 'SESSION_CLOSED');
+    } finally {
+      await srv.stop();
+    }
+  });
+}
