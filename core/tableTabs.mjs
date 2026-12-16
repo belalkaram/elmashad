@@ -86,6 +86,34 @@ export const removeFromTab = (t, paid) => {
   return ok(batches.length ? { ...t, status: 'occupied', tab: { ...t.tab, batches } } : freeTable(t));
 };
 
+export const billedLineKey = l => {
+  const addons = (l.selectedAddons ?? []).map(a => a.id).sort().join(',');
+  return [l.menuItemId || l.id, l.selectedVariant?.id ?? '', addons, (l.notes ?? '').trim(), Number(l.totalItemPrice || 0)].join('|');
+};
+
+export const removeBilledLinesFromTab = (t, billedItems) => {
+  if (!t?.tab) return fail('no_tab');
+  const need = new Map();
+  for (const l of billedItems || []) {
+    if (!(l.quantity > 0)) continue;
+    const k = billedLineKey(l);
+    need.set(k, (need.get(k) ?? 0) + l.quantity);
+  }
+  const batches = [];
+  for (const b of t.tab.batches ?? []) {
+    const lines = [];
+    for (const l of b.lines ?? []) {
+      const k = billedLineKey(l);
+      const used = Math.min(need.get(k) ?? 0, l.quantity);
+      if (used > 0) need.set(k, need.get(k) - used);
+      if (l.quantity > used) lines.push({ ...l, quantity: l.quantity - used });
+    }
+    if (lines.length) batches.push({ ...b, lines });
+  }
+  if ([...need.values()].some(n => n > 0)) return fail('not_on_table');
+  return ok(batches.length ? { ...t, status: 'occupied', tab: { ...t.tab, batches } } : freeTable(t));
+};
+
 export const equalShares = (total, n) => {
   const parts = Math.max(1, Math.floor(n));
   const minor = Math.round(total * 100);

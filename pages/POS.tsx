@@ -103,6 +103,10 @@ const POS: React.FC = () => {
   const [itemSearch, setItemSearch] = useState('');
   const [showMenu, setShowMenu] = useState(false);
   const [closingShift, setClosingShift] = useState<{ thenLogout: boolean } | null>(null);
+  const [closeSummary, setCloseSummary] = useState<{
+    summary: NonNullable<Awaited<ReturnType<typeof closeShift>>>;
+    thenLogout: boolean;
+  } | null>(null);
   const [closeBalance, setCloseBalance] = useState('');
 
   const [showCustomerOrdersModal, setShowCustomerOrdersModal] = useState(false);
@@ -326,10 +330,14 @@ const POS: React.FC = () => {
   const handleCloseShift = async () => {
     if (closeBalance.trim() === '') { addToast(ar ? 'أدخل الرصيد الفعلي في الدرج أولاً' : 'Enter the actual drawer balance first', 'error'); return; }
     try {
-      await closeShift(Number(closeBalance));
-      const thenLogout = closingShift?.thenLogout;
+      const summary = await closeShift(Number(closeBalance));
+      const thenLogout = Boolean(closingShift?.thenLogout);
       setClosingShift(null);
-      if (thenLogout) logout();
+      if (summary) {
+        setCloseSummary({ summary, thenLogout });
+      } else if (thenLogout) {
+        logout();
+      }
     } catch (err: any) {
       addToast(err?.message || 'تعذر إغلاق الوردية', 'error');
     }
@@ -493,7 +501,7 @@ const POS: React.FC = () => {
         }
         const part = linesTotal(taken);
         const now = new Date().toISOString();
-        const order: Order & { tableSignature?: string; tableSplit?: boolean; tablePaidItems?: CartItem[] } = {
+        const order: Order & { tableSignature?: string; tableSplit?: boolean } = {
           id: identity.id, orderNumber: identity.orderNumber, items: taken,
           subtotal: part, discount: 0, serviceCharge: 0, tax: 0, total: part,
           paymentMethod: method, amountReceived: part, changeAmount: 0,
@@ -501,7 +509,6 @@ const POS: React.FC = () => {
           type: 'dine-in', ...tableFields(table),
           tableSignature: tabSignature(table),
           tableSplit: true,
-          tablePaidItems: taken,
           customerId: selectedCustomerId || undefined, customerName: selectedCustomerName || undefined,
           status: 'completed', createdAt: now, completedAt: now,
           performedBy: { name: user || 'Anonymous', role: userRole || 'Unknown' }
@@ -1009,10 +1016,6 @@ const POS: React.FC = () => {
           <Modal.Header title={ar ? 'إغلاق الوردية' : 'Close shift'} subtitle={activeShift.userName} />
           <Modal.Body>
             <div className="space-y-4">
-              <div className="flex justify-between items-center bg-background p-3 rounded-xl border border-cardAccent text-sm font-black">
-                <span className="text-secondary">{ar ? 'الرصيد المتوقع بالدرج' : 'Expected drawer balance'}</span>
-                <span className="text-primary">{(activeShift.startBalance + activeShift.totalSales).toFixed(2)} {currency}</span>
-              </div>
               <label className="block space-y-2">
                 <span className="text-xs font-black text-secondary">{ar ? 'الرصيد الفعلي بالدرج' : 'Actual drawer balance'}</span>
                 <input autoFocus inputMode="decimal" placeholder="0.00" className="w-full px-3 py-2 bg-background border border-cardAccent rounded-xl text-textPrimary font-black text-xl text-center outline-none"
@@ -1025,6 +1028,47 @@ const POS: React.FC = () => {
               <Button variant="outline" onClick={() => setClosingShift(null)}>{ar ? 'إلغاء' : 'Cancel'}</Button>
               <Button variant="danger" onClick={handleCloseShift}>{closingShift.thenLogout ? (ar ? 'إغلاق وخروج' : 'Close and sign out') : (ar ? 'إغلاق الوردية' : 'Close shift')}</Button>
             </div>
+          </Modal.Footer>
+        </Modal>
+      )}
+
+      {/* Persistent Shift Close Summary */}
+      {closeSummary && (
+        <Modal isOpen onClose={() => { const doLogout = closeSummary.thenLogout; setCloseSummary(null); if (doLogout) logout(); }}>
+          <Modal.Header title={ar ? 'تقرير إغلاق الوردية' : 'Shift Close Report'} subtitle={closeSummary.summary.userName} />
+          <Modal.Body>
+            <div className="space-y-2 text-sm">
+              {[
+                [ar ? 'رصيد البداية' : 'Start balance', closeSummary.summary.startBalance],
+                [ar ? 'مبيعات نقدي' : 'Cash sales', closeSummary.summary.cashSales],
+                [ar ? 'مبيعات InstaPay' : 'InstaPay sales', closeSummary.summary.instapaySales],
+                [ar ? 'مبيعات آجل' : 'Credit sales', closeSummary.summary.creditSales],
+                [ar ? 'التحصيلات' : 'Collections', closeSummary.summary.collections],
+                [ar ? 'المصروفات' : 'Expenses', closeSummary.summary.expenses],
+                [ar ? 'المرتجعات / الملغي' : 'Voids', closeSummary.summary.voids],
+                [ar ? 'الرصيد المتوقع' : 'Expected balance', closeSummary.summary.expectedBalance ?? 0],
+                [ar ? 'الرصيد الفعلي' : 'Actual balance', closeSummary.summary.endBalance ?? 0],
+              ].map(([label, val]) => (
+                <div key={String(label)} className="flex justify-between items-center bg-background px-3 py-2 rounded-xl border border-cardAccent font-bold">
+                  <span className="text-secondary">{label}</span>
+                  <span className="text-textPrimary">{Number(val || 0).toFixed(2)} {currency}</span>
+                </div>
+              ))}
+              {(() => {
+                const variance = Number((closeSummary.summary as any).variance ?? ((closeSummary.summary.endBalance ?? 0) - (closeSummary.summary.expectedBalance ?? 0)));
+                return (
+                  <div className={`flex justify-between items-center px-3 py-2.5 rounded-xl border font-black ${variance < 0 ? 'bg-red-500/10 border-red-500/30 text-red-500' : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500'}`}>
+                    <span>{ar ? 'العجز / الزيادة' : 'Variance'}</span>
+                    <span>{variance.toFixed(2)} {currency}</span>
+                  </div>
+                );
+              })()}
+            </div>
+          </Modal.Body>
+          <Modal.Footer>
+            <Button className="w-full" onClick={() => { const doLogout = closeSummary.thenLogout; setCloseSummary(null); if (doLogout) logout(); }}>
+              {closeSummary.thenLogout ? (ar ? 'تسجيل الخروج' : 'Sign out') : (ar ? 'إغلاق' : 'Close')}
+            </Button>
           </Modal.Footer>
         </Modal>
       )}

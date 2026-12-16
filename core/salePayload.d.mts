@@ -5,7 +5,6 @@ export function round2(n: number): number;
 export function buildSalePayloadFromOrder(order: Order & {
   tableSignature?: string;
   tableSplit?: boolean;
-  tablePaidItems?: any[];
 }, activeShiftId?: string): SaleRequestPayload;
 export function salePayloadToDisplayOrder(payload: any, menuItems?: any[]): Order;
 export function mergeServerAndQueuedOrders(

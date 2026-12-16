@@ -38,7 +38,7 @@ export function buildSalePayloadFromOrder(order, activeShiftId = '') {
       received: order.amountReceived,
     },
     customerId: order.customerId,
-    orderType: order.type === 'dine-in' ? 'dine_in' : 'takeaway',
+    orderType: order.type === 'dine-in' ? 'dine-in' : 'takeaway',
     discount: order.discount || 0,
     table: order.tableId
       ? {
@@ -46,7 +46,6 @@ export function buildSalePayloadFromOrder(order, activeShiftId = '') {
           name: order.tableName,
           signature: order.tableSignature ?? '',
           ...(order.tableSplit ? { split: true } : {}),
-          ...(Array.isArray(order.tablePaidItems) ? { paidItems: order.tablePaidItems } : {}),
         }
       : undefined,
     shiftId: shiftIdToUse,
@@ -105,7 +104,7 @@ export function salePayloadToDisplayOrder(payload, menuItems = []) {
     paymentMethod: method,
     amountReceived: p.payment?.received ?? total,
     changeAmount: method === 'cash' ? Math.max(0, round2((p.payment?.received ?? total) - total)) : 0,
-    type: p.orderType === 'dine_in' ? 'dine-in' : (p.source === 'gaming' ? 'gaming' : 'takeaway'),
+    type: (p.orderType === 'dine-in' || p.orderType === 'dine_in') ? 'dine-in' : (p.source === 'gaming' ? 'gaming' : 'takeaway'),
     source: p.source || 'pos',
     tableId: p.table?.id,
     tableName: p.table?.name,

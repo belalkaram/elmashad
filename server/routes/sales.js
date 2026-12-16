@@ -9,7 +9,7 @@ const { writeAudit } = require('../lib/userAuth');
 const { ensureD3Schema } = require('../lib/d3Schema');
 const { ensureD4Schema } = require('../lib/d4Schema');
 const { lockInventoryItems, applyStockDelta, roundQty4 } = require('../lib/stock');
-const { hasTab, tabSignature, tabLines, removeFromTab } = require('../../core/tableTabs.mjs');
+const { hasTab, tabSignature, tabLines, removeBilledLinesFromTab } = require('../../core/tableTabs.mjs');
 const { calcGamingSessionCharge } = require('../../core/salePayload.mjs');
 
 const parseJson = (v, fallback) => {
@@ -70,7 +70,8 @@ router.post('/', async (req, res, next) => {
     const id = requireString(d.id || crypto.randomUUID(), 'id');
     const orderNumber = requireString(d.orderNumber || id, 'orderNumber');
     const source = requireEnum(d.source || 'pos', 'source', ['pos', 'table', 'split', 'gaming']);
-    const orderType = requireEnum(d.orderType || (source === 'gaming' ? 'gaming' : 'takeaway'), 'orderType', ['takeaway', 'dine_in', 'delivery', 'gaming']);
+    const rawOrderType = requireEnum(d.orderType || (source === 'gaming' ? 'gaming' : 'takeaway'), 'orderType', ['takeaway', 'dine-in', 'dine_in', 'delivery', 'gaming']);
+    const orderType = rawOrderType === 'dine_in' ? 'dine-in' : rawOrderType;
     const paymentMethod = requireEnum(d.payment?.method, 'payment.method', ['cash', 'instapay', 'credit']);
     const shiftId = requireString(d.shiftId, 'shiftId');
     const customerId = paymentMethod === 'credit'
@@ -336,8 +337,8 @@ router.post('/', async (req, res, next) => {
 
         // Update table state inside the same transaction
         if (tableId && lockedTableObj) {
-          if (d.table?.split && Array.isArray(d.table.paidItems)) {
-            const after = removeFromTab(lockedTableObj, d.table.paidItems);
+          if (d.table?.split) {
+            const after = removeBilledLinesFromTab(lockedTableObj, orderItems);
             if (!after.ok) {
               throw new HttpError(409, 'TABLE_CHANGED', 'تم تعديل حساب الطاولة من جهاز آخر');
             }
@@ -346,7 +347,7 @@ router.post('/', async (req, res, next) => {
               'UPDATE tables SET status=$2, tab=$3, updated_at=NOW() WHERE id=$1',
               [tableId, after.value.status, nextTabJson]
             );
-          } else if (!d.table?.split) {
+          } else {
             await tx.query("UPDATE tables SET status='available', tab=NULL, updated_at=NOW() WHERE id=$1", [tableId]);
           }
         }
