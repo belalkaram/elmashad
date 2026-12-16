@@ -76,7 +76,11 @@ router.post('/', async (req, res, next) => {
       ? requireString(d.customerId, 'customerId')
       : optionalString(d.customerId, 'customerId', { max: 100 });
     const createdAt = optionalString(d.createdAt, 'createdAt', { max: 64 }) || new Date().toISOString();
-    const isOfflineLate = (Date.now() - new Date(createdAt).getTime()) > 120_000;
+    const createdAtMs = new Date(createdAt).getTime();
+    if (Number.isNaN(createdAtMs) || createdAtMs > Date.now() + 5 * 60_000 || !/^\d{4}-\d{2}-\d{2}/.test(createdAt)) {
+      throw new HttpError(422, 'VALIDATION', 'تاريخ الفاتورة غير صالح', { createdAt: 'تاريخ غير صالح' });
+    }
+    const isOfflineLate = (Date.now() - createdAtMs) > 120_000;
 
     const result = await withTransaction(async tx => {
       return withIdempotency(tx, { id: `sale:${id}`, kind: 'sales.create', payload: d }, async () => {
@@ -91,6 +95,10 @@ router.post('/', async (req, res, next) => {
         if (!shiftRes.rows.length) {
           throw new HttpError(422, 'VALIDATION', 'الوردية غير موجودة', { shiftId: 'غير موجودة' });
         }
+        const shiftRow = shiftRes.rows[0];
+        if (req.user.role !== 'admin' && shiftRow.user_id !== req.user.id) {
+          throw new HttpError(403, 'FORBIDDEN', 'لا يمكنك البيع على وردية مستخدم آخر');
+        }
 
         // Lock customer if credit or customerId provided
         let customerRow = null;
@@ -104,8 +112,14 @@ router.post('/', async (req, res, next) => {
 
         let orderItems = [];
         let subtotal = 0;
-        let discount = roundMoney(Number(d.discount || 0));
-        if (discount < 0) throw new HttpError(422, 'VALIDATION', 'الخصم لا يمكن أن يكون سالبًا', { discount: 'سالب' });
+        const rawDiscount = Number(d.discount ?? 0);
+        if (!Number.isFinite(rawDiscount) || rawDiscount < 0) {
+          throw new HttpError(422, 'VALIDATION', 'الخصم غير صالح', { discount: 'غير صالح' });
+        }
+        let discount = roundMoney(rawDiscount);
+        if (discount > 0 && req.user.role === 'cashier') {
+          throw new HttpError(403, 'FORBIDDEN', 'الخصم غير مسموح للكاشير');
+        }
         let tax = 0;
         let serviceCharge = 0;
         let total = 0;
@@ -240,6 +254,9 @@ router.post('/', async (req, res, next) => {
           }
 
           subtotal = fromPiasters(subtotalPiasters);
+          if (discount > subtotal) {
+            throw new HttpError(422, 'VALIDATION', 'الخصم لا يمكن أن يتجاوز الإجمالي', { discount: 'أكبر من الإجمالي' });
+          }
           const sRes = await tx.query('SELECT data FROM app_settings WHERE id=1');
           const settings = parseJson(sRes.rows[0]?.data, {});
           salesWarehouseId = settings.salesWarehouseId || null;
@@ -389,6 +406,20 @@ router.post('/', async (req, res, next) => {
             orderNumber,
             overrides: offlinePriceOverrides,
           });
+          const driftText = `فاتورة ${orderNumber} بتغيير سعر أوفلاين (${offlinePriceOverrides.map(o => `${o.shownPrice} بدلاً من ${o.serverPrice}`).join('، ')})`;
+          await tx.query(
+            `INSERT INTO notifications (id, title_ar, title_en, message_ar, message_en, type, created_at, is_read)
+             VALUES ($1,$2,$3,$4,$5,'warning',$6,false)
+             ON CONFLICT (id) DO NOTHING`,
+            [
+              `notif-price-${id}`,
+              'تنبيه فرق سعر أوفلاين',
+              'Offline Price Drift Alert',
+              driftText,
+              driftText,
+              new Date().toISOString(),
+            ]
+          );
         }
         await writeAudit(tx, req.user, 'sale.create', 'order', id, {
           orderNumber,
@@ -398,7 +429,7 @@ router.post('/', async (req, res, next) => {
           shiftId,
         });
 
-        return {
+        const resBody = {
           id,
           orderNumber,
           items: orderItems,
@@ -407,7 +438,6 @@ router.post('/', async (req, res, next) => {
           tax,
           serviceCharge,
           total,
-          costTotal,
           stockWarnings,
           paymentMethod,
           amountReceived,
@@ -421,6 +451,10 @@ router.post('/', async (req, res, next) => {
           createdAt,
           performedBy,
         };
+        if (req.user.role !== 'cashier') {
+          resBody.costTotal = costTotal;
+        }
+        return resBody;
       });
     });
 

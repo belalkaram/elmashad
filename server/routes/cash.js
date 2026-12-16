@@ -24,6 +24,9 @@ router.post('/expense', async (req, res, next) => {
         if (!shift || shift.status !== 'open') {
           throw new HttpError(422, 'SHIFT_NOT_OPEN', 'يجب وجود وردية مفتوحة لصرف مصروف من الدرج', { shiftId: 'ليست مفتوحة' });
         }
+        if (req.user.role !== 'admin' && shift.user_id !== req.user.id) {
+          throw new HttpError(403, 'FORBIDDEN', 'لا يمكنك الصرف من وردية مستخدم آخر');
+        }
 
         const dateStr = new Date().toISOString().slice(0, 10);
         const perf = JSON.stringify({ id: req.user.id, name: req.user.name, role: req.user.role });

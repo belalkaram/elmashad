@@ -32,7 +32,14 @@ router.post('/', async (req, res, next) => {
     const name = requireString(d.name, 'name');
     const phone = optionalString(d.phone, 'phone', { max: 50 });
     const address = optionalString(d.address, 'address', { max: 255 });
-    const initialBalance = roundMoney(Number(d.balance || 0));
+    const rawBal = Number(d.balance ?? 0);
+    if (!Number.isFinite(rawBal) || rawBal < 0) {
+      throw new HttpError(422, 'VALIDATION', 'الرصيد الافتتاحي غير صالح', { balance: 'غير صالح' });
+    }
+    const initialBalance = roundMoney(rawBal);
+    if (initialBalance !== 0 && req.user.role === 'cashier') {
+      throw new HttpError(403, 'FORBIDDEN', 'إضافة رصيد افتتاحي غير مسموح للكاشير');
+    }
 
     const saved = await withTransaction(async tx => {
       const existing = await tx.query('SELECT * FROM customers WHERE id=$1 FOR UPDATE', [id]);

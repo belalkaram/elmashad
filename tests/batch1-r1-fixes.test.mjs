@@ -694,4 +694,115 @@ for (const driver of DRIVERS) {
       await srv.stop();
     }
   });
+
+  test(`[${driver.name}] B1-R1-9, R1-10, R1-11: cashier sees 0 cost keys, 403 on other shift, date/discount/balance validation, and offline drift notification`, async () => {
+    const srv = await driver.start({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    try {
+      assert.equal((await srv.request('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'elmashad', password: 'TestAdmin!123' },
+      })).status, 200);
+
+      assert.equal((await srv.request('/api/menu', {
+        method: 'POST',
+        body: { id: 'o9-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 20, cost: 7, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] },
+      })).status, 200);
+      assert.equal((await srv.request('/api/employees', {
+        method: 'POST',
+        body: { id: 'o9-emp', nameAr: 'كاشير', nameEn: 'Cashier', role: 'cashier', username: 'o9cash', password: 'Pass123!9', phone: '0109', salary: 3000, active: true },
+      })).status, 200);
+
+      const dev = await srv.request('/api/devices/register', { method: 'POST', body: { deviceKey: crypto.randomUUID(), label: 'O9-POS' } });
+      const code = dev.json.code;
+
+      const adminShiftId = crypto.randomUUID();
+      assert.equal((await srv.request('/api/shifts/open', { method: 'POST', body: { id: adminShiftId, startBalance: 100 } })).status, 200);
+
+      // Cashier logs in and opens own shift
+      assert.equal((await srv.request('/api/auth/login', { method: 'POST', body: { username: 'o9cash', password: 'Pass123!9' } })).status, 200);
+      const cashShiftId = crypto.randomUUID();
+      assert.equal((await srv.request('/api/shifts/open', { method: 'POST', body: { id: cashShiftId, startBalance: 50 } })).status, 200);
+
+      // B1-R1-10: Cashier cannot sell or record expense on Admin's shift
+      const stealSale = await srv.request('/api/sales', {
+        method: 'POST',
+        body: buildSalePayloadFromOrder({ id: crypto.randomUUID(), orderNumber: `${code}-000001`, type: 'takeaway', paymentMethod: 'cash', amountReceived: 20, items: [{ id: 'o9-tea', basePrice: 20, quantity: 1, totalItemPrice: 20 }] }, adminShiftId),
+      });
+      assert.equal(stealSale.status, 403);
+      const stealExp = await srv.request('/api/cash/expense', {
+        method: 'POST',
+        body: { id: crypto.randomUUID(), shiftId: adminShiftId, amount: 10, note: 'steal' },
+      });
+      assert.equal(stealExp.status, 403);
+
+      // B1-R1-11: invalid createdAt, future createdAt, discount > subtotal, cashier discount > 0, customer balance
+      const badDate = await srv.request('/api/sales', {
+        method: 'POST',
+        body: buildSalePayloadFromOrder({ id: crypto.randomUUID(), orderNumber: `${code}-000002`, createdAt: 'not-a-date', type: 'takeaway', paymentMethod: 'cash', amountReceived: 20, items: [{ id: 'o9-tea', basePrice: 20, quantity: 1, totalItemPrice: 20 }] }, cashShiftId),
+      });
+      assert.equal(badDate.status, 422);
+
+      const futureDate = await srv.request('/api/sales', {
+        method: 'POST',
+        body: buildSalePayloadFromOrder({ id: crypto.randomUUID(), orderNumber: `${code}-000003`, createdAt: '2031-01-01T00:00:00.000Z', type: 'takeaway', paymentMethod: 'cash', amountReceived: 20, items: [{ id: 'o9-tea', basePrice: 20, quantity: 1, totalItemPrice: 20 }] }, cashShiftId),
+      });
+      assert.equal(futureDate.status, 422);
+
+      const cashDiscount = await srv.request('/api/sales', {
+        method: 'POST',
+        body: buildSalePayloadFromOrder({ id: crypto.randomUUID(), orderNumber: `${code}-000004`, discount: 5, type: 'takeaway', paymentMethod: 'cash', amountReceived: 15, items: [{ id: 'o9-tea', basePrice: 20, quantity: 1, totalItemPrice: 20 }] }, cashShiftId),
+      });
+      assert.equal(cashDiscount.status, 403);
+
+      const badCust = await srv.request('/api/customers', {
+        method: 'POST',
+        body: { id: 'c-bad', name: 'عميل', balance: 5000 },
+      });
+      assert.equal(badCust.status, 403);
+
+      // Valid offline sale with price drift (10 vs 20)
+      const driftSale = await srv.request('/api/sales', {
+        method: 'POST',
+        body: buildSalePayloadFromOrder({ id: crypto.randomUUID(), orderNumber: `${code}-000005`, createdAt: new Date(Date.now() - 5 * 60_000).toISOString(), type: 'takeaway', paymentMethod: 'cash', amountReceived: 10, items: [{ id: 'o9-tea', basePrice: 10, quantity: 1, totalItemPrice: 10 }] }, cashShiftId),
+      });
+      assert.equal(driftSale.status, 200);
+
+      // B1-R1-9: Zero keys matching /cost/i in all cashier responses
+      const hasCostKey = (obj) => {
+        if (!obj || typeof obj !== 'object') return false;
+        if (Array.isArray(obj)) return obj.some(hasCostKey);
+        for (const [k, v] of Object.entries(obj)) {
+          if (/cost/i.test(k)) return true;
+          if (hasCostKey(v)) return true;
+        }
+        return false;
+      };
+      assert.equal(hasCostKey(driftSale.json), false, 'POST /api/sales response for cashier must not leak cost keys');
+      const ordersRes = await srv.request('/api/orders');
+      assert.equal(hasCostKey(ordersRes.json), false, 'GET /api/orders for cashier must not leak cost keys');
+      const menuRes = await srv.request('/api/menu');
+      assert.equal(hasCostKey(menuRes.json), false, 'GET /api/menu for cashier must not leak cost keys');
+      const invRes = await srv.request('/api/inventory');
+      assert.equal(hasCostKey(invRes.json), false, 'GET /api/inventory for cashier must not leak cost keys');
+      const pullRes = await srv.request('/api/sync/pull');
+      assert.equal(hasCostKey(pullRes.json), false, 'GET /api/sync/pull for cashier must not leak cost keys');
+
+      // Admin checks: huge discount rejected 422 + offline price drift notification created
+      assert.equal((await srv.request('/api/auth/login', { method: 'POST', body: { username: 'elmashad', password: 'TestAdmin!123' } })).status, 200);
+      const hugeDisc = await srv.request('/api/sales', {
+        method: 'POST',
+        body: buildSalePayloadFromOrder({ id: crypto.randomUUID(), orderNumber: `${code}-000006`, discount: 99999, type: 'takeaway', paymentMethod: 'cash', amountReceived: 0, items: [{ id: 'o9-tea', basePrice: 20, quantity: 1, totalItemPrice: 20 }] }, adminShiftId),
+      });
+      assert.equal(hugeDisc.status, 422);
+
+      const negCust = await srv.request('/api/customers', { method: 'POST', body: { id: 'c-neg', name: 'عميل', balance: -50 } });
+      assert.equal(negCust.status, 422);
+
+      const notifsRes = await srv.request('/api/notifications');
+      assert.equal(notifsRes.status, 200);
+      assert.ok(notifsRes.json.some(n => String(n.messageAr || '').includes('تغيير سعر') || String(n.titleAr || '').includes('سعر')), 'Offline price drift must notify manager');
+    } finally {
+      await srv.stop();
+    }
+  });
 }
