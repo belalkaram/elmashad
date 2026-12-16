@@ -44,7 +44,7 @@ export function buildSalePayloadFromOrder(order, activeShiftId = '') {
       ? {
           id: order.tableId,
           name: order.tableName,
-          ...(order.tableSignature ? { signature: order.tableSignature } : {}),
+          signature: order.tableSignature ?? '',
           ...(order.tableSplit ? { split: true } : {}),
           ...(Array.isArray(order.tablePaidItems) ? { paidItems: order.tablePaidItems } : {}),
         }

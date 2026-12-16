@@ -163,4 +163,136 @@ for (const driver of DRIVERS) {
       await srv.stop();
     }
   });
+
+  test(`[${driver.name}] B1-R2-5: open table items use stored server tab price even after menu price changes`, async () => {
+    const srv = await driver.start({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    try {
+      assert.equal((await srv.request('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'elmashad', password: 'TestAdmin!123' },
+      })).status, 200);
+
+      const dev = await srv.request('/api/devices/register', { method: 'POST', body: { deviceKey: crypto.randomUUID(), label: 'R2-5-POS' } });
+      const code = dev.json.code;
+
+      assert.equal((await srv.request('/api/menu', {
+        method: 'POST',
+        body: { id: 'r25-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 18, cost: 3, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] },
+      })).status, 200);
+
+      const teaLine = { id: 'r25-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 18, quantity: 2, selectedAddons: [], notes: '', totalItemPrice: 18 };
+      const tOpen = sendToTable({ id: 't-r25', name: 'T-25', capacity: 4, status: 'available' }, [teaLine], new Date().toISOString(), 'b-25').value;
+      assert.equal((await srv.request('/api/tables', { method: 'POST', body: tOpen })).status, 200);
+
+      // Admin changes menu price from 18 -> 20 while table is open
+      assert.equal((await srv.request('/api/menu/r25-tea', {
+        method: 'PUT',
+        body: { id: 'r25-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 20, cost: 3, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] },
+      })).status, 200);
+
+      const shId = crypto.randomUUID();
+      assert.equal((await srv.request('/api/shifts/open', { method: 'POST', body: { id: shId, startBalance: 0 } })).status, 200);
+
+      // Paying table succeeds at stored tab price (18 * 2 = 36), NOT 409 PRICE_CHANGED
+      const payRes = await srv.request('/api/sales', {
+        method: 'POST',
+        body: buildSalePayloadFromOrder({
+          id: crypto.randomUUID(),
+          orderNumber: `${code}-000001`,
+          source: 'table',
+          type: 'dine-in',
+          tableId: 't-r25',
+          tableName: 'T-25',
+          tableSignature: tabSignature(tOpen),
+          paymentMethod: 'cash',
+          amountReceived: 36,
+          items: [teaLine],
+        }, shId),
+      });
+      assert.equal(payRes.status, 200, `Expected 200 at stored tab price, got ${payRes.status}: ${payRes.text}`);
+      assert.equal(payRes.json.total, 36);
+    } finally {
+      await srv.stop();
+    }
+  });
+
+  test(`[${driver.name}] B1-R2-6: table.signature is always sent (even '') and server returns 422 if missing, 409 if empty when tab exists`, async () => {
+    const pEmpty = buildSalePayloadFromOrder({
+      id: 'ord-r26',
+      orderNumber: '01-000001',
+      source: 'table',
+      type: 'dine-in',
+      tableId: 't-r26',
+      tableName: 'T-26',
+      tableSignature: '',
+      paymentMethod: 'cash',
+      amountReceived: 10,
+      items: [{ id: 'r26-tea', basePrice: 10, quantity: 1, totalItemPrice: 10 }],
+    }, 'sh-1');
+    assert.equal(pEmpty.table?.signature, '', 'buildSalePayloadFromOrder must always include signature even when empty string');
+
+    const srv = await driver.start({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    try {
+      assert.equal((await srv.request('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'elmashad', password: 'TestAdmin!123' },
+      })).status, 200);
+
+      const dev = await srv.request('/api/devices/register', { method: 'POST', body: { deviceKey: crypto.randomUUID(), label: 'R2-6-POS' } });
+      const code = dev.json.code;
+
+      assert.equal((await srv.request('/api/menu', {
+        method: 'POST',
+        body: { id: 'r26-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 18, cost: 3, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] },
+      })).status, 200);
+
+      const tea3 = { id: 'r26-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 18, quantity: 3, selectedAddons: [], notes: '', totalItemPrice: 18 };
+      const tOpen = sendToTable({ id: 't-r26', name: 'T-26', capacity: 4, status: 'available' }, [tea3], new Date().toISOString(), 'b-26').value;
+      assert.equal((await srv.request('/api/tables', { method: 'POST', body: tOpen })).status, 200);
+
+      const shId = crypto.randomUUID();
+      assert.equal((await srv.request('/api/shifts/open', { method: 'POST', body: { id: shId, startBalance: 0 } })).status, 200);
+
+      // Missing signature -> 422
+      const missingSig = await srv.request('/api/sales', {
+        method: 'POST',
+        body: {
+          id: crypto.randomUUID(),
+          orderNumber: `${code}-000001`,
+          source: 'table',
+          orderType: 'dine_in',
+          shiftId: shId,
+          table: { id: 't-r26', name: 'T-26' },
+          payment: { method: 'cash', received: 18 },
+          lines: [{ menuItemId: 'r26-tea', quantity: 1, unitPriceShown: 18 }],
+        },
+      });
+      assert.equal(missingSig.status, 422);
+
+      // Empty signature when table actually has 54 tab -> 409 TABLE_CHANGED, and 54 tab stays intact!
+      const staleEmptySig = await srv.request('/api/sales', {
+        method: 'POST',
+        body: buildSalePayloadFromOrder({
+          id: crypto.randomUUID(),
+          orderNumber: `${code}-000002`,
+          source: 'table',
+          type: 'dine-in',
+          tableId: 't-r26',
+          tableName: 'T-26',
+          tableSignature: '',
+          paymentMethod: 'cash',
+          amountReceived: 18,
+          items: [{ id: 'r26-tea', basePrice: 18, quantity: 1, totalItemPrice: 18 }],
+        }, shId),
+      });
+      assert.equal(staleEmptySig.status, 409);
+      assert.equal(staleEmptySig.json.code, 'TABLE_CHANGED');
+
+      const tblAfter = (await srv.request('/api/tables')).json.find(t => t.id === 't-r26');
+      assert.equal(tblAfter.status, 'occupied');
+      assert.equal(tabLines(tblAfter)[0].quantity, 3);
+    } finally {
+      await srv.stop();
+    }
+  });
 }
