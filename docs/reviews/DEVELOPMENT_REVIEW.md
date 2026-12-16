@@ -46,6 +46,65 @@
 
 ## الجولات
 
+### الدفعة 1: تسليم الجولة 3 (2026-12-17)
+**الفرع والـ commits:** `batch-1-core`
+- `79582ff`: `docs(batch1): commit Round 2 review`
+- `310869f`: `fix(batch1): B1-R2-1 background refreshData and immediate clearCart after sale`
+- `f9bc5e1`: `fix(batch1): B1-R2-2 enforce zero tax and service charge (Q3)`
+- `986c330`: `fix(batch1): B1-R2-3 return saved/queued state from createSale/addOrder and close table/session when queued`
+- `4a12a82`: `fix(batch1): B1-R2-4 persist pending cart items to table before split/checkout`
+- `b2afd6c`: `fix(batch1): B1-R2-5 price open table items from server stored tab`
+- `c0b2f3f`: `fix(batch1): B1-R2-6 always send table.signature and require it on server (422/409)`
+- `ba8fab0`: `fix(batch1): B1-R2-7 ensure request_log outside rollbackable tx`
+- `72e3c3d`: `fix(batch1): B1-R2-8 blind shift close report and cashier shift scoping`
+- `05af29b`: `fix(batch1): B1-R2-9 scope offline sync queue items to ownerUserId`
+- `60486b7`: `fix(batch1): B1-R2-10 remove paidItems and deduct billed lines on server`
+- `cd35e72`: `fix(batch1): B1-R2-11 unify order type to dine-in`
+- `f53d96a`: `fix(batch1): B1-R2-12 once-only legacy shift migration, engines, and R2 tests`
+- `ea8d1ff`: `chore(batch1): update syncQueueLogic.d.mts types for B1-R2-9`
+
+**جدول ملاحظات الجولة 2 (`B1-R2-1` إلى `B1-R2-12`):**
+
+| رقم الملاحظة | الـ commit | اسم الاختبار (`tests/batch1-r2-fixes.test.mjs`) | النتيجة الفعلية |
+|---|---|---|---|
+| **B1-R2-1** 🔴 | `310869f` | `B1-R2-1: DataContext only shows full-screen loading on first load, and POS clears cart immediately after sale` | فشل قبل الإصلاح، ونجح بعده (`hasLoadedOnceRef` في `DataContext.tsx`، و`clearCart()` فور نجاح/إدخال الطابور في `POS.tsx`) |
+| **B1-R2-2** 🔴 | `f9bc5e1` | `[SQLite/PGlite] B1-R2-2: Q3 zero tax & zero service charge even when app_settings has serviceRate=0.12, taxRate=0.14` | فشل قبل الإصلاح (`20.16 !== 18`)، ونجح بعده (`tax=0, serviceCharge=0, total=18` في السيرفر و`public.js` وترحيل `q3_zero_tax_service` و`DEFAULT_SETTINGS`) |
+| **B1-R2-3** 🔴 | `986c330` | `B1-R2-3: POS, PlayStation, and Billiard never rely on navigator.onLine and close table/session via createSale/addOrder syncState` | فشل قبل الإصلاح، ونجح بعده (`SaleResult { order, syncState }`، إزالة `navigator.onLine` من `POS.tsx` و`PlayStation.tsx` و`Billiard.tsx`، وقفل الطاولة/الجلسة محليًا عند `queued`) |
+| **B1-R2-4** 🔴 | `4a12a82` | `[SQLite/PGlite] B1-R2-4: split bill with new items in cart saves table first so signature matches server` | فشل قبل الإصلاح، ونجح بعده (`saveTableNow` في `DataContext.tsx` و`POS.tsx` قبل `paySplit` و`finalizeOrder`) |
+| **B1-R2-5** 🔴 | `b2afd6c` | `[SQLite/PGlite] B1-R2-5: open table items use stored server tab price even after menu price changes` | فشل قبل الإصلاح (`409 PRICE_CHANGED`)، ونجح بعده (تسعير أصناف الطاولة من `tables.tab` المقفل بـ `FOR UPDATE` على السيرفر) |
+| **B1-R2-6** 🔴 | `c0b2f3f` | `[SQLite/PGlite] B1-R2-6: table.signature is always sent (even '') and server returns 422 if missing, 409 if empty when tab exists` | فشل قبل الإصلاح، ونجح بعده (`signature: order.tableSignature ?? ''` في `salePayload.mjs`، و`422` عند غيابه و`409 TABLE_CHANGED` عند عدم التطابق) |
+| **B1-R2-7** 🟠 | `ba8fab0` | `[SQLite/PGlite] B1-R2-7, R2-8, R2-10, R2-11...` | نجح: `ensureRequestLog()` خارج `tx` عبر `query` + إعادة تعيين `ensurePromise` عند الخطأ في `server/lib/idempotency.js` |
+| **B1-R2-8** 🟠 | `72e3c3d` | `[SQLite/PGlite] B1-R2-7, R2-8, R2-10, R2-11...` + `B1-R2-8 UI...` | فشل قبل الإصلاح، ونجح بعده: إخفاء المتوقع قبل العدّ في `POS.tsx` و`Layout.tsx`، تقرير إغلاق ثابت، وفلترة `GET /shifts` و`/sync/pull` للكاشير |
+| **B1-R2-9** 🟠 | `05af29b` | `B1-R2-9: queued sale waits for its ownerUserId when another cashier is logged in` | فشل قبل الإصلاح، ونجح بعده: حفظ `ownerUserId` في `syncService.ts` وتخطي غير المالك في `syncQueueLogic.mjs` مع بقاء الحالة `pending` |
+| **B1-R2-10** 🟠 | `60486b7` | `[SQLite/PGlite] B1-R2-7, R2-8, R2-10, R2-11...` | نجح: إزالة `paidItems` من الطلب والعميل، وخصم `orderItems` من `tables.tab` على السيرفر عبر `removeBilledLinesFromTab` |
+| **B1-R2-11** 🟠 | `cd35e72` | `[SQLite/PGlite] B1-R2-7, R2-8, R2-10, R2-11...` | فشل قبل الإصلاح (`'dine_in' !== 'dine-in'`)، ونجح بعده: توحيد `'dine-in'` في العميل والسيرفر وترحيل `unify_dine_in_order_type` |
+| **B1-R2-12** 🟡 | `f53d96a` | `B1-R2-8 UI, R2-9 queue owner, R2-12 once-only migration & engines` | فشل قبل الإصلاح، ونجح بعده: تشغيل `migrateLegacyOpenShifts()` مرة واحدة بـ `d3_legacy_open_shifts` وإضافة `"engines": { "node": ">=22.12.0" }` في `package.json` |
+
+**تجربة المتصفح الفعلية (على نسخة مؤقتة من `.data/elmashad.db` التي تحتوي `serviceRate = 0.12`، البداية 13 فاتورة):**
+
+| # | السيناريو | الإجمالي على الشاشة | الإجمالي على السيرفر | عدد الفواتير | حالة السلة بعد البيع | ملاحظات |
+|---|---|---|---|---|---|---|
+| 1 | تيك أواي + انتظار 3 ثوانٍ + ضغطة ثانية على نقدي | `18.00` ج.م (`#01-000024`) | `18` | `14` (فاتورة واحدة جديدة) | فارغة فورًا (`السلة فارغة`، `0.00`، زر `نقدي F1` معطل ونافذة النجاح ظاهرة) | لم تُنشأ فاتورة ثانية |
+| 2 | طاولة بـ 18 (`T-1`، شاي بالحليب) | `18.00` ج.م (`#01-000025`) | `18` (`tax=0, service_charge=0`) | `15` | فارغة فورًا و`T-1` عادت متاحة | بدون إضافة 12% خدمة |
+| 3 | إيقاف السيرفر فعليًا (`kill` للعملية) + بيع: تيك أواي 3 قطع، طاولة كاملة `T-2`، تقسيم `T-1`، جلسة PS1 ← إعادة تشغيل السيرفر | `54.00` (`#01-000032`)، `18.00` (`#01-000033`)، `18.00` (`#01-000034`)، `0.67` (`#01-000035`) | `54`، `18`، `18`، `0.67` | `19 -> 23` (كل بيعة مرة واحدة) | السلة فضيت فورًا، `T-2` أُغلقت، `T-1` خصمت `18.00` وبقي `28.00`، `PS1` أُغلقت فورًا | صفر فواتير في `محتاج مراجعة` بعد التشغيل |
+| 4 | تقسيم طاولة (`T-1`) وفيه أصناف جديدة في السلة | `18.00` ج.م (`#01-000026`) | `18` | `16` (ثم `17` بعد قفل المتبقي `#01-000027`) | السلة فضيت وبقيت `قهوة عربية` على `T-1` | الحفظ التلقائي للطاولة تم قبل التقسيم (ملاحظة بيانات `.data`: حجم `صغير` لقهوة عربية قيمته `0` في النسخة القديمة) |
+| 5 | تغيير سعر صنف وطاولة مفتوحة عليه (`T-1`، قهوة عربية `25 -> 30`) | `0.00` ج.م (`#01-000028` بسعر اللقطة القديم) | `0` | `18` | فارغة فورًا و`T-1` عادت متاحة | نجح الدفع بالسعر القديم بدون `409 PRICE_CHANGED` |
+| 6 | جهازان: Tab 1 يفتح حساب على `T-2` (`18.00`) وTab 2 يراها فاضية ويبيع عليها | خطأ `409 Conflict`: `تم تعديل حساب الطاولة من جهاز آخر` | لم تُنشأ فاتورة | `19` (بدون زيادة) | بقيت سلة Tab 2 محمية، وحساب `T-2` في Tab 1 سليم (`18.00`) | — |
+| 7 | كاشير (`mohamed`) يبيع والسيرفر واقف (`#01-000038`) ← خروج ← دخول `ali` ← تشغيل السيرفر ← عودة `mohamed` | `18.00` ج.م (`#01-000038`) | `18` (بعد عودة `mohamed` فقط) | `mohamed` يرى `1` (`مكتمل`)، `ali` لم يفرغ الطابور | فارغة فورًا بعد البيع | عند `ali` بقيت العملية `pending` (`HTTP 500` سابقًا بدون `needs_review`)، ووصلت فور دخول `mohamed`. ملاحظة: إغلاق الوردية من الواجهة أثناء توقف السيرفر يرجع `500` فتم الانتقال إلى `#/login` |
+| 8 | إغلاق وردية (`elmashad`) فيها نقدي (`192.67`) وInstaPay (`18.00`) وآجل (`18.00`) وتحصيل (`50.00`) ومصروف (`10.00`) | المتوقع مخفي قبل الإدخال؛ تقرير الإغلاق: `expected=232.67`, `actual=100.00`, `variance=-132.67` | مطابق على السيرفر (`200 OK`) | `25` قبل `mohamed` | لا يوجد بيع جديد | التقرير ظهر وظل ثابتًا حتى أغلقه المستخدم يدويًا |
+
+**لم يُجرَّب:**
+- قاعدة Neon الحية والطباعة الورقية الفعلية.
+
+**npm run check (النهائي):**
+- `tsc --noEmit` ناجح (exit `0`)
+- `npm test`: `tests 104`, `pass 104`, `fail 0`, `cancelled 0`, `skipped 0`, `todo 0`, `duration_ms 68604.1681`
+- `vite build`: `✓ built in 6.92s`
+
+**قاعدة `.data/elmashad.db` الأصلية:** سليمة ولم تُمسّ (`orders: 14, sum_total: 2740`, `customers: 8, sum_bal: 34250`, `suppliers: 5, sum_bal: 34000`).
+
+---
+
 ### الدفعة 1: مراجعة الجولة 2 (2026-12-17)
 **الحكم:** 🔴 محتاجة تعديل، وجولة قصيرة: كل اللي فاضل في شاشة البيع والطاولات.
 
