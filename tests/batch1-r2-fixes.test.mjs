@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { startTestServer } from './helpers/server.mjs';
 import { startPgTestServer } from './helpers/pg.mjs';
 import { buildSalePayloadFromOrder } from '../core/salePayload.mjs';
-import { sendToTable, tabSignature } from '../features/pos/tableTabs.ts';
+import { sendToTable, tabSignature, tabLines } from '../features/pos/tableTabs.ts';
 
 const DRIVERS = [
   { name: 'SQLite', start: startTestServer },
@@ -98,3 +98,69 @@ test('B1-R2-3: POS, PlayStation, and Billiard never rely on navigator.onLine and
   const dcSrc = fs.readFileSync(path.resolve('context/DataContext.tsx'), 'utf8');
   assert.match(dcSrc, /syncState:\s*'saved'\s*\|\s*'queued'/);
 });
+
+for (const driver of DRIVERS) {
+  test(`[${driver.name}] B1-R2-4: split bill with new items in cart saves table first so signature matches server`, async () => {
+    const posSrc = fs.readFileSync(path.resolve('pages/POS.tsx'), 'utf8');
+    assert.match(posSrc, /saveTableNow/, 'POS.tsx must await saveTableNow when cart has new items before split/checkout');
+
+    const srv = await driver.start({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    try {
+      assert.equal((await srv.request('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'elmashad', password: 'TestAdmin!123' },
+      })).status, 200);
+
+      const dev = await srv.request('/api/devices/register', { method: 'POST', body: { deviceKey: crypto.randomUUID(), label: 'R2-4-POS' } });
+      const code = dev.json.code;
+
+      assert.equal((await srv.request('/api/menu', {
+        method: 'POST',
+        body: { id: 'r24-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 18, cost: 3, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] },
+      })).status, 200);
+      assert.equal((await srv.request('/api/menu', {
+        method: 'POST',
+        body: { id: 'r24-coffee', nameAr: 'قهوة', nameEn: 'Coffee', basePrice: 25, cost: 5, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] },
+      })).status, 200);
+
+      const teaLine = { id: 'r24-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 18, quantity: 1, selectedAddons: [], notes: '', totalItemPrice: 18 };
+      const coffeeLine = { id: 'r24-coffee', nameAr: 'قهوة', nameEn: 'Coffee', basePrice: 25, quantity: 1, selectedAddons: [], notes: '', totalItemPrice: 25 };
+
+      const t1 = sendToTable({ id: 't-r24', name: 'T-24', capacity: 4, status: 'available' }, [teaLine], new Date().toISOString(), 'b-1').value;
+      assert.equal((await srv.request('/api/tables', { method: 'POST', body: t1 })).status, 200);
+
+      // Simulate new cart item added before split: sendToTable + PUT /api/tables/:id
+      const t2 = sendToTable(t1, [coffeeLine], new Date().toISOString(), 'b-2').value;
+      assert.equal((await srv.request('/api/tables/t-r24', { method: 'PUT', body: t2 })).status, 200);
+
+      const shId = crypto.randomUUID();
+      assert.equal((await srv.request('/api/shifts/open', { method: 'POST', body: { id: shId, startBalance: 0 } })).status, 200);
+
+      const splitRes = await srv.request('/api/sales', {
+        method: 'POST',
+        body: buildSalePayloadFromOrder({
+          id: crypto.randomUUID(),
+          orderNumber: `${code}-000001`,
+          source: 'split',
+          type: 'dine-in',
+          tableId: 't-r24',
+          tableName: 'T-24',
+          tableSignature: tabSignature(t2),
+          tableSplit: true,
+          tablePaidItems: [coffeeLine],
+          paymentMethod: 'cash',
+          amountReceived: 25,
+          items: [coffeeLine],
+        }, shId),
+      });
+      assert.equal(splitRes.status, 200);
+
+      const tablesAfter = await srv.request('/api/tables');
+      const remaining = tabLines(tablesAfter.json.find(t => t.id === 't-r24'));
+      assert.equal(remaining.length, 1);
+      assert.equal(remaining[0].id, 'r24-tea');
+    } finally {
+      await srv.stop();
+    }
+  });
+}

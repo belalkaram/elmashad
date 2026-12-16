@@ -70,6 +70,7 @@ interface DataContextType {
   tables: Table[];
   addTable: (t: Table) => void;
   updateTable: (t: Table) => void;
+  saveTableNow: (t: Table) => Promise<Table>;
   applyTableLocally: (t: Table) => void;
   /** Latest tables from the server (or the local copy when offline / still saving). */
   refreshTables: () => Promise<Table[]>;
@@ -653,6 +654,19 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       .catch(err => console.error('Failed to save table:', err))
       .finally(() => { tableWrites.current -= 1; });
   }, []);
+
+  const saveTableNow = useCallback(async (t: Table): Promise<Table> => {
+    await tableQueue.current;
+    tablesRef.current = tablesRef.current.map(x => x.id === t.id ? t : x);
+    setTables(tablesRef.current);
+    tableWrites.current += 1;
+    try {
+      await writeAndSync('tables', 'tables', 'update', t);
+    } finally {
+      tableWrites.current -= 1;
+    }
+    return t;
+  }, []);
   const refreshTables = useCallback(async () => {
     const version = () => `${tableWrites.current}|${tablesRef.current.map(t => t.id + t.status + tabSignature(t))}`;
     await tableQueue.current;
@@ -935,7 +949,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       orders, setOrders, createSale, addOrder, voidSale, changeSalePaymentMethod,
       lastCompletedOrderId, deviceCode, nextOrderPreview,
       customerOrders, refreshCustomerOrders,
-      tables, addTable, updateTable, applyTableLocally, deleteTable, refreshTables,
+      tables, addTable, updateTable, saveTableNow, applyTableLocally, deleteTable, refreshTables,
       inventory, setInventory, addInventoryItem, editInventoryItem, deleteInventoryItem, transferStock, submitStockCount,
       warehouses, addWarehouse, updateWarehouse, deleteWarehouse,
       stockMovements,

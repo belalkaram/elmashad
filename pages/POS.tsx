@@ -51,7 +51,7 @@ const CATEGORY_COLORS = [
 ];
 
 const POS: React.FC = () => {
-  const { menuItems, addOrder, categories, settings, nextOrderPreview, customers, addCustomer, activeShift, openShift, closeShift, customerOrders, refreshCustomerOrders, tables, updateTable, applyTableLocally, refreshTables, refreshData } = useData();
+  const { menuItems, addOrder, categories, settings, nextOrderPreview, customers, addCustomer, activeShift, openShift, closeShift, customerOrders, refreshCustomerOrders, tables, updateTable, saveTableNow, applyTableLocally, refreshTables, refreshData } = useData();
   const { t, language, setLanguage } = useLanguage();
   const ar = language === 'ar';
   const { user, userRole, logout } = useAuth();
@@ -475,10 +475,15 @@ const POS: React.FC = () => {
     setIsSubmittingOrder(true);
     try {
       await withTable(true, async current => {
+        const hadNewCart = cart.length > 0;
         const table = withCart(current);
         if (!table) return;
         const after = removeFromTab(table, taken);
         if (after.ok === false) { tabError(after.error); return; }
+        if (hadNewCart) {
+          await saveTableNow(table);
+          clearCart();
+        }
         let identity: { id: string; orderNumber: string };
         try {
           identity = allocateOrderIdentity();
@@ -570,7 +575,14 @@ const POS: React.FC = () => {
         return;
       }
 
-      await withTable(true, async table => {
+      await withTable(true, async current => {
+        let table = current;
+        if (cart.length > 0 && hasTab(current)) {
+          const merged = withCart(current);
+          if (!merged) return;
+          await saveTableNow(merged);
+          table = merged;
+        }
         const cooking = kitchenOn && table.tab?.batches.some(b => b.status === 'pending' || b.status === 'preparing');
         if (cooking && !await confirmAsync(ar ? 'فيه أصناف لسه ما خلصتش في المطبخ وهتختفي من شاشته. تقفل الحساب؟' : 'Some items are not ready yet and will leave the kitchen screen. Close the bill?')) return;
         const res = await buildAndSaveOrder(table);
