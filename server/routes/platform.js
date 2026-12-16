@@ -152,12 +152,14 @@ router.put('/store', wrap(async req => {
 
 const BACKUP_TABLES = [
   'app_settings', 'categories', 'menu_items', 'orders', 'customer_orders', 'customers', 'suppliers', 'warehouses', 'inventory_items',
-  'stock_movements', 'purchases', 'treasury_transactions', 'employees', 'attendance_records', 'loans', 'shifts', 'tables',
+  'stock_movements', 'purchases', 'treasury_transactions', 'cash_movements', 'party_ledger', 'audit_log',
+  'employees', 'attendance_records', 'loans', 'shifts', 'tables',
   'gaming_devices', 'gaming_sessions', 'pos_devices', 'platform_config',
 ];
 router.get('/backup', wrap(async (req, res) => {
   const tables = {};
   for (const t of BACKUP_TABLES) tables[t] = (await query(`SELECT * FROM ${t}`)).rows;
+  tables.app_users = (await query('SELECT id, username, name, role, employee_id, is_active, last_login_at, created_at FROM app_users ORDER BY id')).rows;
   await audit(req.superAdmin.name, 'backup.download');
   const createdAt = new Date().toISOString();
   res.setHeader('Content-Disposition', `attachment; filename="elmashad-backup-${createdAt.slice(0, 10)}.json"`);

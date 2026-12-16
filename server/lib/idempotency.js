@@ -51,13 +51,21 @@ async function withIdempotency(tx, { id, kind, payload }, run) {
   await ensureRequestLog(tx);
   const payloadHash = hashPayload(payload);
 
-  const existing = await tx.query(
-    'SELECT kind, payload_hash, status_code, response FROM request_log WHERE id = $1',
-    [id]
+  const reserved = await tx.query(
+    `INSERT INTO request_log (id, kind, payload_hash, status_code, response)
+     VALUES ($1, $2, $3, 0, NULL)
+     ON CONFLICT (id) DO NOTHING
+     RETURNING id`,
+    [id, kind, payloadHash]
   );
-  if (existing.rows.length > 0) {
+
+  if (reserved.rows.length === 0) {
+    const existing = await tx.query(
+      'SELECT kind, payload_hash, status_code, response FROM request_log WHERE id = $1',
+      [id]
+    );
     const row = existing.rows[0];
-    if (row.kind !== kind || row.payload_hash !== payloadHash) {
+    if (!row || row.kind !== kind || row.payload_hash !== payloadHash) {
       const err = new Error('تم إرسال نفس المعرّف ببيانات مختلفة');
       err.status = 409;
       err.code = 'IDEMPOTENCY_CONFLICT';
@@ -70,9 +78,8 @@ async function withIdempotency(tx, { id, kind, payload }, run) {
   const body = await run();
   const statusCode = 200;
   await tx.query(
-    `INSERT INTO request_log (id, kind, payload_hash, status_code, response)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [id, kind, payloadHash, statusCode, JSON.stringify(body)]
+    `UPDATE request_log SET status_code=$2, response=$3 WHERE id=$1`,
+    [id, statusCode, JSON.stringify(body)]
   );
   return { status: statusCode, body, replayed: false };
 }

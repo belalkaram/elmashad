@@ -89,6 +89,10 @@ router.put('/:id', async (req, res, next) => {
 router.delete('/:id', async (req, res, next) => {
   try {
     await ensureD3Schema();
+    const existing = await query('SELECT balance FROM customers WHERE id=$1', [req.params.id]);
+    if (existing.rows.length && Math.round(Number(existing.rows[0].balance || 0) * 100) !== 0) {
+      throw new HttpError(409, 'HAS_BALANCE', 'لا يمكن حذف عميل عليه رصيد');
+    }
     await query('DELETE FROM customers WHERE id=$1', [req.params.id]);
     res.json({ ok: true });
   } catch (e) { next(e); }

@@ -85,6 +85,14 @@ async function ensureD3Schema() {
         )
       `);
 
+      await query(`
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+          key VARCHAR(60) PRIMARY KEY,
+          applied_at TIMESTAMPTZ,
+          meta TEXT
+        )
+      `);
+
       await migrateD3Legacy();
       await migrateLegacyOpenShifts();
     })().catch(err => {
@@ -100,12 +108,21 @@ async function ensureD3Schema() {
 
 async function migrateD3Legacy() {
   await withTransaction(async tx => {
+    const doneRes = await tx.query("SELECT 1 FROM schema_migrations WHERE key='d3_legacy'");
+    if (doneRes.rows.length > 0) return;
+
     const sRes = await tx.query('SELECT data FROM app_settings WHERE id=1');
     const rawSettings = sRes.rows[0]?.data;
     const settings = typeof rawSettings === 'string'
       ? JSON.parse(rawSettings || '{}')
       : (rawSettings || {});
-    if (settings.d3Migrated === true) return;
+    if (settings.d3Migrated === true) {
+      await tx.query(
+        "INSERT INTO schema_migrations (key, applied_at, meta) VALUES ('d3_legacy', $1, $2) ON CONFLICT (key) DO NOTHING",
+        [new Date().toISOString(), JSON.stringify(settings.legacyMoneyReport || {})]
+      );
+      return;
+    }
 
     const ordersRes = await tx.query('SELECT id, payment_method, total, status FROM orders');
     const orderMap = new Map(ordersRes.rows.map(o => [o.id, o]));
@@ -172,6 +189,10 @@ async function migrateD3Legacy() {
       legacyCreditOrderIds: legacyCreditOrders,
       suspiciousGamingSessionIds: suspiciousGaming,
     };
+    await tx.query(
+      "INSERT INTO schema_migrations (key, applied_at, meta) VALUES ('d3_legacy', $1, $2) ON CONFLICT (key) DO NOTHING",
+      [new Date().toISOString(), JSON.stringify(settings.legacyMoneyReport || {})]
+    );
     await tx.query(
       'INSERT INTO app_settings (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data=$1, updated_at=NOW()',
       [JSON.stringify(settings)]

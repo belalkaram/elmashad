@@ -2,8 +2,10 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LogOut, Menu as MenuIcon, X, PanelLeftClose, PanelLeft, Search, Sun, Moon
+  LogOut, Menu as MenuIcon, X, PanelLeftClose, PanelLeft, Search, Sun, Moon, KeyRound
 } from 'lucide-react';
+import { api } from '../services/api';
+import { notify } from '../store/toastStore';
 import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
@@ -198,8 +200,11 @@ const Layout: React.FC = () => {
   const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
   const [showCloseShiftModal, setShowCloseShiftModal] = useState(false);
   const [closingBalance, setClosingBalance] = useState('');
+  const [showPassModal, setShowPassModal] = useState(false);
+  const [passForm, setPassForm] = useState({ current: '', next: '', confirm: '' });
+  const [passBusy, setPassBusy] = useState(false);
 
-  const effectiveRole = userRole === 'cashier' ? 'cashier' : 'admin';
+  const effectiveRole = (userRole === 'admin' || userRole === 'manager') ? 'admin' : 'cashier';
   // Built from core/modules.mjs plus whatever the super admin switched off, renamed or moved.
   const visibleMenuGroups = useMemo<MenuGroup[]>(() => nav(effectiveRole).map(group => ({
     id: group.id,
@@ -329,8 +334,14 @@ const Layout: React.FC = () => {
           ))}
         </nav>
 
-        {/* Logout */}
-        <div className={`p-3 border-t border-cardAccent ${isCollapsed ? 'flex justify-center' : ''}`}>
+        {/* Password & Logout */}
+        <div className={`p-3 border-t border-cardAccent space-y-2 ${isCollapsed ? 'flex flex-col items-center space-y-2' : ''}`}>
+          <button onClick={() => setShowPassModal(true)}
+            title={language === 'ar' ? 'تغيير كلمة المرور' : 'Change Password'}
+            className={`flex items-center justify-center gap-2 px-3 py-2 w-full bg-background text-secondary hover:text-primary rounded-xl transition-all text-xs font-black border border-cardAccent ${isCollapsed ? 'px-0 w-10 h-10' : ''}`}>
+            <KeyRound size={14} />
+            {!isCollapsed && <span>{language === 'ar' ? 'تغيير كلمة المرور' : 'Change Password'}</span>}
+          </button>
           <button onClick={handleLogoutClick}
             className={`flex items-center justify-center gap-2 px-3 py-2.5 w-full bg-background text-red-400 hover:bg-red-500/10 rounded-xl transition-all text-sm font-black border border-cardAccent ${isCollapsed ? 'px-0 w-10 h-10' : ''}`}>
             <LogOut size={16} />
@@ -411,6 +422,48 @@ const Layout: React.FC = () => {
             <div className="grid grid-cols-2 gap-2 w-full">
               <Button variant="outline" onClick={() => setShowCloseShiftModal(false)}>إلغاء</Button>
               <Button variant="danger" onClick={handleCloseShiftAndLogout}>إغلاق الوردية وتسجيل الخروج</Button>
+            </div>
+          </Modal.Footer>
+        </Modal>
+      )}
+
+      {showPassModal && (
+        <Modal isOpen onClose={() => setShowPassModal(false)}>
+          <Modal.Header title="تغيير كلمة المرور" />
+          <Modal.Body>
+            <div className="space-y-3">
+              <div>
+                <label className="text-[10px] font-black text-secondary uppercase block mb-1">كلمة المرور الحالية</label>
+                <Input type="password" value={passForm.current} onChange={e => setPassForm(p => ({ ...p, current: e.target.value }))} />
+              </div>
+              <div>
+                <label className="text-[10px] font-black text-secondary uppercase block mb-1">كلمة المرور الجديدة</label>
+                <Input type="password" value={passForm.next} onChange={e => setPassForm(p => ({ ...p, next: e.target.value }))} />
+              </div>
+              <div>
+                <label className="text-[10px] font-black text-secondary uppercase block mb-1">تأكيد كلمة المرور</label>
+                <Input type="password" value={passForm.confirm} onChange={e => setPassForm(p => ({ ...p, confirm: e.target.value }))} />
+              </div>
+            </div>
+          </Modal.Body>
+          <Modal.Footer>
+            <div className="grid grid-cols-2 gap-2 w-full">
+              <Button variant="outline" onClick={() => setShowPassModal(false)}>إلغاء</Button>
+              <Button disabled={passBusy} onClick={async () => {
+                if (!passForm.current || !passForm.next) { notify.error('أدخل كلمة المرور الحالية والجديدة'); return; }
+                if (passForm.next !== passForm.confirm) { notify.error('كلمات المرور غير متطابقة'); return; }
+                setPassBusy(true);
+                try {
+                  await api.auth.changePassword(passForm.current, passForm.next);
+                  notify.success('تم تغيير كلمة المرور بنجاح');
+                  setPassForm({ current: '', next: '', confirm: '' });
+                  setShowPassModal(false);
+                } catch (err: any) {
+                  notify.error(err?.message || 'تعذر تغيير كلمة المرور');
+                } finally {
+                  setPassBusy(false);
+                }
+              }}>حفظ</Button>
             </div>
           </Modal.Footer>
         </Modal>

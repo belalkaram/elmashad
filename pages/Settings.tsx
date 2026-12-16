@@ -5,6 +5,7 @@ import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useToastStore } from '../store/toastStore';
 import { createBackup, restoreBackup } from '../utils/backup';
+import { api } from '../services/api';
 import { Save, Printer, Database, Building2, Download, Upload, ShieldCheck, Lock, UserCog, MapPin, Phone, Hash, Store, Calculator, Loader2 } from 'lucide-react';
 
 const Settings: React.FC = () => {
@@ -19,7 +20,7 @@ const Settings: React.FC = () => {
     const [isBackingUp, setIsBackingUp] = useState(false);
     const [isRestoring, setIsRestoring] = useState(false);
     const [securityForm, setSecurityForm] = useState({
-        newUsername: settings.adminUsername || 'elmashad',
+        currentPassword: '',
         newPassword: '',
         confirmPassword: ''
     });
@@ -35,22 +36,22 @@ const Settings: React.FC = () => {
         setSecurityForm({ ...securityForm, [e.target.name]: e.target.value });
     };
 
-    const handleSaveSecurity = () => {
+    const handleSaveSecurity = async () => {
+        if (!securityForm.currentPassword || !securityForm.newPassword) {
+            addToast('أدخل كلمة المرور الحالية والجديدة', 'error');
+            return;
+        }
         if (securityForm.newPassword !== securityForm.confirmPassword) {
             addToast('كلمات المرور غير متطابقة', 'error');
             return;
         }
-
-        const updatedSettings = {
-            ...formData,
-            adminUsername: securityForm.newUsername,
-            adminPassword: securityForm.newPassword || formData.adminPassword
-        };
-
-        updateSettings(updatedSettings);
-        setFormData(updatedSettings);
-        addToast('تم تحديث بيانات الأمان بنجاح', 'success');
-        setSecurityForm({ ...securityForm, newPassword: '', confirmPassword: '' });
+        try {
+            await api.auth.changePassword(securityForm.currentPassword, securityForm.newPassword);
+            addToast('تم تغيير كلمة المرور بنجاح', 'success');
+            setSecurityForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+        } catch (err: any) {
+            addToast(err?.message || 'تعذر تغيير كلمة المرور', 'error');
+        }
     };
 
     const handleSaveGeneral = () => {
@@ -175,23 +176,23 @@ const Settings: React.FC = () => {
                     <div className="space-y-4 relative z-10">
                         <div className="space-y-2">
                             <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2 flex items-center gap-1">
-                                <UserCog size={12} /> اسم مستخدم المدير الجديد
+                                <Lock size={12} /> كلمة المرور الحالية
                             </label>
                             <input
-                                name="newUsername"
-                                value={securityForm.newUsername}
+                                type="password"
+                                name="currentPassword"
+                                value={securityForm.currentPassword}
                                 onChange={handleSecurityChange}
-                                className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-black"
+                                className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold"
                             />
                         </div>
                         <div className="space-y-2">
                             <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2 flex items-center gap-1">
-                                <Lock size={12} /> كلمة مرور المدير الجديدة
+                                <Lock size={12} /> كلمة المرور الجديدة
                             </label>
                             <input
                                 type="password"
                                 name="newPassword"
-                                placeholder="اتركه فارغاً للحفاظ على القديمة"
                                 value={securityForm.newPassword}
                                 onChange={handleSecurityChange}
                                 className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold"

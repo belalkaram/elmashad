@@ -36,10 +36,26 @@ async function ensureD4Schema() {
 
 async function migrateD4OpeningMovements() {
   await withTransaction(async tx => {
+    await tx.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        key VARCHAR(60) PRIMARY KEY,
+        applied_at TIMESTAMPTZ,
+        meta TEXT
+      )
+    `);
+    const doneRes = await tx.query("SELECT 1 FROM schema_migrations WHERE key='d4_opening'");
+    if (doneRes.rows.length > 0) return;
+
     const sRes = await tx.query('SELECT data FROM app_settings WHERE id=1');
     const raw = sRes.rows[0]?.data;
     const settings = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {});
-    if (settings.d4Migrated === true) return;
+    if (settings.d4Migrated === true) {
+      await tx.query(
+        "INSERT INTO schema_migrations (key, applied_at, meta) VALUES ('d4_opening', $1, '{}') ON CONFLICT (key) DO NOTHING",
+        [new Date().toISOString()]
+      );
+      return;
+    }
 
     // Backfill delta on any legacy stock_movements where delta IS NULL
     await tx.query('UPDATE stock_movements SET delta = quantity WHERE delta IS NULL');
@@ -68,6 +84,10 @@ async function migrateD4OpeningMovements() {
     }
 
     settings.d4Migrated = true;
+    await tx.query(
+      "INSERT INTO schema_migrations (key, applied_at, meta) VALUES ('d4_opening', $1, '{}') ON CONFLICT (key) DO NOTHING",
+      [new Date().toISOString()]
+    );
     await tx.query(
       'INSERT INTO app_settings (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data=$1, updated_at=NOW()',
       [JSON.stringify(settings)]

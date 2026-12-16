@@ -22,7 +22,7 @@ const readSessionCookie = req => readNamedCookie(req, SESSION_COOKIE);
 const setSessionCookie = (req, res, value, maxAgeSeconds) =>
   setNamedCookie(req, res, SESSION_COOKIE, value, maxAgeSeconds, '/api');
 
-const effectiveRole = role => (role === 'cashier' ? 'cashier' : 'admin');
+const effectiveRole = role => (role === 'admin' || role === 'manager' ? 'admin' : 'cashier');
 
 const toPublicUser = row => ({
   id: row.id,

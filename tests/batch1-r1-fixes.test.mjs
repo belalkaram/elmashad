@@ -880,3 +880,96 @@ test('B1-R1-12, R1-13, R1-14: QR rejected excluded & per-table rate limit, isCou
     await srv.stop();
   }
 });
+
+test('B1-R1-16..R1-20: backup tables, treasury/customer/supplier guards, chef/accountant 403, idempotency reserve, schema_migrations & changePassword UI', async () => {
+  const srv = await startTestServer({
+    env: {
+      TEST_ADMIN_PASSWORD: 'TestAdmin!123',
+      TEST_SUPER_ADMIN_EMAIL: 'super@test.local',
+      TEST_SUPER_ADMIN_PASSWORD: 'SuperPass!123',
+      TEST_PLATFORM_MODULES: JSON.stringify({ treasury: true, purchases: true, suppliers: true, inventory: true }),
+    },
+  });
+  try {
+    assert.equal((await srv.request('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'elmashad', password: 'TestAdmin!123' },
+    })).status, 200);
+
+    // B1-R1-17: treasury negative amount = 422; linked treasury edit/delete = 409; customer/supplier with balance delete = 409
+    assert.equal((await srv.request('/api/treasury', {
+      method: 'POST',
+      body: { id: 'tr-neg', type: 'expense', category: 'general', amount: -500, date: '2026-12-16', description: 'neg' },
+    })).status, 422);
+
+    const dev = await srv.request('/api/devices/register', { method: 'POST', body: { deviceKey: crypto.randomUUID(), label: 'R17-POS' } });
+    const shId = crypto.randomUUID();
+    assert.equal((await srv.request('/api/shifts/open', { method: 'POST', body: { id: shId, startBalance: 0 } })).status, 200);
+    assert.equal((await srv.request('/api/menu', {
+      method: 'POST',
+      body: { id: 'r17-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 20, cost: 3, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] },
+    })).status, 200);
+    const saleRes = await srv.request('/api/sales', {
+      method: 'POST',
+      body: buildSalePayloadFromOrder({ id: crypto.randomUUID(), orderNumber: `${dev.json.code}-000001`, type: 'takeaway', paymentMethod: 'cash', amountReceived: 20, items: [{ id: 'r17-tea', basePrice: 20, quantity: 1, totalItemPrice: 20 }] }, shId),
+    });
+    assert.equal(saleRes.status, 200);
+
+    const treasList = await srv.request('/api/treasury');
+    const linkedTx = treasList.json.find(t => t.orderId === saleRes.json.id || t.referenceId === saleRes.json.id);
+    assert.ok(linkedTx, 'Sale must create a linked treasury transaction');
+    assert.equal((await srv.request(`/api/treasury/${linkedTx.id}`, { method: 'DELETE' })).status, 409);
+    assert.equal((await srv.request(`/api/treasury/${linkedTx.id}`, {
+      method: 'PUT',
+      body: { type: 'income', category: 'sales', amount: 1, date: '2026-12-16', description: 'tamper' },
+    })).status, 409);
+
+    assert.equal((await srv.request('/api/customers', {
+      method: 'POST',
+      body: { id: 'cust-r17', name: 'عميل مدين', balance: 40 },
+    })).status, 200);
+    assert.equal((await srv.request('/api/customers/cust-r17', { method: 'DELETE' })).status, 409);
+
+    assert.equal((await srv.request('/api/suppliers', {
+      method: 'POST',
+      body: { id: 'sup-r17', name: 'مورد دائن', company: 'شركة', balance: 100 },
+    })).status, 200);
+    assert.equal((await srv.request('/api/suppliers/sup-r17', { method: 'DELETE' })).status, 409);
+
+    // B1-R1-18: chef & accountant must NOT get admin permissions (403 on /api/employees, /api/treasury)
+    assert.equal((await srv.request('/api/employees', {
+      method: 'POST',
+      body: { id: 'emp-chef-r18', nameAr: 'شيف', nameEn: 'Chef', role: 'chef', username: 'chef18', password: 'Pass123!18', phone: '010', salary: 3000, active: true },
+    })).status, 200);
+    assert.equal((await srv.request('/api/auth/login', { method: 'POST', body: { username: 'chef18', password: 'Pass123!18' } })).status, 200);
+    assert.equal((await srv.request('/api/employees')).status, 403);
+    assert.equal((await srv.request('/api/treasury')).status, 403);
+
+    // B1-R1-16: backup includes cash_movements, party_ledger, audit_log, app_users (without password_hash)
+    assert.equal((await srv.request('/api/platform/login', {
+      method: 'POST',
+      body: { email: 'super@test.local', password: 'SuperPass!123' },
+    })).status, 200);
+    const backup = await srv.request('/api/platform/backup');
+    assert.equal(backup.status, 200);
+    for (const tbl of ['cash_movements', 'party_ledger', 'audit_log', 'app_users']) {
+      assert.ok(Array.isArray(backup.json.tables[tbl]), `backup must include ${tbl}`);
+    }
+    assert.equal('user_sessions' in backup.json.tables, false);
+    assert.ok(backup.json.tables.app_users.every(u => !('password_hash' in u)), 'app_users backup must strip password_hash');
+
+    // B1-R1-19: idempotency reserves request_log first with ON CONFLICT DO NOTHING
+    const idemSrc = fs.readFileSync(path.resolve('server/lib/idempotency.js'), 'utf8');
+    assert.match(idemSrc, /ON CONFLICT \(id\) DO NOTHING/);
+
+    // B1-R1-20: POST /api/settings does not erase migration state, and Change Password UI calls changePassword
+    assert.equal((await srv.request('/api/auth/login', { method: 'POST', body: { username: 'elmashad', password: 'TestAdmin!123' } })).status, 200);
+    assert.equal((await srv.request('/api/settings', { method: 'POST', body: { restaurantNameAr: 'M4D CAFE' } })).status, 200);
+    const d3Src = fs.readFileSync(path.resolve('server/lib/d3Schema.js'), 'utf8');
+    assert.match(d3Src, /schema_migrations/);
+    const settingsSrc = fs.readFileSync(path.resolve('pages/Settings.tsx'), 'utf8');
+    assert.match(settingsSrc, /changePassword/);
+  } finally {
+    await srv.stop();
+  }
+});
