@@ -15,3 +15,4 @@ export function mergeServerAndQueuedOrders(
   menuItems?: any[]
 ): Order[];
 export function requiresShiftToSell(activeShift: { id?: string } | null | undefined): boolean;
+export function filterOrdersForRole(orders: Order[], role: string | null | undefined, activeShiftId: string | null | undefined): Order[];

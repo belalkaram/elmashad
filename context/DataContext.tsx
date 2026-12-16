@@ -12,7 +12,7 @@ import {
   idbPut, idbDelete, idbGetAll, idbClear
 } from '../services/offlineDB';
 import { tabSignature } from '../features/pos/tableTabs';
-import { buildSalePayloadFromOrder, mergeServerAndQueuedOrders } from '../core/salePayload.mjs';
+import { buildSalePayloadFromOrder, mergeServerAndQueuedOrders, filterOrdersForRole } from '../core/salePayload.mjs';
 import {
   getSyncStatus, queueOperation, processSyncQueue, initSyncService, onSyncStatusChange, SyncStatus,
   hasPendingOrReviewForRecord, getSyncQueueItems, reassignOrderNumberAndRetry, dismissQueueItem, dismissQueuedTreasuryForOrder
@@ -379,9 +379,14 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           const mergedOrders = mergeServerAndQueuedOrders(ords, queuedItems, localIdbOrders, menu);
           const queuedOrders = mergedOrders.filter(o => !ords.some(so => so.id === o.id));
 
+          const openShiftData = shfts.find(s => s.status === 'open' && (!userId || s.userId === userId)) || null;
+          const closedShifts = shfts.filter(s => s.status === 'closed');
+          const scopedOrders = filterOrdersForRole(mergedOrders, userRole, openShiftData?.id || null);
+          const scopedServerOrders = filterOrdersForRole(ords, userRole, openShiftData?.id || null);
+
           setCategories(cats);
           setMenuItems(menu);
-          setOrders(mergedOrders);
+          setOrders(scopedOrders);
           setWarehouses(whs);
           setInventory(inv);
           setStockMovements(smov);
@@ -414,8 +419,6 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             setNextOrderPreview(getNextOrderNumberPreview());
           }
 
-          const openShiftData = shfts.find(s => s.status === 'open' && (!userId || s.userId === userId)) || null;
-          const closedShifts = shfts.filter(s => s.status === 'closed');
           setActiveShift(openShiftData);
           setShiftHistory(closedShifts);
 
@@ -423,7 +426,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           await saveAllToOfflineDB({
             categories: cats as unknown[],
             menuItems: menu as unknown[],
-            orders: ords as unknown[],
+            orders: scopedServerOrders as unknown[],
             warehouses: whs as unknown[],
             inventory: inv as unknown[],
             stockMovements: smov as unknown[],
@@ -459,7 +462,11 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setLoadError(error instanceof Error ? error.message : 'تعذر تحميل البيانات من قاعدة البيانات.');
         setCategories(data.categories as Category[]);
         setMenuItems(data.menuItems as MenuItem[]);
-        setOrders(offlineMergedOrders);
+        const shifts = data.shifts as Shift[];
+        const openShiftOffline = shifts.find(s => s.status === 'open' && (!userId || s.userId === userId)) || null;
+        setActiveShift(openShiftOffline);
+        setShiftHistory(shifts.filter(s => s.status === 'closed'));
+        setOrders(filterOrdersForRole(offlineMergedOrders, userRole, openShiftOffline?.id || null));
         setWarehouses(data.warehouses as Warehouse[]);
         setInventory(data.inventory as InventoryItem[]);
         setStockMovements(data.stockMovements as StockMovement[]);
@@ -477,17 +484,13 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setDeviceCode(getDeviceCode());
         setNextOrderPreview(getNextOrderNumberPreview());
 
-        const shifts = data.shifts as Shift[];
-        setActiveShift(shifts.find(s => s.status === 'open' && (!userId || s.userId === userId)) || null);
-        setShiftHistory(shifts.filter(s => s.status === 'closed'));
-
         if (data.settings && Object.keys(data.settings as object).length > 0) {
           setSettings({ ...DEFAULT_SETTINGS, ...(data.settings as unknown as AppSettings) });
         }
       } finally {
         setIsLoading(false);
       }
-  }, [isCashier, userId]);
+  }, [isCashier, userId, userRole]);
 
   useEffect(() => {
     void refreshData();

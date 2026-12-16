@@ -7,6 +7,13 @@ router.get('/pull', async (req, res, next) => {
   try {
     const since = req.query.since || new Date(0).toISOString();
 
+    const isCashier = req.user?.role === 'cashier';
+    let cashierOpenShiftId = null;
+    if (isCashier) {
+      const sh = await query("SELECT id FROM shifts WHERE user_id=$1 AND status='open' LIMIT 1", [req.user.id]);
+      cashierOpenShiftId = sh.rows[0]?.id || null;
+    }
+
     const [
       categories, menuItems, orders, warehouses, inventory, stockMovements,
       customers, suppliers, purchases, treasury, employees, attendance,
@@ -14,7 +21,11 @@ router.get('/pull', async (req, res, next) => {
     ] = await Promise.all([
       query('SELECT * FROM categories WHERE updated_at > $1', [since]),
       query('SELECT * FROM menu_items WHERE updated_at > $1', [since]),
-      query('SELECT * FROM orders WHERE updated_at > $1', [since]),
+      isCashier
+        ? (cashierOpenShiftId
+            ? query('SELECT * FROM orders WHERE updated_at > $1 AND shift_id=$2', [since, cashierOpenShiftId])
+            : Promise.resolve({ rows: [] }))
+        : query('SELECT * FROM orders WHERE updated_at > $1', [since]),
       query('SELECT * FROM warehouses WHERE updated_at > $1', [since]),
       query('SELECT * FROM inventory_items WHERE updated_at > $1', [since]),
       query('SELECT * FROM stock_movements WHERE updated_at > $1', [since]),
@@ -31,8 +42,6 @@ router.get('/pull', async (req, res, next) => {
       query('SELECT * FROM gaming_devices WHERE updated_at > $1', [since]),
       query('SELECT * FROM gaming_sessions WHERE updated_at > $1', [since]),
     ]);
-
-    const isCashier = req.user?.role === 'cashier';
 
     res.json({
       categories: categories.rows.map(r => ({ id: r.id, nameAr: r.name_ar, nameEn: r.name_en, icon: r.icon })),

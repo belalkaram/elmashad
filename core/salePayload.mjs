@@ -144,3 +144,16 @@ export function mergeServerAndQueuedOrders(serverOrders = [], queuedItems = [], 
 export function requiresShiftToSell(activeShift) {
   return !activeShift || !activeShift.id;
 }
+
+/**
+ * Q9: Cashiers only see orders belonging to their own active open shift
+ * (including voided & pending queued orders). Admins see all orders.
+ */
+export function filterOrdersForRole(orders, role, activeShiftId) {
+  const list = Array.isArray(orders) ? orders : [];
+  if (role === 'cashier') {
+    if (!activeShiftId) return [];
+    return list.filter(o => o && o.shiftId === activeShiftId);
+  }
+  return list;
+}

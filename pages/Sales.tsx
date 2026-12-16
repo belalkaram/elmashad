@@ -80,7 +80,7 @@ const statusConfig: Record<string, { label: string; cls: string }> = {
 };
 
 const Sales: React.FC = () => {
-  const { orders, customers, settings, voidSale, changeSalePaymentMethod, unsyncedOrdersMap } = useData();
+  const { orders, customers, settings, voidSale, changeSalePaymentMethod, unsyncedOrdersMap, activeShift } = useData();
   const { t, language } = useLanguage();
   const { userRole, user } = useAuth();
   const { isOn } = useFeatures();
@@ -106,20 +106,9 @@ const Sales: React.FC = () => {
   const [actionBusy, setActionBusy] = useState(false);
 
   const filteredOrders = useMemo(() => {
-    let fromDate = dateFrom;
-    let toDate = dateTo;
-    
-    // For cashiers, auto-limit to current month only
-    if (userRole === 'cashier') {
-      const now = new Date();
-      const year = now.getFullYear();
-      const month = String(now.getMonth() + 1).padStart(2, '0');
-      const firstDay = `${year}-${month}-01`;
-      const lastDay = toDateKey(new Date(year, now.getMonth() + 1, 0));
-      
-      fromDate = dateFrom || firstDay;
-      toDate = dateTo || lastDay;
-    }
+    if (userRole === 'cashier' && !activeShift) return [];
+    const fromDate = dateFrom;
+    const toDate = dateTo;
     
     return [...orders]
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
@@ -138,7 +127,7 @@ const Sales: React.FC = () => {
         const matchesDateTo = !toDate || orderDate <= toDate;
         return matchesSearch && matchesType && matchesPayment && matchesStatus && matchesDateFrom && matchesDateTo;
       });
-  }, [orders, searchQuery, typeFilter, paymentFilter, statusFilter, dateFrom, dateTo, userRole]);
+  }, [orders, searchQuery, typeFilter, paymentFilter, statusFilter, dateFrom, dateTo, userRole, activeShift]);
 
   const totalGross = filteredOrders.reduce((a, o) => a + o.total, 0);
   const totalTax = filteredOrders.reduce((a, o) => a + o.tax, 0);
@@ -334,7 +323,9 @@ const Sales: React.FC = () => {
                   <td colSpan={7} className="py-24 text-center">
                     <div className="flex flex-col items-center opacity-25">
                       <Package size={48} className="mb-3" />
-                      <p className="font-black text-textPrimary">لا توجد فواتير مطابقة</p>
+                      <p className="font-black text-textPrimary">
+                        {userRole === 'cashier' && !activeShift ? 'افتح وردية عشان تشوف فواتيرها' : 'لا توجد فواتير مطابقة'}
+                      </p>
                       <button onClick={resetFilters} className="mt-3 text-xs text-primary font-bold hover:underline">مسح الفلاتر</button>
                     </div>
                   </td>

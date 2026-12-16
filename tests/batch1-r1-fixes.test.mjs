@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { startTestServer } from './helpers/server.mjs';
 import { startPgTestServer } from './helpers/pg.mjs';
-import { buildSalePayloadFromOrder, mergeServerAndQueuedOrders, requiresShiftToSell } from '../core/salePayload.mjs';
+import { buildSalePayloadFromOrder, mergeServerAndQueuedOrders, requiresShiftToSell, filterOrdersForRole } from '../core/salePayload.mjs';
 import { migrateLegacyQueueItems, processQueueItems } from '../services/syncQueueLogic.mjs';
 import { tabSignature, sendToTable, removeFromTab } from '../features/pos/tableTabs.ts';
 
@@ -602,6 +602,94 @@ for (const driver of DRIVERS) {
         }, ''),
       });
       assert.equal(noShiftSale.status, 422);
+    } finally {
+      await srv.stop();
+    }
+  });
+
+  test(`[${driver.name}] B1-R1-21 (Q9): cashier sees only own open shift orders (server GET /orders, /sync/pull & client filterOrdersForRole); admin sees all`, async () => {
+    const srv = await driver.start({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    try {
+      assert.equal((await srv.request('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'elmashad', password: 'TestAdmin!123' },
+      })).status, 200);
+
+      assert.equal((await srv.request('/api/menu', {
+        method: 'POST',
+        body: { id: 'q9-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 20, cost: 3, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] },
+      })).status, 200);
+
+      // Create two cashiers
+      assert.equal((await srv.request('/api/employees', {
+        method: 'POST',
+        body: { id: 'q9-emp-1', nameAr: 'كاشير 1', nameEn: 'Cashier 1', role: 'cashier', username: 'q9c1', password: 'Pass123!1', phone: '0101', salary: 3000, active: true },
+      })).status, 200);
+      assert.equal((await srv.request('/api/employees', {
+        method: 'POST',
+        body: { id: 'q9-emp-2', nameAr: 'كاشير 2', nameEn: 'Cashier 2', role: 'cashier', username: 'q9c2', password: 'Pass123!2', phone: '0102', salary: 3000, active: true },
+      })).status, 200);
+
+      const dev = await srv.request('/api/devices/register', { method: 'POST', body: { deviceKey: crypto.randomUUID(), label: 'Q9-POS' } });
+      const code = dev.json.code;
+
+      // Cashier 1 logs in, opens shift1, sells 2 orders (o1, o2)
+      assert.equal((await srv.request('/api/auth/login', { method: 'POST', body: { username: 'q9c1', password: 'Pass123!1' } })).status, 200);
+      const sh1 = crypto.randomUUID();
+      assert.equal((await srv.request('/api/shifts/open', { method: 'POST', body: { id: sh1, startBalance: 0 } })).status, 200);
+      const o1Id = crypto.randomUUID();
+      const o2Id = crypto.randomUUID();
+      assert.equal((await srv.request('/api/sales', {
+        method: 'POST',
+        body: buildSalePayloadFromOrder({ id: o1Id, orderNumber: `${code}-000001`, type: 'takeaway', paymentMethod: 'cash', amountReceived: 20, items: [{ id: 'q9-tea', basePrice: 20, quantity: 1, totalItemPrice: 20 }] }, sh1),
+      })).status, 200);
+      assert.equal((await srv.request('/api/sales', {
+        method: 'POST',
+        body: buildSalePayloadFromOrder({ id: o2Id, orderNumber: `${code}-000002`, type: 'takeaway', paymentMethod: 'cash', amountReceived: 20, items: [{ id: 'q9-tea', basePrice: 20, quantity: 1, totalItemPrice: 20 }] }, sh1),
+      })).status, 200);
+
+      // Cashier 2 logs in, opens shift2, sells 1 order (o3)
+      assert.equal((await srv.request('/api/auth/login', { method: 'POST', body: { username: 'q9c2', password: 'Pass123!2' } })).status, 200);
+      const sh2 = crypto.randomUUID();
+      assert.equal((await srv.request('/api/shifts/open', { method: 'POST', body: { id: sh2, startBalance: 0 } })).status, 200);
+      const o3Id = crypto.randomUUID();
+      assert.equal((await srv.request('/api/sales', {
+        method: 'POST',
+        body: buildSalePayloadFromOrder({ id: o3Id, orderNumber: `${code}-000003`, type: 'takeaway', paymentMethod: 'cash', amountReceived: 20, items: [{ id: 'q9-tea', basePrice: 20, quantity: 1, totalItemPrice: 20 }] }, sh2),
+      })).status, 200);
+
+      // Admin voids o2, sees ALL 3 orders
+      assert.equal((await srv.request('/api/auth/login', { method: 'POST', body: { username: 'elmashad', password: 'TestAdmin!123' } })).status, 200);
+      assert.equal((await srv.request(`/api/sales/${o2Id}/void`, { method: 'POST', body: { id: crypto.randomUUID(), reason: 'test', restock: false, shiftId: sh1 } })).status, 200);
+      const adminOrders = await srv.request('/api/orders');
+      assert.ok(adminOrders.json.some(o => o.id === o1Id) && adminOrders.json.some(o => o.id === o2Id) && adminOrders.json.some(o => o.id === o3Id));
+
+      // Cashier 1 sees ONLY o1 and o2 (voided included), NOT o3
+      assert.equal((await srv.request('/api/auth/login', { method: 'POST', body: { username: 'q9c1', password: 'Pass123!1' } })).status, 200);
+      const c1Orders = await srv.request('/api/orders');
+      assert.deepEqual(c1Orders.json.map(o => o.id).sort(), [o1Id, o2Id].sort());
+      assert.equal(c1Orders.json.find(o => o.id === o2Id)?.status, 'voided');
+      const c1Pull = await srv.request('/api/sync/pull');
+      assert.deepEqual(c1Pull.json.orders.map(o => o.id).sort(), [o1Id, o2Id].sort());
+
+      // Cashier 2 sees ONLY o3
+      assert.equal((await srv.request('/api/auth/login', { method: 'POST', body: { username: 'q9c2', password: 'Pass123!2' } })).status, 200);
+      const c2Orders = await srv.request('/api/orders');
+      assert.deepEqual(c2Orders.json.map(o => o.id), [o3Id]);
+
+      // Cashier 1 closes shift -> sees 0 orders on both /api/orders and /api/sync/pull
+      assert.equal((await srv.request('/api/auth/login', { method: 'POST', body: { username: 'q9c1', password: 'Pass123!1' } })).status, 200);
+      assert.equal((await srv.request(`/api/shifts/${sh1}/close`, { method: 'POST', body: { id: crypto.randomUUID(), actualBalance: 20 } })).status, 200);
+      const c1AfterClose = await srv.request('/api/orders');
+      assert.deepEqual(c1AfterClose.json, []);
+      const c1PullAfterClose = await srv.request('/api/sync/pull');
+      assert.deepEqual(c1PullAfterClose.json.orders, []);
+
+      // Client-side IndexedDB scoping helper
+      const mixed = [{ id: o1Id, shiftId: sh1 }, { id: o3Id, shiftId: sh2 }];
+      assert.deepEqual(filterOrdersForRole(mixed, 'cashier', sh1).map(o => o.id), [o1Id]);
+      assert.deepEqual(filterOrdersForRole(mixed, 'cashier', null), []);
+      assert.equal(filterOrdersForRole(mixed, 'admin', null).length, 2);
     } finally {
       await srv.stop();
     }
