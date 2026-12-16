@@ -192,7 +192,6 @@ const Billiard: React.FC = () => {
     setGamingSessions(prev => [...prev, session]);
     setGamingDevices(prev => prev.map(d => d.id === startDevice.id ? updatedDevice : d));
     void syncSession('create', session);
-    void syncDevice('update', updatedDevice);
     addToast(`بدأت جلسة ${startDevice.name}`, 'success');
     setShowStartModal(false);
     setStartCustomerId(''); setStartCustomerName(''); setStartNotes('');
@@ -276,7 +275,6 @@ const Billiard: React.FC = () => {
       if (dev) {
         const freed: GamingDevice = { ...dev, status: 'available' };
         setGamingDevices(prev => prev.map(d => d.id === endSession.deviceId ? freed : d));
-        void syncDevice('update', freed);
       }
       setGamingSessions(prev => prev.map(s => s.id === endSession.id ? updatedSession : s));
       void syncSession('update', updatedSession);

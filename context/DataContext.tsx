@@ -262,7 +262,7 @@ async function writeAndSync<T extends { id: string }>(
 
 // ── Provider ───────────────────────────────────────────────────────────────────
 export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const { userRole } = useAuth();
+  const { userRole, userId } = useAuth();
   const isCashier = userRole === 'cashier';
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -421,7 +421,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             setNextOrderPreview(getNextOrderNumberPreview());
           }
 
-          const openShiftData = shfts.find(s => s.status === 'open') || null;
+          const openShiftData = shfts.find(s => s.status === 'open' && (!userId || s.userId === userId)) || null;
           const closedShifts = shfts.filter(s => s.status === 'closed');
           setActiveShift(openShiftData);
           setShiftHistory(closedShifts);
@@ -478,7 +478,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setNextOrderPreview(getNextOrderNumberPreview());
 
         const shifts = data.shifts as Shift[];
-        setActiveShift(shifts.find(s => s.status === 'open') || null);
+        setActiveShift(shifts.find(s => s.status === 'open' && (!userId || s.userId === userId)) || null);
         setShiftHistory(shifts.filter(s => s.status === 'closed'));
 
         if (data.settings && Object.keys(data.settings as object).length > 0) {
@@ -487,7 +487,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       } finally {
         setIsLoading(false);
       }
-  }, []);
+  }, [isCashier, userId]);
 
   useEffect(() => {
     void refreshData();

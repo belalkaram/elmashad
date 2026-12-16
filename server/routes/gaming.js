@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { query } = require('../db');
+const { query, withTransaction } = require('../db');
 
 const toDevice = r => ({
   id: r.id, name: r.name, type: r.type,
@@ -62,14 +62,19 @@ router.get('/sessions', async (_req, res, next) => {
 router.post('/sessions', async (req, res, next) => {
   try {
     const d = req.body;
-    await query(
-      `INSERT INTO gaming_sessions (id, device_id, device_name, device_type, hourly_rate, start_time, end_time, duration_minutes, total_amount, status, customer_id, customer_name, payment_method, notes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-       ON CONFLICT (id) DO UPDATE SET status=$10, end_time=$7, duration_minutes=$8, total_amount=$9, payment_method=$13, updated_at=NOW()`,
-      [d.id, d.deviceId, d.deviceName, d.deviceType, d.hourlyRate||0,
-       d.startTime, d.endTime||null, d.durationMinutes||null, d.totalAmount??null,
-       d.status||'active', d.customerId||null, d.customerName||null, d.paymentMethod === 'card' ? 'instapay' : (d.paymentMethod||null), d.notes||null]
-    );
+    await withTransaction(async (tx) => {
+      await tx.query(
+        `INSERT INTO gaming_sessions (id, device_id, device_name, device_type, hourly_rate, start_time, end_time, duration_minutes, total_amount, status, customer_id, customer_name, payment_method, notes)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+         ON CONFLICT (id) DO UPDATE SET status=$10, end_time=$7, duration_minutes=$8, total_amount=$9, payment_method=$13, updated_at=NOW()`,
+        [d.id, d.deviceId, d.deviceName, d.deviceType, d.hourlyRate||0,
+         d.startTime, d.endTime||null, d.durationMinutes||null, d.totalAmount??null,
+         d.status||'active', d.customerId||null, d.customerName||null, d.paymentMethod === 'card' ? 'instapay' : (d.paymentMethod||null), d.notes||null]
+      );
+      if ((d.status || 'active') === 'active' && d.deviceId) {
+        await tx.query("UPDATE gaming_devices SET status='in_session', updated_at=NOW() WHERE id=$1", [d.deviceId]);
+      }
+    });
     res.json(req.body);
   } catch (e) { next(e); }
 });
@@ -77,10 +82,22 @@ router.post('/sessions', async (req, res, next) => {
 router.put('/sessions/:id', async (req, res, next) => {
   try {
     const d = req.body;
-    await query(
-      `UPDATE gaming_sessions SET status=$2, end_time=$3, duration_minutes=$4, total_amount=$5, payment_method=$6, updated_at=NOW() WHERE id=$1`,
-      [req.params.id, d.status, d.endTime||null, d.durationMinutes||null, d.totalAmount??null, d.paymentMethod||null]
-    );
+    await withTransaction(async (tx) => {
+      await tx.query(
+        `UPDATE gaming_sessions SET status=$2, end_time=$3, duration_minutes=$4, total_amount=$5, payment_method=$6, updated_at=NOW() WHERE id=$1`,
+        [req.params.id, d.status, d.endTime||null, d.durationMinutes||null, d.totalAmount??null, d.paymentMethod||null]
+      );
+      if (d.status === 'completed' || d.status === 'cancelled') {
+        let deviceId = d.deviceId;
+        if (!deviceId) {
+          const { rows } = await tx.query('SELECT device_id FROM gaming_sessions WHERE id=$1', [req.params.id]);
+          deviceId = rows[0]?.device_id;
+        }
+        if (deviceId) {
+          await tx.query("UPDATE gaming_devices SET status='available', updated_at=NOW() WHERE id=$1", [deviceId]);
+        }
+      }
+    });
     res.json({ ...d, id: req.params.id });
   } catch (e) { next(e); }
 });

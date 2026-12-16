@@ -190,7 +190,6 @@ const PlayStation: React.FC = () => {
     setGamingSessions(prev => [...prev, session]);
     setGamingDevices(prev => prev.map(d => d.id === startDevice.id ? updatedDevice : d));
     void syncSession('create', session);
-    void syncDevice('update', updatedDevice);
     addToast(`بدأت جلسة ${startDevice.name}`, 'success');
     setShowStartModal(false);
     setStartCustomerId(''); setStartCustomerName(''); setStartNotes('');
@@ -274,7 +273,6 @@ const PlayStation: React.FC = () => {
       if (updatedDevice) {
         const freeDevice: GamingDevice = { ...updatedDevice, status: 'available' };
         setGamingDevices(prev => prev.map(d => d.id === endSession.deviceId ? freeDevice : d));
-        void syncDevice('update', freeDevice);
       }
       setGamingSessions(prev => prev.map(s => s.id === endSession.id ? updatedSession : s));
       void syncSession('update', updatedSession);

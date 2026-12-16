@@ -7,6 +7,7 @@ import path from 'node:path';
 import { startTestServer } from '../helpers/server.mjs';
 import { startPgTestServer } from '../helpers/pg.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import { processQueueItems } from '../../services/syncQueueLogic.mjs';
 
 const DRIVERS = [
   { name: 'SQLite', start: startTestServer },
@@ -409,5 +410,165 @@ test('[SQLite] Batch 1 Acceptance — .data copy upgrade preserves 13 orders (27
     if (srv1) await srv1.stop();
     if (srv2) await srv2.stop();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('[SQLite] Batch 1 Gate 1.6 #4 — 5 offline sales -> 401 pauses queue -> re-login drains all 5 once with exact stock and shift drawer', async () => {
+  const srv = await startTestServer({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+  try {
+    const login = await srv.request('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'elmashad', password: 'TestAdmin!123' },
+    });
+    assert.equal(login.status, 200);
+
+    const dev = await srv.request('/api/devices/register', {
+      method: 'POST',
+      body: { deviceKey: crypto.randomUUID(), label: 'GATE4-POS' },
+    });
+    assert.equal(dev.status, 200);
+    const code = dev.json.code;
+
+    const whRes = await srv.request('/api/warehouses', {
+      method: 'POST',
+      body: { id: 'wh-g4', name: 'مخزن بوابة 4', location: 'Main' },
+    });
+    assert.equal(whRes.status, 200);
+
+    assert.equal((await srv.request('/api/settings', {
+      method: 'POST',
+      body: { salesWarehouseId: 'wh-g4' },
+    })).status, 200);
+
+    assert.equal((await srv.request('/api/inventory', {
+      method: 'POST',
+      body: {
+        id: 'g4-beans',
+        nameAr: 'بن',
+        nameEn: 'Beans',
+        unit: 'g',
+        minLevel: 50,
+        costPerUnit: 0.5,
+        warehouseQuantities: { 'wh-g4': 1000 },
+      },
+    })).status, 200);
+
+    assert.equal((await srv.request('/api/menu', {
+      method: 'POST',
+      body: {
+        id: 'g4-coffee',
+        nameAr: 'قهوة',
+        nameEn: 'Coffee',
+        basePrice: 20,
+        cost: 9,
+        categoryId: 'cat-001',
+        available: true,
+        variants: [],
+        addons: [],
+        recipe: [{ inventoryItemId: 'g4-beans', quantity: 18 }],
+      },
+    })).status, 200);
+
+    const openShift = await srv.request('/api/shifts/open', {
+      method: 'POST',
+      body: { id: 'g4-shift', startBalance: 200, warehouseId: 'wh-g4' },
+    });
+    assert.equal(openShift.status, 200);
+
+    // Build 5 offline sales queued while server is down
+    const itemsMap = new Map();
+    for (let i = 1; i <= 5; i += 1) {
+      const orderId = `${code}-${String(i).padStart(6, '0')}`;
+      itemsMap.set(`sq-${i}`, {
+        id: `sq-${i}`,
+        recordKey: `sales:${orderId}`,
+        entity: 'sales',
+        operation: 'create',
+        timestamp: 1000 + i,
+        retries: 0,
+        status: 'pending',
+        data: {
+          id: orderId,
+          orderNumber: orderId,
+          createdAt: new Date().toISOString(),
+          source: 'pos',
+          orderType: 'takeaway',
+          shiftId: 'g4-shift',
+          lines: [{ menuItemId: 'g4-coffee', quantity: 1, unitPriceShown: 20 }],
+          discount: 0,
+          payment: { method: 'cash', received: 20 },
+        },
+      });
+    }
+    const store = {
+      all: () => Array.from(itemsMap.values()),
+      save: async (item) => { itemsMap.set(item.id, item); },
+      remove: async (id) => { itemsMap.delete(id); },
+    };
+
+    // Pass 1: server unreachable / 503 -> all 5 stay pending
+    const pass1 = await processQueueItems(store.all(), async () => {
+      const err = new Error('Service Unavailable');
+      err.status = 503;
+      throw err;
+    }, store);
+    assert.equal(pass1.transientFailures, 5);
+    assert.equal(store.all().length, 5);
+    assert.ok(store.all().every(it => it.status === 'pending'));
+
+    // Pass 2: session expired (logout / missing cookie -> real 401) -> queue pauses without needs_review
+    await srv.request('/api/auth/logout', { method: 'POST' });
+    const pass2 = await processQueueItems(store.all(), async (item) => {
+      const r = await srv.request('/api/sales', { method: 'POST', body: item.data });
+      if (r.status >= 400) {
+        const err = new Error(r.json?.error || `HTTP ${r.status}`);
+        err.status = r.status;
+        throw err;
+      }
+      return r.json;
+    }, store);
+    assert.equal(pass2.stoppedOnAuth, true);
+    assert.equal(store.all().length, 5);
+    assert.ok(store.all().every(it => it.status === 'pending'));
+
+    // Pass 3: re-login -> all 5 drain cleanly once
+    const relogin = await srv.request('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'elmashad', password: 'TestAdmin!123' },
+    });
+    assert.equal(relogin.status, 200);
+
+    const pass3 = await processQueueItems(store.all(), async (item) => {
+      const r = await srv.request('/api/sales', { method: 'POST', body: item.data });
+      if (r.status >= 400) {
+        const err = new Error(r.json?.error || `HTTP ${r.status}`);
+        err.status = r.status;
+        throw err;
+      }
+      return r.json;
+    }, store);
+    assert.equal(pass3.stoppedOnAuth, false);
+    assert.equal(pass3.processed, 5);
+    assert.equal(store.all().length, 0);
+
+    const ordersRes = await srv.request('/api/orders');
+    assert.equal(ordersRes.status, 200);
+    assert.equal(ordersRes.json.filter(o => o.shiftId === 'g4-shift' && o.status === 'completed').length, 5);
+
+    const invRes = await srv.request('/api/inventory');
+    assert.equal(invRes.status, 200);
+    const beans = invRes.json.find(x => x.id === 'g4-beans');
+    assert.equal(beans.warehouseQuantities['wh-g4'], 910);
+
+    const closeRes = await srv.request('/api/shifts/g4-shift/close', {
+      method: 'POST',
+      body: { id: crypto.randomUUID(), actualBalance: 300 },
+    });
+    assert.equal(closeRes.status, 200);
+    assert.equal(closeRes.json.cashSales, 100);
+    assert.equal(closeRes.json.expectedBalance, 300);
+    assert.equal(closeRes.json.variance, 0);
+  } finally {
+    await srv.stop();
   }
 });

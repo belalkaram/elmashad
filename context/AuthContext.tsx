@@ -6,6 +6,7 @@ import { processSyncQueue } from '../services/syncService';
 interface AuthContextType {
   isAuthenticated: boolean;
   userRole: UserRole | null;
+  userId: string | null;
   login: (u: string, p: string) => Promise<boolean>;
   logout: () => void;
   user: string | null;
@@ -24,6 +25,7 @@ const getInitialAuthState = () => {
     if (savedAuth === 'true' && savedRole) {
       return {
         isAuthenticated: true,
+        userId: localStorage.getItem('userId') || null,
         user: savedUserName || 'المستخدم',
         userRole: savedRole,
         currentEmployee: savedEmp ? JSON.parse(savedEmp) : null,
@@ -35,6 +37,7 @@ const getInitialAuthState = () => {
   }
   return {
     isAuthenticated: false,
+    userId: null,
     user: null,
     userRole: null,
     currentEmployee: null,
@@ -45,6 +48,7 @@ const getInitialAuthState = () => {
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const initialState = getInitialAuthState();
   const [isAuthenticated, setIsAuthenticated] = useState(initialState.isAuthenticated);
+  const [userId, setUserId] = useState<string | null>(initialState.userId);
   const [userRole, setUserRole] = useState<UserRole | null>(initialState.userRole);
   const [user, setUser] = useState<string | null>(initialState.user);
   const [currentEmployee, setCurrentEmployee] = useState<Employee | null>(initialState.currentEmployee);
@@ -52,10 +56,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const clearLocalAuth = () => {
     setIsAuthenticated(false);
+    setUserId(null);
     setUserRole(null);
     setUser(null);
     setCurrentEmployee(null);
     localStorage.removeItem('isAuthenticated');
+    localStorage.removeItem('userId');
     localStorage.removeItem('userRole');
     localStorage.removeItem('userName');
     localStorage.removeItem('currentEmployee');
@@ -79,10 +85,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           ? ({ id: u.employeeId, nameAr: u.name, nameEn: u.name, role: u.role, username: u.username } as Employee)
           : null;
         setIsAuthenticated(true);
+        setUserId(u.id);
         setUserRole(u.role);
         setUser(u.name);
         setCurrentEmployee(empObj);
         localStorage.setItem('isAuthenticated', 'true');
+        localStorage.setItem('userId', u.id);
         localStorage.setItem('userRole', u.role);
         localStorage.setItem('userName', u.name);
         if (empObj) localStorage.setItem('currentEmployee', JSON.stringify(empObj));
@@ -120,10 +128,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         ? ({ id: authUser.employeeId, nameAr: authUser.name, nameEn: authUser.name, role: authUser.role, username: authUser.username } as Employee)
         : null;
       setIsAuthenticated(true);
+      setUserId(authUser.id);
       setUserRole(authUser.role);
       setUser(authUser.name);
       setCurrentEmployee(empObj);
       localStorage.setItem('isAuthenticated', 'true');
+      localStorage.setItem('userId', authUser.id);
       localStorage.setItem('userRole', authUser.role);
       localStorage.setItem('userName', authUser.name);
       if (empObj) localStorage.setItem('currentEmployee', JSON.stringify(empObj));
@@ -144,7 +154,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, userRole, login, logout, user, currentEmployee, isLoading }}>
+    <AuthContext.Provider value={{ isAuthenticated, userRole, userId, login, logout, user, currentEmployee, isLoading }}>
       {children}
     </AuthContext.Provider>
   );
