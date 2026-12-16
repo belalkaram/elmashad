@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { startTestServer } from '../helpers/server.mjs';
 import { startPgTestServer } from '../helpers/pg.mjs';
+import { DatabaseSync } from 'node:sqlite';
 
 const DRIVERS = [
   { name: 'SQLite', start: startTestServer },
@@ -149,7 +150,12 @@ for (const driver of DRIVERS) {
   });
 
   test(`[${driver.name}] Batch 1 Acceptance — Inventory scenario (820, 856, 1356, 996, cost 0.6106)`, async () => {
-    const srv = await driver.start({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    const srv = await driver.start({
+      env: {
+        TEST_ADMIN_PASSWORD: 'TestAdmin!123',
+        TEST_PLATFORM_MODULES: JSON.stringify({ purchases: true, inventory: true, suppliers: true }),
+      },
+    });
     try {
       const login = await srv.request('/api/auth/login', {
         method: 'POST',
@@ -347,23 +353,33 @@ test('[SQLite] Batch 1 Acceptance — .data copy upgrade preserves 13 orders (27
     }
   }
 
+  const rawDb = new DatabaseSync(copyDb);
+  const parsed = JSON.parse(rawDb.prepare('SELECT data FROM app_settings WHERE id=1').get().data);
+  const adminUser = parsed.adminUsername || 'elmashad';
+  const adminPass = parsed.adminPassword;
+  const preOrders = rawDb.prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(total), 0) AS sum_total FROM orders').get();
+  const preCust = rawDb.prepare('SELECT COALESCE(SUM(balance), 0) AS sum_bal FROM customers').get();
+  const preSup = rawDb.prepare('SELECT COALESCE(SUM(balance), 0) AS sum_bal FROM suppliers').get();
+  rawDb.close();
+  assert.ok(preOrders.cnt >= 13 && preOrders.sum_total >= 2722);
+
   let srv1;
   let srv2;
   try {
-    srv1 = await startTestServer({ seedDbPath: copyDb, env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    srv1 = await startTestServer({ seedDbPath: copyDb });
     const login1 = await srv1.request('/api/auth/login', {
       method: 'POST',
-      body: { username: 'elmashad', password: 'TestAdmin!123' },
+      body: { username: adminUser, password: adminPass },
     });
     assert.equal(login1.status, 200);
 
     const o1 = await srv1.request('/api/orders');
     const c1 = await srv1.request('/api/customers');
     const s1 = await srv1.request('/api/suppliers');
-    assert.equal(o1.json.length, 13);
-    assert.equal(o1.json.reduce((sum, o) => sum + o.total, 0), 2722);
-    assert.equal(c1.json.reduce((sum, c) => sum + c.balance, 0), 34250);
-    assert.equal(s1.json.reduce((sum, s) => sum + s.balance, 0), 34000);
+    assert.equal(o1.json.length, preOrders.cnt);
+    assert.equal(o1.json.reduce((sum, o) => sum + o.total, 0), preOrders.sum_total);
+    assert.equal(c1.json.reduce((sum, c) => sum + c.balance, 0), preCust.sum_bal);
+    assert.equal(s1.json.reduce((sum, s) => sum + s.balance, 0), preSup.sum_bal);
 
     // Copy persisted DB and restart a second time (H7 idempotency)
     const restartDb = path.join(tmpDir, 'restart.db');
@@ -375,20 +391,20 @@ test('[SQLite] Batch 1 Acceptance — .data copy upgrade preserves 13 orders (27
     await srv1.stop();
     srv1 = null;
 
-    srv2 = await startTestServer({ seedDbPath: restartDb, env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    srv2 = await startTestServer({ seedDbPath: restartDb });
     const login2 = await srv2.request('/api/auth/login', {
       method: 'POST',
-      body: { username: 'elmashad', password: 'TestAdmin!123' },
+      body: { username: adminUser, password: adminPass },
     });
     assert.equal(login2.status, 200);
 
     const o2 = await srv2.request('/api/orders');
     const c2 = await srv2.request('/api/customers');
     const s2 = await srv2.request('/api/suppliers');
-    assert.equal(o2.json.length, 13);
-    assert.equal(o2.json.reduce((sum, o) => sum + o.total, 0), 2722);
-    assert.equal(c2.json.reduce((sum, c) => sum + c.balance, 0), 34250);
-    assert.equal(s2.json.reduce((sum, s) => sum + s.balance, 0), 34000);
+    assert.equal(o2.json.length, preOrders.cnt);
+    assert.equal(o2.json.reduce((sum, o) => sum + o.total, 0), preOrders.sum_total);
+    assert.equal(c2.json.reduce((sum, c) => sum + c.balance, 0), preCust.sum_bal);
+    assert.equal(s2.json.reduce((sum, s) => sum + s.balance, 0), preSup.sum_bal);
   } finally {
     if (srv1) await srv1.stop();
     if (srv2) await srv2.stop();

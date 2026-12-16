@@ -7,6 +7,8 @@ const { requireString, optionalString, requireArray, requirePositiveNumber, requ
 const { withIdempotency } = require('../lib/idempotency');
 const { writeAudit } = require('../lib/userAuth');
 const { ensureD3Schema } = require('../lib/d3Schema');
+const { ensureD4Schema } = require('../lib/d4Schema');
+const { lockInventoryItems, applyStockDelta, roundQty4 } = require('../lib/stock');
 
 const parseJson = (v, fallback) => {
   if (v == null) return fallback;
@@ -61,7 +63,7 @@ async function recalcShiftStats(tx, shiftId) {
 
 router.post('/', async (req, res, next) => {
   try {
-    await ensureD3Schema();
+    await ensureD4Schema();
     const d = req.body || {};
     const id = requireString(d.id || crypto.randomUUID(), 'id');
     const orderNumber = requireString(d.orderNumber || id, 'orderNumber');
@@ -106,7 +108,11 @@ router.post('/', async (req, res, next) => {
         let tax = 0;
         let serviceCharge = 0;
         let total = 0;
+        let costTotal = 0;
         let offlinePriceOverrides = [];
+        const recipeTotals = new Map();
+        let salesWarehouseId = null;
+        const stockWarnings = [];
 
         if (source === 'gaming') {
           const gamingSessionId = requireString(d.gamingSessionId, 'gamingSessionId');
@@ -203,6 +209,16 @@ router.post('/', async (req, res, next) => {
             const lineTotalPiasters = toPiasters(mulMoney(effectiveUnitPrice, quantity));
             subtotalPiasters += lineTotalPiasters;
 
+            const recipe = parseJson(menuRow.recipe, []);
+            const recipeMultiplier = Number(selectedVariant?.recipeMultiplier ?? 1);
+            for (const r of recipe) {
+              const invId = r?.inventoryItemId;
+              const rQty = Number(r?.quantity || 0);
+              if (!invId || rQty <= 0) continue;
+              const needed = roundQty4(rQty * quantity * recipeMultiplier);
+              recipeTotals.set(invId, roundQty4((recipeTotals.get(invId) || 0) + needed));
+            }
+
             orderItems.push({
               id: line.id || `${menuItemId}-${i}`,
               menuItemId,
@@ -220,12 +236,46 @@ router.post('/', async (req, res, next) => {
           subtotal = fromPiasters(subtotalPiasters);
           const sRes = await tx.query('SELECT data FROM app_settings WHERE id=1');
           const settings = parseJson(sRes.rows[0]?.data, {});
+          salesWarehouseId = settings.salesWarehouseId || null;
           const taxRate = Number(settings.taxRate || 0);
           const serviceRate = Number(settings.serviceRate || 0);
           const taxableBase = Math.max(0, subMoney(subtotal, discount));
           tax = roundMoney(taxableBase * taxRate);
           serviceCharge = orderType === 'dine_in' ? roundMoney(taxableBase * serviceRate) : 0;
           total = roundMoney(addMoney(addMoney(taxableBase, tax), serviceCharge));
+        }
+
+        const dateStr = createdAt.slice(0, 10);
+
+        if (recipeTotals.size > 0) {
+          if (!salesWarehouseId) {
+            const whRes = await tx.query('SELECT id FROM warehouses ORDER BY id LIMIT 1');
+            salesWarehouseId = whRes.rows[0]?.id || 'wh-001';
+          }
+          const sortedIds = [...recipeTotals.keys()].sort();
+          const invMap = await lockInventoryItems(tx, sortedIds);
+          for (const invId of sortedIds) {
+            const invRow = invMap.get(invId);
+            if (!invRow) continue;
+            const needed = recipeTotals.get(invId);
+            const unitCost = parseFloat(invRow.cost_per_unit || 0);
+            costTotal = roundMoney(costTotal + needed * unitCost);
+            const res = await applyStockDelta(tx, {
+              itemRow: invRow,
+              itemId: invId,
+              warehouseId: salesWarehouseId,
+              delta: -needed,
+              type: 'sale',
+              unitCost,
+              referenceId: id,
+              userId: req.user.id,
+              notes: `خصم بيع ${orderNumber}`,
+              dateStr,
+            });
+            if (res && res.newQty < 0) {
+              stockWarnings.push({ inventoryItemId: invId, warehouseId: salesWarehouseId, newQty: res.newQty });
+            }
+          }
         }
 
         // Table lock & signature check if table provided
@@ -261,7 +311,6 @@ router.post('/', async (req, res, next) => {
         const changeAmount = paymentMethod === 'cash'
           ? Math.max(0, roundMoney(subMoney(amountReceived, total)))
           : 0;
-        const dateStr = createdAt.slice(0, 10);
 
         try {
           await tx.query(
@@ -271,13 +320,13 @@ router.post('/', async (req, res, next) => {
                type, status, table_id, table_name, created_at, completed_at, shift_id,
                performed_by, cost_total, business_date, source, updated_at
              ) VALUES (
-               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'completed',$15,$16,$17,$18,$19,$20,0,$21,$22,NOW()
+               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'completed',$15,$16,$17,$18,$19,$20,$21,$22,$23,NOW()
              )`,
             [
               id, orderNumber, JSON.stringify(orderItems), subtotal, discount, tax, serviceCharge, total,
               paymentMethod, amountReceived, changeAmount, customerId || null, customerRow?.name || d.customerName || null,
               orderType, tableId, tableName, createdAt, createdAt, shiftId,
-              JSON.stringify(performedBy), dateStr, source,
+              JSON.stringify(performedBy), costTotal, dateStr, source,
             ]
           );
         } catch (err) {
@@ -340,7 +389,8 @@ router.post('/', async (req, res, next) => {
           tax,
           serviceCharge,
           total,
-          costTotal: 0,
+          costTotal,
+          stockWarnings,
           paymentMethod,
           amountReceived,
           changeAmount,
@@ -364,7 +414,7 @@ router.post('/', async (req, res, next) => {
 
 router.post('/:id/void', async (req, res, next) => {
   try {
-    await ensureD3Schema();
+    await ensureD4Schema();
     const orderId = req.params.id;
     const d = req.body || {};
     const reason = requireString(d.reason, 'reason');
@@ -472,6 +522,34 @@ router.post('/:id/void', async (req, res, next) => {
 
         if (order.shift_id) {
           await recalcShiftStats(tx, order.shift_id);
+        }
+
+        if (restock) {
+          const { rows: saleMovs } = await tx.query(
+            "SELECT item_id, warehouse_id, delta, unit_cost FROM stock_movements WHERE reference_id=$1 AND type='sale' ORDER BY item_id ASC",
+            [orderId]
+          );
+          if (saleMovs.length > 0) {
+            const invMap = await lockInventoryItems(tx, saleMovs.map(m => m.item_id));
+            for (const m of saleMovs) {
+              const invRow = invMap.get(m.item_id);
+              if (!invRow) continue;
+              const revDelta = roundQty4(-parseFloat(m.delta ?? m.quantity ?? 0));
+              if (revDelta === 0) continue;
+              await applyStockDelta(tx, {
+                itemRow: invRow,
+                itemId: m.item_id,
+                warehouseId: m.warehouse_id,
+                delta: revDelta,
+                type: 'void',
+                unitCost: parseFloat(m.unit_cost || 0),
+                referenceId: orderId,
+                userId: req.user.id,
+                notes: `إرجاع إلغاء: ${reason}`,
+                dateStr,
+              });
+            }
+          }
         }
 
         await writeAudit(tx, req.user, 'sale.void', 'order', orderId, { reason, restock, total, paymentMethod: pm }, { reason });

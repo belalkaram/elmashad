@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS inventory_items (
   name_en VARCHAR(255) NOT NULL,
   unit VARCHAR(50),
   min_level DECIMAL(12,2) DEFAULT 0,
-  cost_per_unit DECIMAL(12,2) DEFAULT 0,
+  cost_per_unit DECIMAL(14,4) DEFAULT 0,
   warehouse_quantities JSONB DEFAULT '{}',
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -77,9 +77,14 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   item_id VARCHAR(100),
   warehouse_id VARCHAR(100),
   type VARCHAR(50),
-  quantity DECIMAL(12,3),
+  quantity DECIMAL(14,4),
+  delta DECIMAL(14,4),
+  unit_cost DECIMAL(14,4) DEFAULT 0,
+  reference_id VARCHAR(100),
+  user_id VARCHAR(100),
   date DATE,
   notes TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -112,6 +117,10 @@ CREATE TABLE IF NOT EXISTS purchases (
   items JSONB DEFAULT '[]',
   total_amount DECIMAL(12,2) DEFAULT 0,
   payment_method VARCHAR(30),
+  status VARCHAR(20) DEFAULT 'completed',
+  void_reason TEXT,
+  voided_at TIMESTAMPTZ,
+  voided_by VARCHAR(100),
   notes TEXT,
   performed_by JSONB,
   account VARCHAR(20) DEFAULT 'cash',

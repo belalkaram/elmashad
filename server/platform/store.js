@@ -42,7 +42,16 @@ let ready = null;
 function ensureSchema() {
   ready ??= (async () => {
     for (const ddl of TABLES) await query(ddl);
-    await query("INSERT INTO platform_config (id, data) VALUES (1, '{}') ON CONFLICT (id) DO NOTHING");
+    let initialConfig = '{}';
+    if (process.env.NODE_ENV === 'test' && process.env.TEST_PLATFORM_MODULES) {
+      const mods = JSON.parse(process.env.TEST_PLATFORM_MODULES);
+      const overrides = {};
+      for (const [k, v] of Object.entries(mods)) {
+        overrides[k.includes(':') ? k : `module:${k}`] = Boolean(v);
+      }
+      initialConfig = JSON.stringify({ overrides });
+    }
+    await query('INSERT INTO platform_config (id, data) VALUES (1, $1) ON CONFLICT (id) DO NOTHING', [initialConfig]);
   })().catch(err => { ready = null; throw err; });
   return ready;
 }

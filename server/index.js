@@ -44,6 +44,7 @@ app.use('/api/cash', require('./routes/cash'));
 app.use('/api/warehouses', require('./routes/warehouses'));
 app.use('/api/inventory', require('./routes/inventory'));
 app.use('/api/stock-movements', require('./routes/stockMovements'));
+app.use('/api/stock', require('./routes/stock'));
 app.use('/api/customers', require('./routes/customers'));
 app.use('/api/suppliers', require('./routes/suppliers'));
 app.use('/api/purchases', require('./routes/purchases'));
@@ -104,6 +105,7 @@ async function initDB() {
     console.log('✅ Database seeded with initial data');
   }
   await ensureUserAuthSchema();
+  await require('./lib/d4Schema').ensureD4Schema();
 }
 
 const PORT = process.env.SERVER_PORT || 3001;

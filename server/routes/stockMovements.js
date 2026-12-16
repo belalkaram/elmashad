@@ -1,33 +1,30 @@
 const router = require('express').Router();
 const { query } = require('../db');
+const { ensureD4Schema } = require('../lib/d4Schema');
 
-const toClient = r => ({
-  id: r.id, itemId: r.item_id, warehouseId: r.warehouse_id,
-  type: r.type, quantity: parseFloat(r.quantity), date: r.date, notes: r.notes
-});
+const toClient = r => {
+  const delta = parseFloat(r.delta ?? r.quantity ?? 0);
+  return {
+    id: r.id,
+    itemId: r.item_id,
+    warehouseId: r.warehouse_id,
+    type: r.type,
+    quantity: delta,
+    delta,
+    unitCost: parseFloat(r.unit_cost || 0),
+    referenceId: r.reference_id || null,
+    userId: r.user_id || null,
+    date: r.date,
+    notes: r.notes,
+    createdAt: r.created_at,
+  };
+};
 
 router.get('/', async (_req, res, next) => {
   try {
-    const { rows } = await query('SELECT * FROM stock_movements ORDER BY date DESC');
+    await ensureD4Schema();
+    const { rows } = await query('SELECT * FROM stock_movements ORDER BY date DESC, created_at DESC');
     res.json(rows.map(toClient));
-  } catch (e) { next(e); }
-});
-
-router.post('/', async (req, res, next) => {
-  try {
-    const { id, itemId, warehouseId, type, quantity, date, notes } = req.body;
-    await query(
-      'INSERT INTO stock_movements (id, item_id, warehouse_id, type, quantity, date, notes) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING',
-      [id, itemId, warehouseId, type, quantity, date, notes || null]
-    );
-    res.json(req.body);
-  } catch (e) { next(e); }
-});
-
-router.delete('/:id', async (req, res, next) => {
-  try {
-    await query('DELETE FROM stock_movements WHERE id=$1', [req.params.id]);
-    res.json({ ok: true });
   } catch (e) { next(e); }
 });
 
