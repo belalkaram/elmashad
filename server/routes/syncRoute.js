@@ -36,7 +36,9 @@ router.get('/pull', async (req, res, next) => {
       query('SELECT * FROM employees WHERE updated_at > $1', [since]),
       query('SELECT * FROM attendance_records WHERE updated_at > $1', [since]),
       query('SELECT * FROM loans WHERE updated_at > $1', [since]),
-      query('SELECT * FROM shifts WHERE updated_at > $1', [since]),
+      isCashier
+        ? query('SELECT * FROM shifts WHERE updated_at > $1 AND user_id=$2', [since, req.user.id])
+        : query('SELECT * FROM shifts WHERE updated_at > $1', [since]),
       query('SELECT * FROM tables WHERE updated_at > $1', [since]),
       query('SELECT * FROM notifications WHERE updated_at > $1', [since]),
       query('SELECT * FROM gaming_devices WHERE updated_at > $1', [since]),
@@ -68,7 +70,7 @@ router.get('/pull', async (req, res, next) => {
         changeAmount: r.change_amount ? parseFloat(r.change_amount) : undefined,
         customerId: r.customer_id,
         customerName: r.customer_name,
-        type: r.type,
+        type: r.type === 'dine_in' ? 'dine-in' : r.type,
         status: r.status,
         tableId: r.table_id || undefined,
         tableName: r.table_name || undefined,

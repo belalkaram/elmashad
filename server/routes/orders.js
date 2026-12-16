@@ -19,7 +19,7 @@ const toClient = (r, isCashier = false) => {
     changeAmount: r.change_amount ? parseFloat(r.change_amount) : undefined,
     customerId: r.customer_id,
     customerName: r.customer_name,
-    type: r.type,
+    type: r.type === 'dine_in' ? 'dine-in' : r.type,
     source: r.source || 'pos',
     status: r.status,
     voidReason: r.void_reason || undefined,

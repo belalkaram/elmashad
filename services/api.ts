@@ -97,7 +97,7 @@ export interface SaleRequestPayload {
   }>;
   payment: { method: 'cash' | 'instapay' | 'credit'; received?: number };
   customerId?: string;
-  orderType?: 'takeaway' | 'dine_in' | 'delivery' | 'gaming';
+  orderType?: 'takeaway' | 'dine-in' | 'dine_in' | 'delivery' | 'gaming';
   discount?: number;
   table?: { id: string; name?: string; signature?: string; split?: boolean };
   gamingSessionId?: string;
