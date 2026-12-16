@@ -483,3 +483,75 @@ test('B1-R1-5: mergeServerAndQueuedOrders converts queued sales.create payloads 
   assert.equal(o.paymentMethod, 'cash');
   assert.equal(o.status, 'completed');
 });
+
+for (const driver of DRIVERS) {
+  test(`[${driver.name}] B1-R1-6: PUT /api/platform/store updates usr-owner only, never manager employee usr-emp-001`, async () => {
+    const srv = await driver.start({
+      env: {
+        TEST_ADMIN_PASSWORD: 'TestAdmin!123',
+        TEST_SUPER_ADMIN_EMAIL: 'super@test.local',
+        TEST_SUPER_ADMIN_PASSWORD: 'SuperPass!123',
+      },
+    });
+    try {
+      const adminLogin = await srv.request('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'elmashad', password: 'TestAdmin!123' },
+      });
+      assert.equal(adminLogin.status, 200);
+
+      // Create manager employee with id 'emp-001' -> app_users.id = 'usr-emp-001' (< 'usr-owner')
+      const empRes = await srv.request('/api/employees', {
+        method: 'POST',
+        body: {
+          id: 'emp-001',
+          nameAr: 'مدير فرعي',
+          nameEn: 'Branch Manager',
+          role: 'manager',
+          username: 'mgr001',
+          password: 'Manager!123',
+          phone: '01000000001',
+          salary: 5000,
+          active: true,
+        },
+      });
+      assert.equal(empRes.status, 200);
+
+      // Super admin logs in and updates owner username + password
+      const saLogin = await srv.request('/api/platform/login', {
+        method: 'POST',
+        body: { email: 'super@test.local', password: 'SuperPass!123' },
+      });
+      assert.equal(saLogin.status, 200);
+
+      const storeRes = await srv.request('/api/platform/store', {
+        method: 'PUT',
+        body: {
+          nameAr: 'M4D CAFE',
+          nameEn: 'M4D CAFE',
+          branchNameAr: 'الرئيسي',
+          phone: '01000000000',
+          ownerUsername: 'newowner',
+          ownerPassword: 'NewOwner!123',
+        },
+      });
+      assert.equal(storeRes.status, 200);
+
+      // Owner must log in with new credentials
+      const ownerNewLogin = await srv.request('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'newowner', password: 'NewOwner!123' },
+      });
+      assert.equal(ownerNewLogin.status, 200, 'Owner must be able to login with new username/password');
+
+      // Manager employee must STILL log in with their own credentials
+      const mgrLogin = await srv.request('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'mgr001', password: 'Manager!123' },
+      });
+      assert.equal(mgrLogin.status, 200, 'Manager employee credentials must remain untouched');
+    } finally {
+      await srv.stop();
+    }
+  });
+}

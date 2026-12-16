@@ -52,6 +52,15 @@ function ensureSchema() {
       initialConfig = JSON.stringify({ overrides });
     }
     await query('INSERT INTO platform_config (id, data) VALUES (1, $1) ON CONFLICT (id) DO NOTHING', [initialConfig]);
+    if (process.env.NODE_ENV === 'test' && process.env.TEST_SUPER_ADMIN_EMAIL && process.env.TEST_SUPER_ADMIN_PASSWORD) {
+      const { hashPassword } = require('../lib/authCore');
+      const email = String(process.env.TEST_SUPER_ADMIN_EMAIL).trim().toLowerCase();
+      const hash = await hashPassword(process.env.TEST_SUPER_ADMIN_PASSWORD);
+      await query(
+        'INSERT INTO platform_admins (id, email, name, password_hash) VALUES ($1,$2,$3,$4) ON CONFLICT (email) DO NOTHING',
+        ['sa-test-1', email, 'Test Super', hash]
+      );
+    }
   })().catch(err => { ready = null; throw err; });
   return ready;
 }

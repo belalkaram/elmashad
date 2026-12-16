@@ -399,7 +399,7 @@ async function deactivateEmployeeUser(employeeId) {
 
 async function updateOwnerAccount({ username, password, name }) {
   await ensureUserAuthSchema();
-  const { rows } = await query("SELECT * FROM app_users WHERE id='usr-owner' OR role='admin' ORDER BY id LIMIT 1");
+  const { rows } = await query("SELECT * FROM app_users WHERE id='usr-owner'");
   const owner = rows[0];
   const cleanUsername = username ? String(username).trim().toLowerCase() : owner?.username || 'elmashad';
   if (owner) {
