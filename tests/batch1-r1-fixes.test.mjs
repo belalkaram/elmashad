@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { startTestServer } from './helpers/server.mjs';
 import { startPgTestServer } from './helpers/pg.mjs';
 import { buildSalePayloadFromOrder } from '../core/salePayload.mjs';
+import { migrateLegacyQueueItems, processQueueItems } from '../services/syncQueueLogic.mjs';
 
 const DRIVERS = [
   { name: 'SQLite', start: startTestServer },
@@ -157,3 +158,143 @@ for (const driver of DRIVERS) {
     }
   });
 }
+
+test('B1-R1-3: migrateLegacyQueueItems preserves variant price, migrates offline shift.create, drops orphan orders.update, and 403 treasury stays needs_review', async () => {
+  const srv = await startTestServer({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+  try {
+    const login = await srv.request('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'elmashad', password: 'TestAdmin!123' },
+    });
+    assert.equal(login.status, 200);
+
+    const dev = await srv.request('/api/devices/register', {
+      method: 'POST',
+      body: { deviceKey: crypto.randomUUID(), label: 'R1-3-POS' },
+    });
+    const code = dev.json.code;
+
+    assert.equal((await srv.request('/api/menu', {
+      method: 'POST',
+      body: {
+        id: 'r13-coffee',
+        nameAr: 'قهوة',
+        nameEn: 'Coffee',
+        basePrice: 25,
+        cost: 5,
+        categoryId: 'cat-001',
+        available: true,
+        variants: [{ id: 'v-lg', nameAr: 'كبير', nameEn: 'Large', price: 35 }],
+        addons: [],
+        recipe: [],
+      },
+    })).status, 200);
+
+    const legacyShiftId = crypto.randomUUID();
+    const legacyOrderId = crypto.randomUUID();
+    const orphanOrderId = crypto.randomUUID();
+    const storeMap = new Map([
+      ['q-shift', {
+        id: 'q-shift',
+        recordKey: `shifts:${legacyShiftId}`,
+        entity: 'shifts',
+        operation: 'create',
+        timestamp: 100,
+        retries: 0,
+        status: 'pending',
+        data: { id: legacyShiftId, startBalance: 150, status: 'open' },
+      }],
+      ['q-order', {
+        id: 'q-order',
+        recordKey: `orders:${legacyOrderId}`,
+        entity: 'orders',
+        operation: 'create',
+        timestamp: 200,
+        retries: 0,
+        status: 'pending',
+        data: {
+          id: legacyOrderId,
+          orderNumber: `${code}-000001`,
+          createdAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+          type: 'takeaway',
+          paymentMethod: 'cash',
+          amountReceived: 70,
+          shiftId: legacyShiftId,
+          items: [{
+            id: 'r13-coffee',
+            basePrice: 25,
+            quantity: 2,
+            selectedVariant: { id: 'v-lg', nameAr: 'كبير', price: 35 },
+            selectedAddons: [],
+            totalItemPrice: 35,
+          }],
+        },
+      }],
+      ['q-orphan-update', {
+        id: 'q-orphan-update',
+        recordKey: `orders:${orphanOrderId}`,
+        entity: 'orders',
+        operation: 'update',
+        timestamp: 300,
+        retries: 0,
+        status: 'pending',
+        data: { id: orphanOrderId, status: 'completed' },
+      }],
+      ['q-collection', {
+        id: 'q-collection',
+        recordKey: 'treasury:col-1',
+        entity: 'treasury',
+        operation: 'create',
+        timestamp: 400,
+        retries: 0,
+        status: 'pending',
+        data: { id: 'col-1', type: 'income', amount: 30, account: 'cash', category: 'تحصيل' },
+      }],
+    ]);
+
+    const store = {
+      all: () => Array.from(storeMap.values()),
+      save: async (it) => { storeMap.set(it.id, it); },
+      remove: async (id) => { storeMap.delete(id); },
+    };
+
+    await migrateLegacyQueueItems(store.all(), store);
+
+    const afterMigrate = store.all();
+    assert.equal(afterMigrate.some(q => q.id === 'q-orphan-update'), false, 'orphan legacy orders.update must be removed');
+    const migratedSale = afterMigrate.find(q => q.id === 'q-order');
+    assert.equal(migratedSale.entity, 'sales');
+    assert.equal(migratedSale.data.lines[0].unitPriceShown, 35, 'variant price 35 must be preserved');
+
+    // Execute queue as cashier for treasury 403 check: first create cashier or test real endpoints
+    // Run shift + sale first as admin, and simulate 403 on collection
+    await processQueueItems(store.all(), async (item) => {
+      if (item.entity === 'shifts' && item.operation === 'open') {
+        const r = await srv.request('/api/shifts/open', { method: 'POST', body: item.data });
+        if (r.status >= 400) { const e = new Error(r.text); e.status = r.status; throw e; }
+      } else if (item.entity === 'sales' && item.operation === 'create') {
+        const r = await srv.request('/api/sales', { method: 'POST', body: item.data });
+        if (r.status >= 400) { const e = new Error(r.text); e.status = r.status; throw e; }
+      } else if (item.entity === 'treasury') {
+        const e = new Error('Forbidden');
+        e.status = 403;
+        throw e;
+      } else {
+        throw new Error(`Unknown operation ${item.operation} for entity ${item.entity}`);
+      }
+    }, store);
+
+    const ordersRes = await srv.request('/api/orders');
+    const saved = ordersRes.json.find(o => o.id === legacyOrderId);
+    assert.ok(saved, 'migrated sale must succeed after offline shift opens');
+    assert.equal(saved.total, 70, '2 x 35 variant = 70');
+
+    const remaining = store.all();
+    assert.equal(remaining.length, 1);
+    assert.equal(remaining[0].id, 'q-collection');
+    assert.equal(remaining[0].status, 'needs_review');
+    assert.equal(remaining[0].lastStatus, 403);
+  } finally {
+    await srv.stop();
+  }
+});

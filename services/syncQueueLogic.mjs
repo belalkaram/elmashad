@@ -11,6 +11,10 @@ export function hasQueuedRecord(items, recordKey) {
 export function isPermanentClientError(err) {
   if (!err || err.isNetworkError) return false;
   if (err.name === 'FeatureBlockedError') return false;
+  const msg = String(err.message || '');
+  if (msg.startsWith('Unknown entity:') || msg.startsWith('Unknown operation ')) {
+    return true;
+  }
   const status = Number(err.status || 0);
   return status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429;
 }
@@ -19,7 +23,7 @@ export function canReassignOrderNumber(item) {
   return Boolean(
     item &&
       item.status === 'needs_review' &&
-      item.entity === 'orders' &&
+      (item.entity === 'orders' || item.entity === 'sales') &&
       item.operation === 'create' &&
       item.lastStatus === 409 &&
       item.lastCode === 'ORDER_NUMBER_CONFLICT'
@@ -33,15 +37,16 @@ export function canReassignOrderNumber(item) {
  */
 export async function reassignQueuedOrderId(items, queueItemId, newId, newOrderNumber, store) {
   const item = items.find(q => q.id === queueItemId);
-  if (!item || item.entity !== 'orders' || !item.data || typeof item.data !== 'object') {
+  if (!item || (item.entity !== 'orders' && item.entity !== 'sales') || !item.data || typeof item.data !== 'object') {
     return null;
   }
 
   const oldOrder = item.data;
   const oldOrderId = String(oldOrder.id || '');
   const oldOrderNumber = String(oldOrder.orderNumber || oldOrderId);
-  const oldRecordKey = `orders:${oldOrderId}`;
-  const newRecordKey = `orders:${newId}`;
+  const entityName = item.entity;
+  const oldRecordKey = `${entityName}:${oldOrderId}`;
+  const newRecordKey = `${entityName}:${newId}`;
 
   const updatedOrder = {
     ...oldOrder,
@@ -65,7 +70,7 @@ export async function reassignQueuedOrderId(items, queueItemId, newId, newOrderN
   for (const q of items) {
     if (q.id === queueItemId) continue;
 
-    if (q.entity === 'orders' && getRecordKey(q) === oldRecordKey) {
+    if ((q.entity === 'orders' || q.entity === 'sales') && getRecordKey(q) === oldRecordKey) {
       const qData = q.data && typeof q.data === 'object' ? q.data : {};
       await store.save({
         ...q,
@@ -90,6 +95,82 @@ export async function reassignQueuedOrderId(items, queueItemId, newId, newOrderN
   }
 
   return { oldOrderId, newOrder: updatedOrder };
+}
+
+/**
+ * Migrates legacy queued `orders` / `shifts` / linked `treasury` items from D0/D1
+ * into Batch 1 server endpoints:
+ *  - `orders.create` -> `sales.create` preserving `it.totalItemPrice ?? it.unitPrice ?? it.basePrice`
+ *  - `shifts.create` -> `shifts.open` preserving shift `id` so offline shift sales succeed
+ *  - orphan `orders` update/delete & `shifts` update/delete -> removed (no infinite Unknown operation loop)
+ *  - `treasury` rows linked to a migrated `orders.create` -> removed (sales endpoint creates them)
+ */
+export async function migrateLegacyQueueItems(queue, store) {
+  const items = Array.isArray(queue) ? queue : [];
+  if (items.length === 0) return;
+
+  const migratedOrderIds = new Set();
+  for (const item of items) {
+    if (item.entity === 'orders' && item.operation === 'create') {
+      const o = item.data && typeof item.data === 'object' ? item.data : {};
+      if (!o.id) continue;
+      migratedOrderIds.add(String(o.id));
+      const lines = Array.isArray(o.items)
+        ? o.items.map(it => ({
+            menuItemId: it.menuItemId || it.id,
+            variantId: it.selectedVariant?.id,
+            addonIds: Array.isArray(it.selectedAddons) ? it.selectedAddons.map(a => a.id) : [],
+            quantity: Number(it.quantity || 1),
+            note: it.notes || '',
+            unitPriceShown: it.totalItemPrice ?? it.unitPrice ?? it.basePrice,
+          }))
+        : [];
+      const salePayload = {
+        id: String(o.id),
+        orderNumber: String(o.orderNumber || o.id),
+        createdAt: o.createdAt || new Date().toISOString(),
+        source: o.source || 'pos',
+        lines,
+        payment: {
+          method: o.paymentMethod === 'card' ? 'instapay' : (o.paymentMethod || 'cash'),
+          received: o.amountReceived,
+        },
+        customerId: o.customerId,
+        orderType: o.type === 'dine-in' ? 'dine_in' : (o.type === 'customer' ? 'takeaway' : (o.type || 'takeaway')),
+        discount: Number(o.discount || 0),
+        shiftId: String(o.shiftId || ''),
+      };
+      await store.save({
+        ...item,
+        entity: 'sales',
+        recordKey: `sales:${o.id}`,
+        data: salePayload,
+      });
+    } else if (item.entity === 'shifts' && item.operation === 'create') {
+      const s = item.data && typeof item.data === 'object' ? item.data : {};
+      await store.save({
+        ...item,
+        entity: 'shifts',
+        operation: 'open',
+        recordKey: `shifts:${s.id || item.id}`,
+        data: {
+          id: s.id,
+          startBalance: Number(s.startBalance || 0),
+          ...(s.warehouseId ? { warehouseId: s.warehouseId } : {}),
+        },
+      });
+    }
+  }
+
+  for (const q of items) {
+    const d = q.data && typeof q.data === 'object' ? q.data : {};
+    const isLinkedTreasury = q.entity === 'treasury' && d.referenceId && migratedOrderIds.has(String(d.referenceId));
+    const isLegacyShiftMutation = q.entity === 'shifts' && (q.operation === 'update' || q.operation === 'delete');
+    const isLegacyOrderMutation = q.entity === 'orders' && q.operation !== 'create';
+    if (isLinkedTreasury || isLegacyShiftMutation || isLegacyOrderMutation) {
+      await store.remove(q.id);
+    }
+  }
 }
 
 /**

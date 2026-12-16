@@ -8,6 +8,7 @@ import {
   createSyncDrainRunner,
   getRecordKey,
   hasQueuedRecord,
+  migrateLegacyQueueItems,
   processQueueItems,
   reassignQueuedOrderId,
 } from './syncQueueLogic.mjs';
@@ -174,56 +175,10 @@ export async function queueOperation(
 
 export async function migrateLegacySyncQueue(): Promise<void> {
   const queue = await idbGetAllSyncQueue();
-  const legacyOrderCreates = queue.filter(q => q.entity === 'orders' && q.operation === 'create');
-  if (legacyOrderCreates.length === 0) return;
-
-  const migratedIds = new Set<string>();
-  for (const item of legacyOrderCreates) {
-    const o = (item.data || {}) as Record<string, any>;
-    if (!o.id) continue;
-    migratedIds.add(String(o.id));
-    const lines = Array.isArray(o.items)
-      ? o.items.map((it: any) => ({
-          menuItemId: it.menuItemId || it.id,
-          variantId: it.selectedVariant?.id,
-          addonIds: Array.isArray(it.selectedAddons) ? it.selectedAddons.map((a: any) => a.id) : [],
-          quantity: Number(it.quantity || 1),
-          note: it.notes || '',
-          unitPriceShown: it.unitPrice ?? it.basePrice,
-        }))
-      : [];
-    const salePayload: SaleRequestPayload = {
-      id: String(o.id),
-      orderNumber: String(o.orderNumber || o.id),
-      createdAt: o.createdAt || new Date().toISOString(),
-      source: 'pos',
-      lines,
-      payment: {
-        method: o.paymentMethod === 'card' ? 'instapay' : (o.paymentMethod || 'cash'),
-        received: o.amountReceived,
-      },
-      customerId: o.customerId,
-      orderType: o.type === 'dine-in' ? 'dine_in' : (o.type === 'customer' ? 'takeaway' : (o.type || 'takeaway')),
-      discount: Number(o.discount || 0),
-      shiftId: String(o.shiftId || ''),
-    };
-    await idbAddToSyncQueue({
-      ...item,
-      entity: 'sales',
-      recordKey: `sales:${o.id}`,
-      data: salePayload,
-    });
-  }
-
-  for (const q of queue) {
-    const d = (q.data || {}) as Record<string, any>;
-    const isLinkedTreasury = q.entity === 'treasury' && d.referenceId && migratedIds.has(String(d.referenceId));
-    const isLinkedShift = q.entity === 'shifts' && migratedIds.size > 0;
-    const isLegacyOrderUpdate = q.entity === 'orders' && q.operation !== 'create' && d.id && migratedIds.has(String(d.id));
-    if (isLinkedTreasury || isLinkedShift || isLegacyOrderUpdate) {
-      await idbRemoveFromSyncQueue(q.id);
-    }
-  }
+  await migrateLegacyQueueItems(queue, {
+    save: (item) => idbAddToSyncQueue(item),
+    remove: (id) => idbRemoveFromSyncQueue(id),
+  });
 }
 
 const syncDrainRunner = createSyncDrainRunner({
@@ -363,7 +318,9 @@ async function executeQueueItem(item: SyncQueueItem): Promise<void> {
       create: (d) => api.loans.create(d as Parameters<typeof api.loans.create>[0]),
       delete: (d) => api.loans.remove((d as { id: string }).id),
     },
-    shifts: {},
+    shifts: {
+      open: (d) => api.shifts.open(d as Parameters<typeof api.shifts.open>[0]),
+    },
     tables: {
       create: (d) => api.tables.create(d as Parameters<typeof api.tables.create>[0]),
       update: (d) => api.tables.update(d as Parameters<typeof api.tables.update>[0]),

@@ -5,6 +5,14 @@ export function hasQueuedRecord(items: SyncQueueItem[], recordKey: string): bool
 export function isPermanentClientError(err: unknown): boolean;
 export function canReassignOrderNumber(item: SyncQueueItem): boolean;
 
+export function migrateLegacyQueueItems(
+  queue: SyncQueueItem[],
+  store: {
+    save: (item: SyncQueueItem) => Promise<void>;
+    remove: (id: string) => Promise<void>;
+  }
+): Promise<void>;
+
 export function reassignQueuedOrderId(
   items: SyncQueueItem[],
   queueItemId: string,
