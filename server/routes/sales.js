@@ -9,7 +9,7 @@ const { writeAudit } = require('../lib/userAuth');
 const { ensureD3Schema } = require('../lib/d3Schema');
 const { ensureD4Schema } = require('../lib/d4Schema');
 const { lockInventoryItems, applyStockDelta, roundQty4 } = require('../lib/stock');
-const { hasTab, tabSignature, removeFromTab } = require('../../core/tableTabs.mjs');
+const { hasTab, tabSignature, tabLines, removeFromTab } = require('../../core/tableTabs.mjs');
 const { calcGamingSessionCharge } = require('../../core/salePayload.mjs');
 
 const parseJson = (v, fallback) => {
@@ -130,6 +130,36 @@ router.post('/', async (req, res, next) => {
         let salesWarehouseId = null;
         const stockWarnings = [];
 
+        // Table lock, signature check & stored-tab price map (BEFORE pricing lines)
+        let tableId = d.table?.id || d.tableId || null;
+        let tableName = d.table?.name || d.tableName || null;
+        let lockedTableObj = null;
+        const tabPriceMap = new Map();
+        if (tableId) {
+          if (typeof d.table?.signature !== 'string') {
+            throw new HttpError(422, 'VALIDATION', 'بصمة الطاولة مطلوبة', { 'table.signature': 'مطلوبة' });
+          }
+          const tRes = await tx.query('SELECT * FROM tables WHERE id=$1 FOR UPDATE', [tableId]);
+          const tableRow = tRes.rows[0];
+          if (!tableRow) {
+            throw new HttpError(422, 'VALIDATION', 'الطاولة غير موجودة', { 'table.id': 'غير موجودة' });
+          }
+          tableName = tableName || tableRow.name;
+          const parsedTab = parseJson(tableRow.tab, null);
+          lockedTableObj = { ...tableRow, tab: parsedTab };
+          const currentSig = hasTab(lockedTableObj) ? tabSignature(lockedTableObj) : '';
+          if (d.table.signature !== currentSig) {
+            throw new HttpError(409, 'TABLE_CHANGED', 'تم تعديل حساب الطاولة من جهاز آخر');
+          }
+          if (hasTab(lockedTableObj)) {
+            for (const tl of tabLines(lockedTableObj)) {
+              const tlAddons = (tl.selectedAddons || []).map(a => a.id).sort().join(',');
+              const key = `${tl.menuItemId || tl.id}|${tl.selectedVariant?.id || ''}|${tlAddons}`;
+              tabPriceMap.set(key, Number(tl.totalItemPrice));
+            }
+          }
+        }
+
         if (source === 'gaming') {
           const gamingSessionId = requireString(d.gamingSessionId, 'gamingSessionId');
           const gsRes = await tx.query('SELECT * FROM gaming_sessions WHERE id=$1 FOR UPDATE', [gamingSessionId]);
@@ -208,8 +238,12 @@ router.post('/', async (req, res, next) => {
               selectedAddons.push(found);
             }
 
+            const lineTabKey = `${menuItemId}|${selectedVariant?.id || ''}|${addonIds.slice().sort().join(',')}`;
             let effectiveUnitPrice = serverUnitPrice;
-            if (line.unitPriceShown !== undefined && line.unitPriceShown !== null) {
+            if (tabPriceMap.has(lineTabKey)) {
+              // B1-R2-5: open table items use stored server tab price
+              effectiveUnitPrice = roundMoney(tabPriceMap.get(lineTabKey));
+            } else if (line.unitPriceShown !== undefined && line.unitPriceShown !== null) {
               const shown = Number(line.unitPriceShown);
               if (toPiasters(shown) !== toPiasters(serverUnitPrice)) {
                 if (!isOfflineLate) {
@@ -300,26 +334,10 @@ router.post('/', async (req, res, next) => {
           }
         }
 
-        // Table lock & signature check if table provided
-        let tableId = d.table?.id || d.tableId || null;
-        let tableName = d.table?.name || d.tableName || null;
-        if (tableId) {
-          const tRes = await tx.query('SELECT * FROM tables WHERE id=$1 FOR UPDATE', [tableId]);
-          const tableRow = tRes.rows[0];
-          if (!tableRow) {
-            throw new HttpError(422, 'VALIDATION', 'الطاولة غير موجودة', { 'table.id': 'غير موجودة' });
-          }
-          tableName = tableName || tableRow.name;
-          const parsedTab = parseJson(tableRow.tab, null);
-          const tableObj = { ...tableRow, tab: parsedTab };
-          if (d.table?.signature !== undefined) {
-            const currentSig = hasTab(tableObj) ? tabSignature(tableObj) : '';
-            if (d.table.signature !== currentSig) {
-              throw new HttpError(409, 'TABLE_CHANGED', 'تم تعديل حساب الطاولة من جهاز آخر');
-            }
-          }
+        // Update table state inside the same transaction
+        if (tableId && lockedTableObj) {
           if (d.table?.split && Array.isArray(d.table.paidItems)) {
-            const after = removeFromTab(tableObj, d.table.paidItems);
+            const after = removeFromTab(lockedTableObj, d.table.paidItems);
             if (!after.ok) {
               throw new HttpError(409, 'TABLE_CHANGED', 'تم تعديل حساب الطاولة من جهاز آخر');
             }
