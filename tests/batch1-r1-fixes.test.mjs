@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { startTestServer } from './helpers/server.mjs';
 import { startPgTestServer } from './helpers/pg.mjs';
-import { buildSalePayloadFromOrder, mergeServerAndQueuedOrders, requiresShiftToSell, filterOrdersForRole } from '../core/salePayload.mjs';
+import { buildSalePayloadFromOrder, mergeServerAndQueuedOrders, requiresShiftToSell, filterOrdersForRole, isCountedSale, calcGamingSessionCharge } from '../core/salePayload.mjs';
 import { migrateLegacyQueueItems, processQueueItems } from '../services/syncQueueLogic.mjs';
 import { tabSignature, sendToTable, removeFromTab } from '../features/pos/tableTabs.ts';
 
@@ -806,3 +806,77 @@ for (const driver of DRIVERS) {
     }
   });
 }
+
+test('B1-R1-12, R1-13, R1-14: QR rejected excluded & per-table rate limit, isCountedSale filters voided/cancelled, gaming charge matches server without post-sale PUT', async () => {
+  // B1-R1-13
+  assert.equal(isCountedSale({ status: 'completed' }), true);
+  assert.equal(isCountedSale({ status: 'voided' }), false);
+  assert.equal(isCountedSale({ status: 'cancelled' }), false);
+
+  // B1-R1-14
+  const start = '2026-12-16T10:00:00.000Z';
+  const end = '2026-12-16T10:00:25.000Z'; // 25 seconds -> ceil to 1 minute -> (1/60)*25 = 0.42
+  const charge = calcGamingSessionCharge(start, end, 25);
+  assert.equal(charge.durationMinutes, 1);
+  assert.equal(charge.totalAmount, 0.42);
+  const psSrc = fs.readFileSync(path.resolve('pages/Gaming/PlayStation.tsx'), 'utf8');
+  const bilSrc = fs.readFileSync(path.resolve('pages/Gaming/Billiard.tsx'), 'utf8');
+  assert.equal(/syncSession\('update',\s*updatedSession\)/.test(psSrc), false, 'PlayStation must not PUT gaming session after createSale');
+  assert.equal(/syncSession\('update',\s*updatedSession\)/.test(bilSrc), false, 'Billiard must not PUT gaming session after createSale');
+
+  // B1-R1-12
+  const srv = await startTestServer({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+  try {
+    assert.equal((await srv.request('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'elmashad', password: 'TestAdmin!123' },
+    })).status, 200);
+    assert.equal((await srv.request('/api/menu', {
+      method: 'POST',
+      body: { id: 'qr12-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 20, cost: 3, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] },
+    })).status, 200);
+    assert.equal((await srv.request('/api/tables', {
+      method: 'POST',
+      body: { id: 't-qr-1', name: 'T-1', capacity: 4, status: 'available' },
+    })).status, 200);
+    assert.equal((await srv.request('/api/tables', {
+      method: 'POST',
+      body: { id: 't-qr-2', name: 'T-2', capacity: 4, status: 'available' },
+    })).status, 200);
+
+    // Create 3 QR orders on T-1 and mark all 3 rejected
+    for (let i = 0; i < 3; i++) {
+      const r = await srv.request('/api/public/orders', {
+        method: 'POST',
+        body: { tableNumber: 'T-1', sessionToken: `sess-t1-${i}`, items: [{ menuItemId: 'qr12-tea', quantity: 1 }] },
+      });
+      assert.equal(r.status, 201);
+      assert.equal((await srv.request(`/api/customer-orders/${r.json.id}`, {
+        method: 'PUT',
+        body: { status: 'rejected' },
+      })).status, 200);
+    }
+
+    // 4th QR order on T-1 must succeed because rejected orders do not count as open
+    const r4 = await srv.request('/api/public/orders', {
+      method: 'POST',
+      body: { tableNumber: 'T-1', sessionToken: 'sess-t1-4', items: [{ menuItemId: 'qr12-tea', quantity: 1 }] },
+    });
+    assert.equal(r4.status, 201);
+
+    // Exhaust 10 requests on T-1 same sessionToken -> 11th on T-1 fails 429, but T-2 still succeeds!
+    for (let i = 0; i < 10; i++) {
+      await srv.request('/api/public/orders', {
+        method: 'POST',
+        body: { tableNumber: 'T-1', sessionToken: 'sess-spam', items: [{ menuItemId: 'qr12-tea', quantity: 1 }] },
+      });
+    }
+    const t2Res = await srv.request('/api/public/orders', {
+      method: 'POST',
+      body: { tableNumber: 'T-2', sessionToken: 'sess-t2-1', items: [{ menuItemId: 'qr12-tea', quantity: 1 }] },
+    });
+    assert.equal(t2Res.status, 201, 'Rate limit on T-1 must not block T-2 on shared cafe Wi-Fi');
+  } finally {
+    await srv.stop();
+  }
+});

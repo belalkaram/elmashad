@@ -16,3 +16,9 @@ export function mergeServerAndQueuedOrders(
 ): Order[];
 export function requiresShiftToSell(activeShift: { id?: string } | null | undefined): boolean;
 export function filterOrdersForRole(orders: Order[], role: string | null | undefined, activeShiftId: string | null | undefined): Order[];
+export function isCountedSale(order: { status?: string } | null | undefined): boolean;
+export function calcGamingSessionCharge(
+  startTime: string | Date,
+  endTime: string | Date | undefined,
+  hourlyRate: number
+): { durationMinutes: number; totalAmount: number };

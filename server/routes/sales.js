@@ -10,6 +10,7 @@ const { ensureD3Schema } = require('../lib/d3Schema');
 const { ensureD4Schema } = require('../lib/d4Schema');
 const { lockInventoryItems, applyStockDelta, roundQty4 } = require('../lib/stock');
 const { hasTab, tabSignature, removeFromTab } = require('../../core/tableTabs.mjs');
+const { calcGamingSessionCharge } = require('../../core/salePayload.mjs');
 
 const parseJson = (v, fallback) => {
   if (v == null) return fallback;
@@ -140,10 +141,9 @@ router.post('/', async (req, res, next) => {
             throw new HttpError(409, 'SESSION_CLOSED', 'تم إنهاء هذه الجلسة بالفعل');
           }
           const endTime = d.endTime ? new Date(d.endTime) : new Date(createdAt);
-          const startTime = new Date(gs.start_time);
-          const durationMinutes = Math.max(1, Math.ceil((endTime.getTime() - startTime.getTime()) / 60000));
           const hourlyRate = parseFloat(gs.hourly_rate || 0);
-          total = roundMoney((durationMinutes / 60) * hourlyRate);
+          const { durationMinutes, totalAmount } = calcGamingSessionCharge(gs.start_time, endTime, hourlyRate);
+          total = totalAmount;
           subtotal = total;
           orderItems = [{
             id: gamingSessionId,

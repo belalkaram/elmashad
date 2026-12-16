@@ -23,6 +23,7 @@ import * as XLSX from 'xlsx';
 import { printTaxInvoiceA4, printThermalReceipt } from '../utils/printService';
 import { generateZatcaBase64 } from '../utils/zatca';
 import { getOrderDisplayNumber } from '../services/deviceIdentity';
+import { isCountedSale } from '../core/salePayload.mjs';
 
 const SALES_EDITS_KEY = 'elmashad-sales-invoice-edits';
 
@@ -129,8 +130,9 @@ const Sales: React.FC = () => {
       });
   }, [orders, searchQuery, typeFilter, paymentFilter, statusFilter, dateFrom, dateTo, userRole, activeShift]);
 
-  const totalGross = filteredOrders.reduce((a, o) => a + o.total, 0);
-  const totalTax = filteredOrders.reduce((a, o) => a + o.tax, 0);
+  const countedOrders = useMemo(() => filteredOrders.filter(isCountedSale), [filteredOrders]);
+  const totalGross = countedOrders.reduce((a, o) => a + o.total, 0);
+  const totalTax = countedOrders.reduce((a, o) => a + o.tax, 0);
   const totalNet = totalGross - totalTax;
 
   const resetFilters = () => {
@@ -276,7 +278,7 @@ const Sales: React.FC = () => {
             </div>
             {/* Status */}
             <div className="flex bg-background p-1 rounded-xl border border-cardAccent gap-0.5">
-              {[['all', 'كل الحالات'], ['completed', 'مكتمل'], ['pending', 'معلق'], ['cancelled', 'ملغي']].map(([v, l]) => (
+              {[['all', 'كل الحالات'], ['completed', 'مكتمل'], ['pending', 'معلق'], ['voided', 'ملغي']].map(([v, l]) => (
                 <button key={v} onClick={() => setStatusFilter(v)} className={`px-3 py-1.5 rounded-lg text-[10px] font-black transition-all ${statusFilter === v ? 'bg-accentGreen text-white' : 'text-secondary hover:text-textPrimary'}`}>{l}</button>
               ))}
             </div>

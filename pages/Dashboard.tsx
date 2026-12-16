@@ -14,6 +14,7 @@ import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
 import { SelectField } from '../components/ui/filters/SelectField';
 import { FilterBar } from '../components/ui/filters/FilterBar';
 import { DATE_PRESETS, DateRange, addDaysToKey, isInRange, toDateKey, todayKey } from '../utils/dateRange';
+import { isCountedSale } from '../core/salePayload.mjs';
 
 // Palette mapping for consistent visualization
 const CHART_COLORS = ['#FF9F43', '#374151', '#28C76F', '#EA5455', '#7367F0', '#F1C40F'];
@@ -46,7 +47,7 @@ const Dashboard: React.FC = () => {
 
   // Every stat, chart and list below works on `orders`, which is already filtered.
   const orders = useMemo(
-    () => allOrders.filter((o) => isInRange(o.createdAt, range) && (!payment || o.paymentMethod === payment)),
+    () => allOrders.filter((o) => isCountedSale(o) && isInRange(o.createdAt, range) && (!payment || o.paymentMethod === payment)),
     [allOrders, range, payment]
   );
 

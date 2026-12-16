@@ -6,18 +6,34 @@ const { toPiasters, fromPiasters, mulMoney, roundMoney } = require('../lib/money
 const { requireArray, requirePositiveNumber, optionalString } = require('../lib/validate');
 
 const rateBuckets = new Map();
+const ipBuckets = new Map();
 const RATE_WINDOW_MS = 10 * 60_000;
 const RATE_MAX = 10;
+const IP_RATE_MAX = 120;
 
-function checkRateLimit(req) {
-  const ip = req.ip || req.headers['x-forwarded-for'] || 'unknown';
+function checkRateLimit(req, tableNumber = '', sessionToken = '') {
   const now = Date.now();
-  const entries = (rateBuckets.get(ip) || []).filter(ts => now - ts < RATE_WINDOW_MS);
+  const ip = req.ip || req.headers['x-forwarded-for'] || 'unknown';
+  const ipEntries = (ipBuckets.get(ip) || []).filter(ts => now - ts < RATE_WINDOW_MS);
+  if (ipEntries.length >= IP_RATE_MAX) {
+    throw new HttpError(429, 'RATE_LIMIT', 'طلبات كتير في وقت قصير، جرّب تاني بعد دقيقة.');
+  }
+  ipEntries.push(now);
+  ipBuckets.set(ip, ipEntries);
+
+  const key = `${tableNumber || 'none'}::${sessionToken || ip}`;
+  const entries = (rateBuckets.get(key) || []).filter(ts => now - ts < RATE_WINDOW_MS);
   if (entries.length >= RATE_MAX) {
     throw new HttpError(429, 'RATE_LIMIT', 'طلبات كتير في وقت قصير، جرّب تاني بعد دقيقة.');
   }
   entries.push(now);
-  rateBuckets.set(ip, entries);
+  rateBuckets.set(key, entries);
+
+  if (rateBuckets.size > 500) {
+    for (const [k, v] of rateBuckets.entries()) {
+      if (!v.some(ts => now - ts < RATE_WINDOW_MS)) rateBuckets.delete(k);
+    }
+  }
 }
 
 const parseJson = (v, fallback) => {
@@ -189,10 +205,10 @@ router.get('/orders/:token', async (req, res, next) => {
 
 router.post('/orders', async (req, res, next) => {
   try {
-    checkRateLimit(req);
     const d = req.body || {};
     const tableNumber = optionalString(d.tableNumber, 'tableNumber', { max: 50 }) || '';
     const sessionToken = optionalString(d.sessionToken, 'sessionToken', { max: 200 }) || crypto.randomUUID();
+    checkRateLimit(req, tableNumber, sessionToken);
     const customerName = optionalString(d.customerName, 'customerName', { max: 120 }) || 'عميل';
     const customerPhone = optionalString(d.customerPhone, 'customerPhone', { max: 40 }) || '';
 
@@ -203,7 +219,7 @@ router.post('/orders', async (req, res, next) => {
           throw new HttpError(400, 'INVALID_TABLE', 'رقم الترابيزة غير موجود بالنظام.');
         }
         const openRes = await tx.query(
-          "SELECT COUNT(*) AS count FROM customer_orders WHERE table_number=$1 AND status NOT IN ('completed','cancelled')",
+          "SELECT COUNT(*) AS count FROM customer_orders WHERE table_number=$1 AND status NOT IN ('completed','cancelled','rejected')",
           [tableNumber]
         );
         if (Number(openRes.rows[0]?.count || 0) >= 3) {

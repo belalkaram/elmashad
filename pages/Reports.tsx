@@ -14,6 +14,7 @@ import { printTable, printFinancialReport } from '../utils/printService';
 import { getOrderDisplayNumber } from '../services/deviceIdentity';
 import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
 import { DATE_PRESETS, isInRange } from '../utils/dateRange';
+import { isCountedSale } from '../core/salePayload.mjs';
 
 const Reports: React.FC = () => {
   const { orders, purchases, treasury, inventory, settings } = useData();
@@ -66,7 +67,7 @@ const Reports: React.FC = () => {
   const handlePrintReport = () => {
     if (!selectedReport) return;
 
-    const filteredOrders = filterByDate(orders, 'createdAt');
+    const filteredOrders = filterByDate(orders.filter(isCountedSale), 'createdAt');
     const filteredPurchases = filterByDate(purchases, 'date');
     const filteredTreasury = filterByDate(treasury, 'date');
 
@@ -317,7 +318,7 @@ const Reports: React.FC = () => {
 
 // مكون عرض محتوى التقرير
 const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByDate, currency, language, isPrint = false }: any) => {
-  const filteredOrders = filterByDate(orders, 'createdAt');
+  const filteredOrders = filterByDate(orders.filter(isCountedSale), 'createdAt');
   const filteredPurchases = filterByDate(purchases, 'date');
   const filteredTreasury = filterByDate(treasury, 'date');
 

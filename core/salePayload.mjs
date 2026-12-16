@@ -157,3 +157,17 @@ export function filterOrdersForRole(orders, role, activeShiftId) {
   }
   return list;
 }
+
+/** B1-R1-13: Only completed/active sales count toward revenue; voided/cancelled are excluded. */
+export function isCountedSale(order) {
+  return Boolean(order && order.status !== 'voided' && order.status !== 'cancelled');
+}
+
+/** B1-R1-14: Unified gaming session charge (ceil to whole minutes, rounded to 2 decimals). */
+export function calcGamingSessionCharge(startTime, endTime, hourlyRate) {
+  const startMs = new Date(startTime).getTime();
+  const endMs = endTime ? new Date(endTime).getTime() : Date.now();
+  const durationMinutes = Math.max(1, Math.ceil((endMs - startMs) / 60000));
+  const totalAmount = round2((durationMinutes / 60) * Number(hourlyRate || 0));
+  return { durationMinutes, totalAmount };
+}

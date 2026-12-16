@@ -14,6 +14,7 @@ import { Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Atoms';
 import { api, isOnline } from '../../services/api';
 import { allocateOrderIdentity } from '../../services/deviceIdentity';
+import { calcGamingSessionCharge } from '../../core/salePayload.mjs';
 import { idbPut, idbDelete } from '../../services/offlineDB';
 import { queueOperation } from '../../services/syncService';
 
@@ -226,9 +227,7 @@ const Billiard: React.FC = () => {
     endSessionLockRef.current = true;
     try {
       const endTime = new Date().toISOString();
-    const seconds = getElapsedSeconds(endSession.startTime);
-    const minutes = getElapsedMinutes(endSession.startTime);
-    const amount = parseFloat(calcAmount(seconds, endSession.hourlyRate).toFixed(2));
+      const { durationMinutes: minutes, totalAmount: amount } = calcGamingSessionCharge(endSession.startTime, endTime, endSession.hourlyRate);
     const updatedSession: GamingSession = { ...endSession, endTime, durationMinutes: minutes, totalAmount: amount, status: 'paid', paymentMethod };
     let orderNumber = `GAME-${endSession.id}`;
     try {
@@ -274,7 +273,7 @@ const Billiard: React.FC = () => {
       completedAt: endTime,
       performedBy: { name: user || 'المستخدم', role: userRole || 'cashier' },
     };
-      await createSale({
+      const savedSale = await createSale({
         id: `GAME-${endSession.id}`,
         orderNumber,
         createdAt: endTime,
@@ -286,14 +285,21 @@ const Billiard: React.FC = () => {
         orderType: 'gaming',
         shiftId: activeShift?.id || '',
       }, order);
+      const finalAmount = typeof savedSale?.total === 'number' ? savedSale.total : amount;
+      const finalMinutes = (savedSale?.items?.[0] as any)?.durationMinutes ?? minutes;
+      const finalSession: GamingSession = {
+        ...updatedSession,
+        status: 'completed',
+        totalAmount: finalAmount,
+        durationMinutes: finalMinutes,
+      };
       const dev = gamingDevices.find(d => d.id === endSession.deviceId);
       if (dev) {
         const freed: GamingDevice = { ...dev, status: 'available' };
         setGamingDevices(prev => prev.map(d => d.id === endSession.deviceId ? freed : d));
       }
-      setGamingSessions(prev => prev.map(s => s.id === endSession.id ? updatedSession : s));
-      void syncSession('update', updatedSession);
-      addToast(`انتهت جلسة ${endSession.deviceName} — ${amount.toFixed(2)} ${currency}`, 'success');
+      setGamingSessions(prev => prev.map(s => s.id === endSession.id ? finalSession : s));
+      addToast(`انتهت جلسة ${endSession.deviceName} — ${finalAmount.toFixed(2)} ${currency}`, 'success');
       setShowEndModal(false);
       setEndSession(null);
     } catch (err: any) {
