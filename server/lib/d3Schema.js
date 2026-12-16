@@ -94,6 +94,7 @@ async function ensureD3Schema() {
       `);
 
       await migrateD3Legacy();
+      await migrateQ3ZeroTaxService();
       await migrateLegacyOpenShifts();
     })().catch(err => {
       readyPromise = null;
@@ -104,6 +105,28 @@ async function ensureD3Schema() {
     await migrateLegacyOpenShifts().catch(() => {});
   }
   return readyPromise;
+}
+
+async function migrateQ3ZeroTaxService() {
+  await withTransaction(async tx => {
+    const done = await tx.query("SELECT 1 FROM schema_migrations WHERE key='q3_zero_tax_service'");
+    if (done.rows.length > 0) return;
+    const sRes = await tx.query('SELECT data FROM app_settings WHERE id=1');
+    if (sRes.rows.length > 0) {
+      const raw = sRes.rows[0]?.data;
+      const settings = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {});
+      settings.taxRate = 0;
+      settings.serviceRate = 0;
+      await tx.query(
+        'INSERT INTO app_settings (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data=$1, updated_at=NOW()',
+        [JSON.stringify(settings)]
+      );
+    }
+    await tx.query(
+      "INSERT INTO schema_migrations (key, applied_at, meta) VALUES ('q3_zero_tax_service', $1, '{}') ON CONFLICT (key) DO NOTHING",
+      [new Date().toISOString()]
+    );
+  });
 }
 
 async function migrateD3Legacy() {

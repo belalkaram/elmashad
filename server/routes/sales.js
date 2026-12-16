@@ -260,12 +260,11 @@ router.post('/', async (req, res, next) => {
           const sRes = await tx.query('SELECT data FROM app_settings WHERE id=1');
           const settings = parseJson(sRes.rows[0]?.data, {});
           salesWarehouseId = settings.salesWarehouseId || null;
-          const taxRate = Number(settings.taxRate || 0);
-          const serviceRate = Number(settings.serviceRate || 0);
           const taxableBase = Math.max(0, subMoney(subtotal, discount));
-          tax = roundMoney(taxableBase * taxRate);
-          serviceCharge = orderType === 'dine_in' ? roundMoney(taxableBase * serviceRate) : 0;
-          total = roundMoney(addMoney(addMoney(taxableBase, tax), serviceCharge));
+          // Q3: tax and service charge are disabled across POS & dine-in.
+          tax = 0;
+          serviceCharge = 0;
+          total = taxableBase;
         }
 
         const dateStr = createdAt.slice(0, 10);

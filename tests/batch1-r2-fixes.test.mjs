@@ -5,6 +5,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { startTestServer } from './helpers/server.mjs';
 import { startPgTestServer } from './helpers/pg.mjs';
+import { buildSalePayloadFromOrder } from '../core/salePayload.mjs';
+import { sendToTable, tabSignature } from '../features/pos/tableTabs.ts';
 
 const DRIVERS = [
   { name: 'SQLite', start: startTestServer },
@@ -25,3 +27,65 @@ test('B1-R2-1: DataContext only shows full-screen loading on first load, and POS
   const modalIdx = finalizeBlock.indexOf('setShowSuccessModal(true)');
   assert.ok(clearIdx > 0 && modalIdx > clearIdx, 'POS finalizeOrder must call clearCart() immediately before setShowSuccessModal(true)');
 });
+
+for (const driver of DRIVERS) {
+  test(`[${driver.name}] B1-R2-2: Q3 zero tax & zero service charge even when app_settings has serviceRate=0.12, taxRate=0.14`, async () => {
+    const srv = await driver.start({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    try {
+      assert.equal((await srv.request('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'elmashad', password: 'TestAdmin!123' },
+      })).status, 200);
+
+      assert.equal((await srv.request('/api/settings', {
+        method: 'POST',
+        body: { restaurantNameAr: 'M4D CAFE', taxRate: 0.14, serviceRate: 0.12 },
+      })).status, 200);
+
+      const dev = await srv.request('/api/devices/register', { method: 'POST', body: { deviceKey: crypto.randomUUID(), label: 'R2-2-POS' } });
+      const code = dev.json.code;
+
+      assert.equal((await srv.request('/api/menu', {
+        method: 'POST',
+        body: { id: 'r22-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 18, cost: 3, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [] },
+      })).status, 200);
+
+      const teaLine = { id: 'r22-tea', nameAr: 'شاي', nameEn: 'Tea', basePrice: 18, quantity: 1, selectedAddons: [], notes: '', totalItemPrice: 18 };
+      const tabRes = sendToTable({ id: 't-r22', name: 'T-22', capacity: 4, status: 'available' }, [teaLine], new Date().toISOString(), 'b-r22');
+      assert.equal((await srv.request('/api/tables', { method: 'POST', body: tabRes.value })).status, 200);
+
+      const shId = crypto.randomUUID();
+      assert.equal((await srv.request('/api/shifts/open', { method: 'POST', body: { id: shId, startBalance: 0 } })).status, 200);
+
+      const saleRes = await srv.request('/api/sales', {
+        method: 'POST',
+        body: buildSalePayloadFromOrder({
+          id: crypto.randomUUID(),
+          orderNumber: `${code}-000001`,
+          source: 'table',
+          type: 'dine-in',
+          tableId: 't-r22',
+          tableName: 'T-22',
+          tableSignature: tabSignature(tabRes.value),
+          paymentMethod: 'cash',
+          amountReceived: 18,
+          items: [teaLine],
+        }, shId),
+      });
+      assert.equal(saleRes.status, 200);
+      assert.equal(saleRes.json.tax, 0);
+      assert.equal(saleRes.json.serviceCharge, 0);
+      assert.equal(saleRes.json.total, 18);
+
+      const qrRes = await srv.request('/api/public/orders', {
+        method: 'POST',
+        body: { tableNumber: 'T-22', sessionToken: 'sess-r22', items: [{ menuItemId: 'r22-tea', quantity: 1 }] },
+      });
+      assert.equal(qrRes.status, 201);
+      assert.equal(qrRes.json.tax, 0);
+      assert.equal(qrRes.json.total, 18);
+    } finally {
+      await srv.stop();
+    }
+  });
+}

@@ -29,7 +29,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   addressAr: "15 شارع الجمهورية، القاهرة",
   phone: "02-12345678",
   taxRate: 0,
-  serviceRate: 0.12,
+  serviceRate: 0,
   currencyEn: "EGP",
   currencyAr: "ج.م",
   printerName: "Default",

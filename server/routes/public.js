@@ -69,9 +69,8 @@ async function priceOrderItems(tx, rawItems) {
   const { rows: menuRows } = await tx.query('SELECT * FROM menu_items');
   const menuById = new Map(menuRows.map(r => [r.id, r]));
 
-  const settingsRes = await tx.query('SELECT data FROM app_settings WHERE id=1');
-  const settings = parseJson(settingsRes.rows[0]?.data, {});
-  const taxRate = Number(settings.taxRate || 0);
+  // Q3: tax is disabled.
+  const taxRate = 0;
 
   let subtotalPiasters = 0;
   const normalizedItems = [];
