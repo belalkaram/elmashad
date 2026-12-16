@@ -882,9 +882,10 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const closeShift = useCallback(async (endBalance: number) => {
     if (!activeShift) return null;
     const summary = await api.shifts.close(activeShift.id, { actualBalance: endBalance });
-    setShiftHistory(prev => [summary, ...prev]);
+    const closedShift = { ...activeShift, ...summary, status: 'closed' as const };
+    setShiftHistory(prev => [closedShift, ...prev]);
     setActiveShift(null);
-    await idbPut('shifts', summary);
+    await idbPut('shifts', closedShift);
     addNotification({ titleAr: 'تم إغلاق الوردية', titleEn: 'Shift Closed', messageAr: `تم إغلاق وردية المستخدم: ${activeShift.userName}`, messageEn: `Shift closed for: ${activeShift.userName}`, type: 'success' });
     await refreshData();
     return summary;

@@ -1,7 +1,6 @@
 // Store status (active / trial / suspended), profile, owner login and backup.
 import React, { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
-import { useData } from '../../context/DataContext';
 import { useFeatures } from '../../context/FeaturesContext';
 import type { StoreStatus } from '../../core/modules.mjs';
 import { platformApi, type Overview } from '../../services/platformApi';
@@ -96,7 +95,6 @@ const StatusCard: React.FC<{ data: Overview; onSaved: (d: Overview) => void; rel
 const ProfileCard: React.FC<{ data: Overview; reload: () => Promise<void> }> = ({ data, reload }) => {
   const { t } = useT();
   const addToast = useToastStore(s => s.addToast);
-  const { refreshData } = useData();
   const [f, setF] = useState({ ...data.store, ownerPassword: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -110,7 +108,6 @@ const ProfileCard: React.FC<{ data: Overview; reload: () => Promise<void> }> = (
       await platformApi.saveStore(f);
       addToast(t('اتحفظت بيانات المحل', 'Store details saved'));
       await reload();
-      void refreshData();
     } catch (err) { setErrors(errorFields(err)); } finally { setBusy(false); }
   };
   return (

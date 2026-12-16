@@ -46,7 +46,7 @@ const Shifts: React.FC = () => {
   // Filter history
   const filteredShifts = useMemo(() => {
     return shiftHistory.filter(shift => {
-      const matchSearch = shift.userName.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchSearch = (shift.userName || '').toLowerCase().includes(searchTerm.toLowerCase());
       
       const diff = (shift.endBalance || 0) - (shift.expectedBalance || 0);
       let matchStatus = true;
