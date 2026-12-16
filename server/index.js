@@ -1,21 +1,40 @@
 require('dotenv').config();
 const express = require('express');
-const cors = require('cors');
 const { query } = require('./db');
 const fs = require('fs');
 const path = require('path');
 
 const app = express();
-app.use(cors());
+
+// Enforce application/json on /api write requests that carry a body
+app.use('/api', (req, res, next) => {
+  if (['POST', 'PUT', 'PATCH'].includes(req.method)) {
+    const len = Number(req.headers['content-length'] || 0);
+    const hasBody = len > 0 || Boolean(req.headers['transfer-encoding']);
+    if (hasBody && !req.is('application/json')) {
+      return res.status(415).json({ ok: false, code: 'UNSUPPORTED_MEDIA_TYPE', error: 'Content-Type must be application/json' });
+    }
+  }
+  next();
+});
 app.use(express.json({ limit: '10mb' }));
 
-// ── Super admin & module control ─────────────────────────
+// ── Super admin, module control & user auth/RBAC ─────────
 const { publicFeatures, featureGuard } = require('./platform/guard');
+const { requireUser, enforceRbac } = require('./lib/rbac');
+const { ensureUserAuthSchema } = require('./lib/userAuth');
+const authRoutes = require('./routes/auth');
+
 app.use('/api/platform', require('./routes/platform'));
 app.get('/api/features', publicFeatures);
+app.use('/api', requireUser);
 app.use('/api', featureGuard);
+app.use('/api', enforceRbac);
 
 // ── Routes ──────────────────────────────────────────────
+app.use('/api/auth', authRoutes.router);
+app.use('/api/audit-logs', authRoutes.auditRouter);
+app.use('/api/public', require('./routes/public'));
 app.use('/api/categories', require('./routes/categories'));
 app.use('/api/menu', require('./routes/menu'));
 const ordersRouter = require('./routes/orders');
@@ -82,11 +101,12 @@ async function initDB() {
     await require('./seed').seedDatabase();
     console.log('✅ Database seeded with initial data');
   }
+  await ensureUserAuthSchema();
 }
 
 const PORT = process.env.SERVER_PORT || 3001;
 
-if (process.env.NODE_ENV !== 'production' || process.env.VERCEL !== '1') {
+if (process.env.SKIP_LISTEN !== '1' && (process.env.NODE_ENV !== 'production' || process.env.VERCEL !== '1')) {
   app.listen(PORT, '0.0.0.0', async () => {
     console.log(`🚀 API server running on port ${PORT}`);
     try {

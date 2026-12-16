@@ -47,6 +47,7 @@ test('startTestServer boots on temporary SQLite and cleans up on stop', async ()
 test('C1: posting a new order with an existing id must not overwrite the old order', async () => {
   const srv = await startTestServer();
   try {
+    await srv.loginAs('admin');
     const first = await srv.request('/api/orders', {
       method: 'POST',
       body: {
@@ -95,6 +96,7 @@ test('C1: posting a new order with an existing id must not overwrite the old ord
 test('B4: deleting an order must also remove or reverse its treasury transaction', { todo: 'B4 — fixed in D3' }, async () => {
   const srv = await startTestServer();
   try {
+    await srv.loginAs('admin');
     const orderRes = await srv.request('/api/orders', {
       method: 'POST',
       body: {
@@ -138,9 +140,10 @@ test('B4: deleting an order must also remove or reverse its treasury transaction
   }
 });
 
-test('B15a: server must reject negative order total', { todo: 'B15 — fixed in D2' }, async () => {
+test('B15a: server must reject negative order total', async () => {
   const srv = await startTestServer();
   try {
+    await srv.loginAs('admin');
     const negOrder = await srv.request('/api/orders', {
       method: 'POST',
       body: {
@@ -165,24 +168,24 @@ test('B15a: server must reject negative order total', { todo: 'B15 — fixed in 
   }
 });
 
-test('B15b: QR customer order must always start as pending', { todo: 'B15 — fixed in D2' }, async () => {
+test('B15b: QR customer order must always start as pending', async () => {
   const srv = await startTestServer();
   try {
-    const qrOrder = await srv.request('/api/customer-orders', {
+    const qrOrder = await srv.request('/api/public/orders', {
       method: 'POST',
       body: {
-        id: 'co-b15-1',
         customerName: 'Guest',
-        items: [{ id: 'item-1', name: 'Tea', quantity: 1, totalItemPrice: 10 }],
-        subtotal: 10,
+        items: [{ menuItemId: 'menu-001', quantity: 1, totalItemPrice: 999 }],
+        subtotal: 999,
         tax: 0,
-        total: 10,
-        status: 'accepted',
+        total: 999,
+        status: 'completed',
         sessionToken: 'sess-b15-1',
       },
     });
-    assert.equal(qrOrder.status, 200);
+    assert.equal(qrOrder.status, 201);
     assert.equal(qrOrder.json?.status, 'pending', 'QR customer order must always start as pending');
+    assert.equal(qrOrder.json?.total, 25, 'QR customer order price must come from server menu');
   } finally {
     await srv.stop();
   }

@@ -28,6 +28,7 @@ function makeOrder(id, orderNumber, total, createdAt = new Date().toISOString())
 test('D1-1: /api/devices/register assigns unique device codes and tracks lastSequence', async () => {
   const srv = await startTestServer();
   try {
+    await srv.loginAs('admin');
     const key1 = crypto.randomUUID();
     const key2 = crypto.randomUUID();
 
@@ -60,6 +61,7 @@ test('D1-1: /api/devices/register assigns unique device codes and tracks lastSeq
 test('D1 Exit Gate 1: two consecutive days with 3 orders each produce 6 unique orders', async () => {
   const srv = await startTestServer();
   try {
+    await srv.loginAs('admin');
     const dev = await srv.request('/api/devices/register', {
       method: 'POST',
       body: { deviceKey: crypto.randomUUID(), label: 'POS-1' },
@@ -96,6 +98,7 @@ test('D1 Exit Gate 1: two consecutive days with 3 orders each produce 6 unique o
 test('D1 Exit Gate 2: two concurrent devices selling 10 orders each produce 20 unique orders and numbers', async () => {
   const srv = await startTestServer();
   try {
+    await srv.loginAs('admin');
     const d1 = await srv.request('/api/devices/register', {
       method: 'POST',
       body: { deviceKey: crypto.randomUUID(), label: 'Dev 1' },
@@ -144,6 +147,7 @@ test('D1 Exit Gate 2: two concurrent devices selling 10 orders each produce 20 u
 test('D1-1: POST /api/orders is idempotent on identical retry and returns 409 on conflict', async () => {
   const srv = await startTestServer();
   try {
+    await srv.loginAs('admin');
     const before = await srv.request('/api/orders');
     const beforeCount = before.json.length;
 
@@ -180,6 +184,7 @@ test('D1-1: POST /api/orders is idempotent on identical retry and returns 409 on
 test('D1-1: legacy orders keep their id as orderNumber and totals without loss; daily counter is removed', async () => {
   const srv = await startTestServer();
   try {
+    await srv.loginAs('admin');
     const before = await srv.request('/api/orders');
     assert.equal(before.status, 200);
     const beforeCount = before.json.length;
@@ -214,6 +219,7 @@ test('D1-1: legacy orders keep their id as orderNumber and totals without loss; 
 test('D1-R1-2: POST /api/orders idempotency ignores object key order in items', async () => {
   const srv = await startTestServer();
   try {
+    await srv.loginAs('admin');
     const id = crypto.randomUUID();
     const firstPayload = {
       id,
@@ -300,6 +306,7 @@ test('D1-R1-5: server boots cleanly on pre-D1 D0 database without DB init failed
   let srv;
   try {
     srv = await startTestServer({ seedDbPath });
+    await srv.loginAs('admin');
     const logs = srv.getLogs();
     assert.equal(logs.stderr.includes('DB init failed'), false, `Unexpected DB init error: ${logs.stderr}`);
     const ordersRes = await srv.request('/api/orders');

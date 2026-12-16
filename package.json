@@ -9,7 +9,7 @@
     "dev:local": "node scripts/dev-local.mjs",
     "super-admin": "node server/create-super-admin.js",
     "super-admin:local": "node server/create-super-admin.js --local --save",
-    "test": "node --test tests/modules.test.mjs tests/tableTabs.test.mjs tests/server-baseline.test.mjs tests/d1-orders-devices.test.mjs tests/d1-sync-queue.test.mjs tests/d1-pricing-qr-tax.test.mjs tests/batch1-tx.test.mjs",
+    "test": "node --test tests/modules.test.mjs tests/tableTabs.test.mjs tests/server-baseline.test.mjs tests/d1-orders-devices.test.mjs tests/d1-sync-queue.test.mjs tests/d1-pricing-qr-tax.test.mjs tests/batch1-tx.test.mjs tests/batch1-auth.test.mjs",
     "check": "tsc --noEmit && npm test && npm run build",
     "build": "vite build",
     "start": "node server/index.js"

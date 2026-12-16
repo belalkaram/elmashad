@@ -71,8 +71,10 @@ export const FloatingPanel: React.FC<{
   return createPortal(
     <div
       ref={panelRef}
-      style={pos ? { top: pos.top, left: pos.left, width: pos.width } : { top: -9999, left: -9999 }}
-      className="fixed z-[320] rounded-3xl border border-cardAccent bg-[var(--color-surface)] p-4 shadow-2xl animate-fade-in font-cairo"
+      style={pos
+        ? { top: pos.top, left: pos.left, width: pos.width, maxHeight: `calc(100vh - ${pos.top + 12}px)` }
+        : { top: -9999, left: -9999 }}
+      className="fixed z-[320] overflow-y-auto rounded-3xl border border-cardAccent bg-[var(--color-surface)] p-4 shadow-2xl animate-fade-in font-cairo"
     >
       {children}
     </div>,

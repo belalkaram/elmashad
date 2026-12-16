@@ -12,7 +12,7 @@ export function isPermanentClientError(err) {
   if (!err || err.isNetworkError) return false;
   if (err.name === 'FeatureBlockedError') return false;
   const status = Number(err.status || 0);
-  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+  return status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429;
 }
 
 export function canReassignOrderNumber(item) {
@@ -157,11 +157,14 @@ export function createSyncDrainRunner({ isOnline, runPass, onTransientFailure })
         do {
           rerunRequested = false;
           lastResult = await runPass();
+          if (lastResult && lastResult.stoppedOnAuth) {
+            break;
+          }
           if (lastResult && lastResult.transientFailures > 0 && lastResult.processed === 0) {
             break;
           }
         } while (rerunRequested && isOnline());
-        if (lastResult && lastResult.transientFailures > 0) {
+        if (lastResult && !lastResult.stoppedOnAuth && lastResult.transientFailures > 0) {
           onTransientFailure?.(lastResult);
         }
       } finally {
@@ -196,6 +199,7 @@ export async function processQueueItems(items, executor, store) {
 
   let processed = 0;
   let transientFailures = 0;
+  let stoppedOnAuth = false;
 
   for (const item of sorted) {
     if (item.status === 'needs_review') continue;
@@ -215,6 +219,10 @@ export async function processQueueItems(items, executor, store) {
       await store.remove(liveItem.id);
       processed += 1;
     } catch (err) {
+      if (Number(err?.status) === 401) {
+        stoppedOnAuth = true;
+        break;
+      }
       if (err && err.name === 'FeatureBlockedError') {
         blockedKeys.add(key);
         continue;
@@ -261,6 +269,7 @@ export async function processQueueItems(items, executor, store) {
   return {
     processed,
     transientFailures,
+    stoppedOnAuth,
     pendingCount,
     needsReviewCount,
   };

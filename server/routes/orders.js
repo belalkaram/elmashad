@@ -104,6 +104,9 @@ router.get('/', async (_req, res, next) => {
 router.post('/', async (req, res, next) => {
   try {
     const d = req.body;
+    if (Number(d.total) < 0 || Number(d.subtotal) < 0) {
+      return res.status(422).json({ ok: false, code: 'VALIDATION', error: 'المبلغ لا يمكن أن يكون سالبًا' });
+    }
     const orderNumber = d.orderNumber || d.id;
 
     // Check existing by id first (idempotent retry vs conflict)

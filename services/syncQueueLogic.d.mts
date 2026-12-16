@@ -35,6 +35,7 @@ export function applyMutationToQueue(
 export interface SyncPassResult {
   processed: number;
   transientFailures: number;
+  stoppedOnAuth?: boolean;
   pendingCount: number;
   needsReviewCount: number;
 }

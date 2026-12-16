@@ -72,6 +72,7 @@ export async function startTestServer(options = {}) {
       LOCAL_DB_PATH: dbPath,
       SERVER_PORT: String(port),
       NODE_ENV: 'test',
+      TEST_ADMIN_PASSWORD: optEnv.TEST_ADMIN_PASSWORD || 'test-admin-password-123',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -162,34 +163,74 @@ export async function startTestServer(options = {}) {
     throw err;
   }
 
-  async function request(urlPath, init = {}) {
-    const headers = { ...(init.headers || {}) };
-    let body = init.body;
-    if (body !== undefined && typeof body !== 'string') {
-      body = JSON.stringify(body);
-      if (!headers['content-type'] && !headers['Content-Type']) {
-        headers['content-type'] = 'application/json';
+  function createClient() {
+    const cookies = new Map();
+    async function request(urlPath, init = {}) {
+      const headers = { ...(init.headers || {}) };
+      if (cookies.size > 0 && !headers.cookie && !headers.Cookie) {
+        headers.cookie = [...cookies.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
       }
+      let body = init.body;
+      if (body !== undefined && typeof body !== 'string') {
+        body = JSON.stringify(body);
+        if (!headers['content-type'] && !headers['Content-Type']) {
+          headers['content-type'] = 'application/json';
+        }
+      }
+      const response = await fetch(`${baseUrl}${urlPath}`, {
+        ...init,
+        headers,
+        body,
+      });
+      const setCookies = response.headers.getSetCookie ? response.headers.getSetCookie() : [];
+      for (const rawCookie of setCookies) {
+        const [pair, ...attrs] = rawCookie.split(';');
+        const eq = pair.indexOf('=');
+        if (eq === -1) continue;
+        const name = pair.slice(0, eq).trim();
+        const val = pair.slice(eq + 1).trim();
+        const maxAgeZero = attrs.some(a => a.trim().toLowerCase() === 'max-age=0');
+        if (!val || maxAgeZero) cookies.delete(name);
+        else cookies.set(name, val);
+      }
+      const text = await response.text();
+      let json = null;
+      try {
+        json = text ? JSON.parse(text) : null;
+      } catch {
+        json = null;
+      }
+      return {
+        status: response.status,
+        ok: response.ok,
+        json,
+        text,
+        headers: response.headers,
+      };
     }
-    const response = await fetch(`${baseUrl}${urlPath}`, {
-      ...init,
-      headers,
-      body,
-    });
-    const text = await response.text();
-    let json = null;
-    try {
-      json = text ? JSON.parse(text) : null;
-    } catch {
-      json = null;
+
+    async function login(username, password) {
+      return request('/api/auth/login', {
+        method: 'POST',
+        body: { username, password },
+      });
     }
-    return {
-      status: response.status,
-      ok: response.ok,
-      json,
-      text,
-    };
+
+    async function loginAs(role = 'admin') {
+      const creds = role === 'cashier'
+        ? ['mohamed', optEnv.TEST_ADMIN_PASSWORD || 'test-admin-password-123']
+        : ['elmashad', optEnv.TEST_ADMIN_PASSWORD || 'test-admin-password-123'];
+      const res = await login(creds[0], creds[1]);
+      if (!res.ok) {
+        throw new Error(`loginAs(${role}) failed with ${res.status}: ${res.text}`);
+      }
+      return res.json.user;
+    }
+
+    return { request, login, loginAs, clearCookies: () => cookies.clear() };
   }
+
+  const defaultClient = createClient();
 
   return {
     baseUrl,
@@ -197,7 +238,11 @@ export async function startTestServer(options = {}) {
     dbPath,
     tempDir,
     getLogs: () => ({ stdout, stderr }),
-    request,
+    createClient,
+    request: defaultClient.request,
+    login: defaultClient.login,
+    loginAs: defaultClient.loginAs,
+    clearCookies: defaultClient.clearCookies,
     stop,
   };
 }

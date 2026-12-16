@@ -132,17 +132,22 @@ router.put('/store', wrap(async req => {
   };
   if (patch.restaurantNameAr.length < 2) fields.nameAr = 'اسم المحل مطلوب';
   if (!/^[a-z0-9][a-z0-9._-]{2,31}$/i.test(patch.adminUsername)) fields.ownerUsername = 'من 3 إلى 32 حرف إنجليزي أو رقم';
+  let newOwnerPassword = null;
   if (b.ownerPassword) {
     const problem = auth.passwordProblem(b.ownerPassword);
     if (problem) fields.ownerPassword = problem;
     // The cafe login trims what the user types, so a padded password could never match.
     else if (b.ownerPassword !== b.ownerPassword.trim()) fields.ownerPassword = 'من غير مسافات في الأول أو الآخر';
-    else patch.adminPassword = b.ownerPassword;
+    else newOwnerPassword = b.ownerPassword;
   }
   if (Object.keys(fields).length) throw new HttpError(422, 'INVALID', 'راجع البيانات المكتوبة', fields);
-  const data = { ...await readSettings(), ...patch };
+  const existing = await readSettings();
+  const data = { ...existing, ...patch };
+  delete data.adminPassword;
   await query('INSERT INTO app_settings (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data=$1, updated_at=NOW()', [JSON.stringify(data)]);
-  await audit(req.superAdmin.name, 'store.update', { passwordChanged: Boolean(patch.adminPassword) });
+  const { updateOwnerAccount } = require('../lib/userAuth');
+  await updateOwnerAccount({ username: patch.adminUsername, password: newOwnerPassword, name: patch.restaurantNameAr });
+  await audit(req.superAdmin.name, 'store.update', { passwordChanged: Boolean(newOwnerPassword) });
 }));
 
 const BACKUP_TABLES = [

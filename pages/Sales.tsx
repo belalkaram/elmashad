@@ -1,3 +1,4 @@
+import { toDateKey } from '../utils/dateRange';
 import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
 import { confirmAsync } from '../store/confirmStore';
 
@@ -107,7 +108,7 @@ const Sales: React.FC = () => {
       const year = now.getFullYear();
       const month = String(now.getMonth() + 1).padStart(2, '0');
       const firstDay = `${year}-${month}-01`;
-      const lastDay = new Date(year, now.getMonth() + 1, 0).toISOString().split('T')[0];
+      const lastDay = toDateKey(new Date(year, now.getMonth() + 1, 0));
       
       fromDate = dateFrom || firstDay;
       toDate = dateTo || lastDay;

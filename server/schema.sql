@@ -271,3 +271,42 @@ CREATE TABLE IF NOT EXISTS customer_orders (
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS app_users (
+  id VARCHAR(100) PRIMARY KEY,
+  username VARCHAR(80) UNIQUE NOT NULL,
+  name VARCHAR(150) NOT NULL,
+  role VARCHAR(30) NOT NULL,
+  password_hash TEXT NOT NULL,
+  employee_id VARCHAR(100),
+  is_active BOOLEAN DEFAULT TRUE,
+  failed_attempts INTEGER DEFAULT 0,
+  locked_until TIMESTAMPTZ,
+  last_login_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS app_sessions (
+  token_hash VARCHAR(64) PRIMARY KEY,
+  user_id VARCHAR(100) NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  last_seen_at TIMESTAMPTZ DEFAULT NOW(),
+  user_agent TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id VARCHAR(100) PRIMARY KEY,
+  user_id VARCHAR(100),
+  username VARCHAR(80),
+  role VARCHAR(30),
+  action VARCHAR(80) NOT NULL,
+  entity_type VARCHAR(60),
+  entity_id VARCHAR(100),
+  before_state JSONB,
+  after_state JSONB,
+  reason TEXT,
+  details JSONB,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);

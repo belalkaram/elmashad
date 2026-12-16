@@ -13,15 +13,16 @@ import { Order, Purchase, TreasuryTransaction, InventoryItem } from '../types';
 import { printTable, printFinancialReport } from '../utils/printService';
 import { getOrderDisplayNumber } from '../services/deviceIdentity';
 import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
-import { isInRange } from '../utils/dateRange';
+import { DATE_PRESETS, isInRange } from '../utils/dateRange';
 
 const Reports: React.FC = () => {
   const { orders, purchases, treasury, inventory, settings } = useData();
   const { t, language } = useLanguage();
 
-  const [dateRange, setDateRange] = useState({
-    start: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0],
-    end: new Date().toISOString().split('T')[0]
+  // Default: from the 1st of this month to today, using local calendar dates.
+  const [dateRange, setDateRange] = useState(() => {
+    const r = DATE_PRESETS.find((p) => p.id === 'month')!.range();
+    return { start: r.from, end: r.to };
   });
 
   const [selectedReport, setSelectedReport] = useState<string | null>(null);

@@ -1,16 +1,21 @@
 const router = require('express').Router();
 const { query } = require('../db');
 
-const toClient = r => ({
-  id: r.id, nameAr: r.name_ar, nameEn: r.name_en, unit: r.unit,
-  minLevel: parseFloat(r.min_level || 0), costPerUnit: parseFloat(r.cost_per_unit || 0),
-  warehouseQuantities: r.warehouse_quantities || {}
-});
+const toClient = (r, isCashier = false) => {
+  const item = {
+    id: r.id, nameAr: r.name_ar, nameEn: r.name_en, unit: r.unit,
+    minLevel: parseFloat(r.min_level || 0),
+    warehouseQuantities: r.warehouse_quantities || {}
+  };
+  if (!isCashier) item.costPerUnit = parseFloat(r.cost_per_unit || 0);
+  return item;
+};
 
-router.get('/', async (_req, res, next) => {
+router.get('/', async (req, res, next) => {
   try {
+    const isCashier = req.user?.role === 'cashier';
     const { rows } = await query('SELECT * FROM inventory_items ORDER BY name_ar');
-    res.json(rows.map(toClient));
+    res.json(rows.map(r => toClient(r, isCashier)));
   } catch (e) { next(e); }
 });
 

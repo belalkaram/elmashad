@@ -208,8 +208,15 @@ const syncDrainRunner = createSyncDrainRunner({
 
       currentStatus.pendingCount = result.pendingCount;
       currentStatus.needsReviewCount = result.needsReviewCount;
-      currentStatus.lastSyncAt = new Date().toISOString();
-      await idbSetMeta('lastSyncAt', currentStatus.lastSyncAt);
+      if (result.stoppedOnAuth) {
+        currentStatus.error = 'يجب تسجيل الدخول لاستكمال المزامنة';
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('cafe:auth-required'));
+        }
+      } else {
+        currentStatus.lastSyncAt = new Date().toISOString();
+        await idbSetMeta('lastSyncAt', currentStatus.lastSyncAt);
+      }
 
       if (result.processed > 0) {
         consecutiveTransientFailures = 0;

@@ -21,8 +21,7 @@ async function seedDatabase() {
     autoBackup: true,
     defaultAutoPrint: true,
     defaultCompactView: false,
-    adminUsername: "elmashad",
-    adminPassword: "elmashad@123"
+    adminUsername: "elmashad"
   })]);
 
   // Categories
@@ -99,16 +98,16 @@ async function seedDatabase() {
 
   // Employees
   const employees = [
-    { id: 'emp-001', nameAr: 'أحمد محمد علي', nameEn: 'Ahmed Mohamed Ali', role: 'manager', baseSalary: 12000, penaltyDays: 0, absenceDays: 1, bonuses: 500, insurance: 800, status: 'active', joinDate: '2023-01-15', shiftStart: '08:00', shiftEnd: '17:00', phone: '01012345678', username: 'ahmed', password: '123456' },
-    { id: 'emp-002', nameAr: 'محمد أحمد سالم', nameEn: 'Mohamed Ahmed Salem', role: 'cashier', baseSalary: 6000, penaltyDays: 1, absenceDays: 2, bonuses: 200, insurance: 400, status: 'active', joinDate: '2023-03-01', shiftStart: '09:00', shiftEnd: '18:00', phone: '01123456789', username: 'mohamed', password: '123456' },
-    { id: 'emp-003', nameAr: 'علي حسن إبراهيم', nameEn: 'Ali Hassan Ibrahim', role: 'chef', baseSalary: 8000, penaltyDays: 0, absenceDays: 0, bonuses: 300, insurance: 500, status: 'active', joinDate: '2023-02-10', shiftStart: '07:00', shiftEnd: '16:00', phone: '01234567890', username: 'ali', password: '123456' },
-    { id: 'emp-004', nameAr: 'خالد عبدالله محمود', nameEn: 'Khaled Abdullah Mahmoud', role: 'cashier', baseSalary: 5500, penaltyDays: 2, absenceDays: 3, bonuses: 0, insurance: 350, status: 'active', joinDate: '2023-06-15', shiftStart: '14:00', shiftEnd: '23:00', phone: '01098765432', username: 'khaled', password: '123456' },
-    { id: 'emp-005', nameAr: 'حسام الدين عمر', nameEn: 'Hossam El-Din Omar', role: 'accountant', baseSalary: 9000, penaltyDays: 0, absenceDays: 1, bonuses: 400, insurance: 600, status: 'active', joinDate: '2023-04-01', shiftStart: '09:00', shiftEnd: '17:00', phone: '01156789012', username: 'hossam', password: '123456' },
+    { id: 'emp-001', nameAr: 'أحمد محمد علي', nameEn: 'Ahmed Mohamed Ali', role: 'manager', baseSalary: 12000, penaltyDays: 0, absenceDays: 1, bonuses: 500, insurance: 800, status: 'active', joinDate: '2023-01-15', shiftStart: '08:00', shiftEnd: '17:00', phone: '01012345678', username: 'ahmed' },
+    { id: 'emp-002', nameAr: 'محمد أحمد سالم', nameEn: 'Mohamed Ahmed Salem', role: 'cashier', baseSalary: 6000, penaltyDays: 1, absenceDays: 2, bonuses: 200, insurance: 400, status: 'active', joinDate: '2023-03-01', shiftStart: '09:00', shiftEnd: '18:00', phone: '01123456789', username: 'mohamed' },
+    { id: 'emp-003', nameAr: 'علي حسن إبراهيم', nameEn: 'Ali Hassan Ibrahim', role: 'chef', baseSalary: 8000, penaltyDays: 0, absenceDays: 0, bonuses: 300, insurance: 500, status: 'active', joinDate: '2023-02-10', shiftStart: '07:00', shiftEnd: '16:00', phone: '01234567890', username: 'ali' },
+    { id: 'emp-004', nameAr: 'خالد عبدالله محمود', nameEn: 'Khaled Abdullah Mahmoud', role: 'cashier', baseSalary: 5500, penaltyDays: 2, absenceDays: 3, bonuses: 0, insurance: 350, status: 'active', joinDate: '2023-06-15', shiftStart: '14:00', shiftEnd: '23:00', phone: '01098765432', username: 'khaled' },
+    { id: 'emp-005', nameAr: 'حسام الدين عمر', nameEn: 'Hossam El-Din Omar', role: 'accountant', baseSalary: 9000, penaltyDays: 0, absenceDays: 1, bonuses: 400, insurance: 600, status: 'active', joinDate: '2023-04-01', shiftStart: '09:00', shiftEnd: '17:00', phone: '01156789012', username: 'hossam' },
   ];
   for (const e of employees) {
     await query(
-      'INSERT INTO employees (id, name_ar, name_en, role, base_salary, penalty_days, absence_days, bonuses, insurance, status, join_date, shift_start, shift_end, phone, username, password) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT DO NOTHING',
-      [e.id, e.nameAr, e.nameEn, e.role, e.baseSalary, e.penaltyDays, e.absenceDays, e.bonuses, e.insurance, e.status, e.joinDate, e.shiftStart, e.shiftEnd, e.phone, e.username, e.password]
+      'INSERT INTO employees (id, name_ar, name_en, role, base_salary, penalty_days, absence_days, bonuses, insurance, status, join_date, shift_start, shift_end, phone, username, password) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NULL) ON CONFLICT DO NOTHING',
+      [e.id, e.nameAr, e.nameEn, e.role, e.baseSalary, e.penaltyDays, e.absenceDays, e.bonuses, e.insurance, e.status, e.joinDate, e.shiftStart, e.shiftEnd, e.phone, e.username]
     );
   }
 

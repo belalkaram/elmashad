@@ -121,6 +121,7 @@ test('D1-2: failed item blocks subsequent items for the same recordKey but not o
 test('D1 Exit Gate 3: 5 offline orders flush cleanly to server with zero duplicates', async () => {
   const srv = await startTestServer();
   try {
+    await srv.loginAs('admin');
     const before = await srv.request('/api/orders');
     const beforeCount = before.json.length;
 
@@ -196,6 +197,7 @@ test('D1 Exit Gate 3: 5 offline orders flush cleanly to server with zero duplica
 test('D1-R1-3: deleting an unsent queued order cancels its pending create so it never resurrects', async () => {
   const srv = await startTestServer();
   try {
+    await srv.loginAs('admin');
     const before = await srv.request('/api/orders');
     const beforeCount = before.json.length;
 
@@ -254,6 +256,7 @@ test('D1-R1-3: deleting an unsent queued order cancels its pending create so it 
 test('D1-R1-3: updating a queued order enqueues update behind create so update reaches server', async () => {
   const srv = await startTestServer();
   try {
+    await srv.loginAs('admin');
     const orderId = crypto.randomUUID();
     const store = makeMemoryStore([
       {
@@ -449,6 +452,7 @@ test('D1-R2-3b: deleting an order whose create had retries > 0 enqueues a delete
 test('D1-R2-4: only ORDER_NUMBER_CONFLICT allows reassigning, and reassignQueuedOrderId updates queued updates/treasury to new id', async () => {
   const srv = await startTestServer();
   try {
+    await srv.loginAs('admin');
     assert.equal(
       canReassignOrderNumber({
         entity: 'orders',
@@ -582,4 +586,38 @@ test('D1-R3-1: createSyncDrainRunner schedules retry when one item succeeds and 
   await runner.trigger();
   assert.equal(store.all().length, 1);
   assert.equal(transientCalls, 1, 'onTransientFailure must fire whenever any transient failure remains');
+});
+
+test('H10: 401 pauses sync queue without marking needs_review or triggering transient retries', async () => {
+  const store = makeMemoryStore([
+    { id: 'sq-auth-1', recordKey: 'sales:1', entity: 'sales', operation: 'create', data: { id: '1' }, timestamp: 1, retries: 0, status: 'pending' },
+    { id: 'sq-auth-2', recordKey: 'sales:2', entity: 'sales', operation: 'create', data: { id: '2' }, timestamp: 2, retries: 0, status: 'pending' },
+  ]);
+
+  let attempts = 0;
+  let transientCalls = 0;
+  const runner = createSyncDrainRunner({
+    isOnline: () => true,
+    runPass: () =>
+      processQueueItems(
+        store.all(),
+        async () => {
+          attempts += 1;
+          const err = new Error('Unauthorized');
+          err.status = 401;
+          throw err;
+        },
+        store
+      ),
+    onTransientFailure: () => {
+      transientCalls += 1;
+    },
+  });
+
+  await runner.trigger();
+  assert.equal(attempts, 1, 'queue must stop immediately on first 401');
+  assert.equal(transientCalls, 0, '401 must not schedule transient backoff retries');
+  assert.equal(store.all().length, 2);
+  assert.equal(store.all()[0].status, 'pending');
+  assert.equal(store.all()[1].status, 'pending');
 });

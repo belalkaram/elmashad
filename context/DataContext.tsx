@@ -35,8 +35,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   autoBackup: true,
   defaultAutoPrint: true,
   defaultCompactView: false,
-  adminUsername: "elmashad",
-  adminPassword: "elmashad@123"
+  adminUsername: "elmashad"
 };
 
 interface DataContextType {

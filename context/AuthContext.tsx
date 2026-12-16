@@ -159,7 +159,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
 
     const adminUser = (savedSettings.adminUsername || 'elmashad').toLowerCase();
-    const adminPass = savedSettings.adminPassword || 'elmashad@123';
+    const adminPass = savedSettings.adminPassword || '';
 
     let role: UserRole | null = null;
     let displayName = '';

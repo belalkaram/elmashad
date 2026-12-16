@@ -1,58 +1,27 @@
 // Super admin sign-in: scrypt password hashes, server-side sessions and an HttpOnly cookie.
 // Completely separate from the cafe's own users.
 const crypto = require('crypto');
-const { promisify } = require('util');
 const { query } = require('../db');
 const { ensureSchema } = require('./store');
+const {
+  HttpError,
+  hashPassword,
+  verifyPassword,
+  passwordProblem,
+  sha256,
+  readCookie: readNamedCookie,
+  setCookie: setNamedCookie,
+  DUMMY_HASH,
+  MAX_ATTEMPTS,
+  LOCK_MINUTES,
+} = require('../lib/authCore');
 
-const scrypt = promisify(crypto.scrypt);
 const COOKIE = 'elmashad_super';
 const SESSION_HOURS = 12;
-const MAX_ATTEMPTS = 5;
-const LOCK_MINUTES = 15;
 
-class HttpError extends Error {
-  constructor(status, code, message, fields) {
-    super(message);
-    Object.assign(this, { status, code, fields });
-  }
-}
-
-async function hashPassword(password) {
-  const salt = crypto.randomBytes(16);
-  const key = await scrypt(password, salt, 64);
-  return `scrypt$${salt.toString('base64')}$${key.toString('base64')}`;
-}
-
-async function verifyPassword(password, stored) {
-  const [, salt, key] = stored.split('$');
-  const expected = Buffer.from(key, 'base64');
-  const actual = await scrypt(password, Buffer.from(salt, 'base64'), expected.length);
-  return crypto.timingSafeEqual(actual, expected);
-}
-
-const passwordProblem = p =>
-  typeof p !== 'string' || p.length < 8 ? 'كلمة المرور 8 أحرف على الأقل'
-    : p.length > 200 ? 'كلمة المرور طويلة جدًا'
-      : null;
-
-const sha256 = v => crypto.createHash('sha256').update(v).digest('hex');
-
-const readCookie = req => {
-  for (const part of (req.headers.cookie || '').split(';')) {
-    const [name, value] = part.trim().split('=');
-    if (name === COOKIE) return value;
-  }
-  return null;
-};
-
-const setCookie = (req, res, value, maxAgeSeconds) => {
-  const https = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  res.setHeader('Set-Cookie',
-    `${COOKIE}=${value}; Path=/api/platform; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}${https ? '; Secure' : ''}`);
-};
-
-const DUMMY_HASH = hashPassword(crypto.randomBytes(16).toString('hex'));
+const readCookie = req => readNamedCookie(req, COOKIE);
+const setCookie = (req, res, value, maxAgeSeconds) =>
+  setNamedCookie(req, res, COOKIE, value, maxAgeSeconds, '/api/platform');
 
 async function login(req, res) {
   await ensureSchema();

@@ -1,3 +1,4 @@
+import { toDateKey } from '../utils/dateRange';
 import { DatePicker } from '../components/ui/filters/DatePicker';
 
 import React, { useMemo, useState } from 'react';
@@ -40,8 +41,7 @@ const Shifts: React.FC = () => {
       
       let matchDate = true;
       if (dateFilter) {
-        const shiftDate = new Date(shift.startTime).toISOString().split('T')[0];
-        matchDate = shiftDate === dateFilter;
+        matchDate = toDateKey(shift.startTime) === dateFilter;
       }
       
       return matchSearch && matchStatus && matchDate;
