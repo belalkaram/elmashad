@@ -45,6 +45,78 @@
 
 ## الجولات
 
+### الدفعة 1: تسليم الجولة 1 (2026-12-16)
+**الفرع والـ commits:** فرع `batch-1-core` من `d1-data-safety`
+- `a0ffc8a`: `chore(batch-1): preserve pending notify and toast changes`
+- `e85c940`: `chore(batch-1): remove unreachable dead files and legacy electron artifacts`
+- `686c631`: `feat(batch-1): 1.0 prep, D1-R3-1 fix, pglite helper, and batch-1 acceptance test`
+- `3c87200`: `feat(batch-1): 1.1 transactions, piaster math, validation, and idempotency`
+- `33a8ae2`: `feat(batch1): 1.2 auth, RBAC, audit log, and public QR endpoints`
+- `bf30216`: `feat(batch1): 1.3 transactional sales, shifts, treasury, customer ledger, and gaming`
+- `46e5202`: `feat(batch1): 1.4 stock ledger, recipe deduction, purchases, transfers, count, and supplier payments`
+- `ac9e88e`: `feat(batch1): 1.5 frontend UI on server endpoints, QR isolation, and super-admin controls`
+- `7406f8e`: `fix(batch1): 1.6 browser QA fixes and offline 401 drain acceptance test`
+- *(بالإضافة لـ commit التوثيق النهائي على نفس الفرع)*
+
+**المهام:** الأجزاء `1.0` إلى `1.6` من [BATCHES.md](../BATCHES.md) **تمّت** (وحالة الدفعة في `BATCHES.md` حُدّثت إلى 🟡 للمراجعة).
+
+**جدول أرقام بوابة الدفعة 1 الفعلية (`tests/acceptance/batch-1.test.mjs` على SQLite وPGlite):**
+
+| البند | المتوقع في الخطة | الفعلي (SQLite) | الفعلي (PGlite) | المرجع |
+|---|---|---|---|---|
+| **الفلوس — الدرج المتوقع** | `210` | `210` | `210` | `Batch 1 Acceptance — Money scenario` |
+| **الفلوس — خزينة الكاش** | `10` | `10` | `10` | `Batch 1 Acceptance — Money scenario` |
+| **الفلوس — InstaPay** | `50` | `50` | `50` | `Batch 1 Acceptance — Money scenario` |
+| **الفلوس — رصيد العميل** | `40` | `40` | `40` | `Batch 1 Acceptance — Money scenario` |
+| **الفلوس — صافي المبيعات** | `120` | `120` | `120` | `Batch 1 Acceptance — Money scenario` |
+| **المخزون — بيع 10 قهوة** | `820` (تكلفة `90`) | `820` (`90`) | `820` (`90`) | `Batch 1 Acceptance — Inventory scenario` |
+| **المخزون — إلغاء 2 بالإرجاع** | `856` | `856` | `856` | `Batch 1 Acceptance — Inventory scenario` |
+| **المخزون — شراء 500 جم آجل بـ 0.8** | `1356` · مورد `+400` · خزينة `0` · تكلفة `0.6106` | `1356` · `+400` · `0` · `0.6106` | `1356` · `+400` · `0` · `0.6106` | `Batch 1 Acceptance — Inventory scenario` |
+| **المخزون — جهازين × 10 قهوة بالتوازي** | `996` (فرق 0 جم) | `996` | `996` | `Batch 1 Acceptance — Inventory scenario` |
+| **ترقية نسخة `.data` (تشغيلين)** | حفظ الفواتير والمجاميع والأرصدة | `14` فاتورة / `2740` ج.م · عملاء `34250` · موردين `34000` *(ملحوظة: `.data` الأصلية كان بها فاتورة إضافية بـ 18 ج.م مضافة قبل الدفعة 1 فوق خط الأساس `13 / 2722`)* | — (SQLite) | `Batch 1 Acceptance — .data copy upgrade` + فحص `.data/elmashad.db` |
+| **بوابة 1.6 #4 (5 بيعات أوفلاين + 401 + دخول)** | الـ 5 يوصلوا مرة واحدة، المخزون والدرج صح | `5` فواتير مكتملة · مخزون `910` جم · درج متوقع `300` (صفر فرق) | — | `Batch 1 Gate 1.6 #4` |
+
+**تغطية مصفوفة §3 (`H1`–`H12`):**
+
+| # | الحالة | الاختبار / التحقق الفعلي |
+|---|---|---|
+| **H1** | ضغطتين ورا بعض | `D1-R2-1` (POS/TableTabs) + `batch-1.test.mjs` (`Money scenario`: إعادة إرسال البيع والإلغاء بنفس `id`) |
+| **H2** | الرد ضاع بعد الحفظ | `tests/batch1-tx.test.mjs` (`Gate 1.1: withTransaction + withIdempotency pass H2, H3, H4, H5`) على SQLite وPGlite + `tests/batch1-sales.test.mjs` |
+| **H3** | نفس الـ `id` بمحتوى مختلف | `tests/batch1-tx.test.mjs` (`Gate 1.1`, `409` بدون أي تغيير رصيد) + `tests/d1-orders-devices.test.mjs` (`D1-1`) |
+| **H4** | جهازين في نفس اللحظة | `tests/batch1-tx.test.mjs` (`Gate 1.1`: 20 طلب متوازي) + `batch-1.test.mjs` (`Inventory scenario`: جهازين × 10 قهوة = `996` بدون فرق جرام) |
+| **H5** | فشل في النص | `tests/batch1-tx.test.mjs` (`Gate 1.1`: رمي خطأ في آخر كتابة = تراجع كامل بدون أثر جزئي) |
+| **H6** | PostgreSQL غير SQLite | تشغيل كل حزم القبول و`D2`/`D3`/`D4`/`Gate 1.1` على **SQLite** وعلى **PGlite** معًا (`batch-1.test.mjs`, `batch1-auth.test.mjs`, `batch1-sales.test.mjs`, `batch1-inventory.test.mjs`, `batch1-tx.test.mjs`) |
+| **H7** | قاعدة قديمة | `tests/acceptance/batch-1.test.mjs` (`.data copy upgrade`) + `tests/batch1-auth.test.mjs` (`D2 .data copy migration`) + `tests/batch1-sales.test.mjs` (`D3 .data copy migration`) + التشغيل مرتين |
+| **H8** | السيرفر بطيء أو واقف | `tests/d1-sync-queue.test.mjs` (`D1-R2-2` 1.2s + `D1-R3-1` نجاح مع `503` لعنصر تاني) |
+| **H9** | تحديث الصفحة في النص | `tests/acceptance/batch-1.test.mjs` (إعادة تشغيل السيرفر مرتين على نسخة `.data` وحفظ التزامن) + التحقق في المتصفح |
+| **H10** | الجلسة انتهت (`401`) | `tests/d1-sync-queue.test.mjs` (`H10: 401 pauses sync queue...`) + `tests/acceptance/batch-1.test.mjs` (`Batch 1 Gate 1.6 #4`) |
+| **H11** | `async` من غير `await` | `tsc --noEmit` + `data/DataContext` (`createSale` و`withTable` و`refreshData` منتظرين بالكامل) |
+| **H12** | القسم مقفول أو الدور غلط | `tests/batch1-auth.test.mjs` (`D2 Auto-RBAC`: فحص تلقائي لكل مسارات Express 401/403، و`Public QR`، و`modules.test.mjs`) + تجربة المتصفح (الكاشير 0 أخطاء 403، والضيف `/#/qr` معزول) |
+
+**تجربة المتصفح الفعلية (على نسخة مؤقتة من `.data/elmashad.db`):**
+- **الضيف (`/#/qr`):** استدعى `GET /api/public/menu` (`200`) و`GET /api/features` (`200`) و`POST /api/public/orders` (`201`) فقط — **صفر** `401` و**صفر** استدعاء لأي مسار داخلي.
+- **الكاشير (`mohamed`):** فتح وردية أعمى (`POST /api/shifts/open` -> `200` بعد إصلاح عزل `activeShift` بـ `userId`) ← بيع كاش (`08-000001`, `08-000007`) وInstaPay (`08-000002`) وآجل (`08-000003`) وطاولة وتقسيم (`08-000004`, `08-000005`) ← بدء وإنهاء جلسة PlayStation بـ InstaPay (`POST`/`PUT /api/gaming/sessions` -> `200`، **صفر** `403` و**صفر** `PUT /api/gaming/devices/:id` بعد الإصلاح) ← إغلاق وردية أعمى (`POST /api/shifts/.../close` -> `200`, `startBalance: 200`, `cashSales: 18`, `instapaySales: 0.33`, `actualBalance: 218.33`, `variance: 0.33`) ← خروج نظيف.
+- **المدير (`elmashad`):** إلغاء فاتورة `#08-000005` (`POST /api/sales/.../void` -> `200`, ظهرت `ملغي`) + مراجعة سجل الرقابة `#/settings/audit` (`GET /api/audit-logs?limit=200` -> `200`, 9 سجلات).
+
+**npm run check:**
+- `tsc --noEmit` ناجح (exit 0)
+- `npm test`: `tests 71`, `pass 71`, `fail 0`, `cancelled 0`, `skipped 0`, `todo 0`, `duration_ms 46939.4007`
+- `vite build`: `✓ built in 7.92s`
+
+**قاعدة `.data/elmashad.db` الأصلية:** سليمة ولم تُمسّ (`orders: 14, sum_total: 2740`, `customers: 8, sum_bal: 34250`, `suppliers: 5, sum_bal: 34000`).
+
+**لم يُجرَّب:**
+- قاعدة Neon الحية (التزامًا بقواعد الشغل المحلي).
+- الطباعة الفعلية على طابعة 80mm/A4.
+- شاشة `#/treasury` في المتصفح بعد تفعيل قسم الخزينة من السوبر أدمن (لأن `treasury` في الإعداد الافتراضي `optional: true` مقفول، وتُختبر API الخزينة بالكامل في `batch-1.test.mjs` و`batch1-sales.test.mjs`).
+- إعادة محاكاة إيقاف السيرفر + مسح الكوكيز يدويًا في المتصفح لبوابة 1.6 #4 (مُغطاة بالكامل باختبار التكامل `Batch 1 Gate 1.6 #4` ضد سيرفر SQLite حقيقي).
+
+**مختلف عن الخطة:**
+- ملف `.data/elmashad.db` كان يحتوي عند بدء الدفعة على `14` فاتورة بمجموع `2740` ج.م (بزيادة فاتورة واحدة `18` ج.م مسجلة قبل الدفعة 1 عن الرقم المرجعي `13 / 2722`)؛ وتم الحفاظ على الـ `14` فاتورة ومجموعها والأرصدة عبر الترقية وإعادة التشغيل.
+- قسما `purchases` و`treasury` في `core/modules.mjs` مُعرَّفان كـ `optional: true` (مقفولان افتراضيًا في `platform_config` حتى يفعّلهما السوبر أدمن).
+
+---
+
 ### D1: مراجعة الجولة 3 (2026-12-16)
 **الحكم:** ✅ مقبولة. فاضل ملاحظة واحدة 🟠 تتعمل في أول [الدفعة 1](../BATCHES.md).
 
