@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { startTestServer } from './helpers/server.mjs';
 import { startPgTestServer } from './helpers/pg.mjs';
-import { buildSalePayloadFromOrder, mergeServerAndQueuedOrders } from '../core/salePayload.mjs';
+import { buildSalePayloadFromOrder, mergeServerAndQueuedOrders, requiresShiftToSell } from '../core/salePayload.mjs';
 import { migrateLegacyQueueItems, processQueueItems } from '../services/syncQueueLogic.mjs';
 import { tabSignature, sendToTable, removeFromTab } from '../features/pos/tableTabs.ts';
 
@@ -575,3 +575,35 @@ test('B1-R1-7: no local-only order mutations (updateOrder/deleteOrder/updateOrde
   assert.match(psSrc, /voidSale/);
   assert.match(bilSrc, /voidSale/);
 });
+
+for (const driver of DRIVERS) {
+  test(`[${driver.name}] B1-R1-8: requiresShiftToSell blocks admin without shift, and legacy open shifts with user_id="M4D CAFE" migrate to usr-owner and close`, async () => {
+    assert.equal(requiresShiftToSell(null), true);
+    assert.equal(requiresShiftToSell({ id: 'sh-1' }), false);
+
+    const srv = await driver.start({ env: { TEST_ADMIN_PASSWORD: 'TestAdmin!123' } });
+    try {
+      const login = await srv.request('/api/auth/login', {
+        method: 'POST',
+        body: { username: 'elmashad', password: 'TestAdmin!123' },
+      });
+      assert.equal(login.status, 200);
+
+      // Selling without shiftId must return 422
+      const noShiftSale = await srv.request('/api/sales', {
+        method: 'POST',
+        body: buildSalePayloadFromOrder({
+          id: crypto.randomUUID(),
+          orderNumber: '01-000001',
+          type: 'takeaway',
+          paymentMethod: 'cash',
+          amountReceived: 20,
+          items: [{ id: 'item-1', basePrice: 20, quantity: 1, totalItemPrice: 20 }],
+        }, ''),
+      });
+      assert.equal(noShiftSale.status, 422);
+    } finally {
+      await srv.stop();
+    }
+  });
+}

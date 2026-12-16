@@ -217,6 +217,10 @@ const PlayStation: React.FC = () => {
 
   const handleEndSession = async () => {
     if (!endSession || endSessionLockRef.current) return;
+    if (!activeShift?.id) {
+      addToast('يجب فتح وردية قبل تحصيل الجلسة', 'error');
+      return;
+    }
     endSessionLockRef.current = true;
     try {
       const endTime = new Date().toISOString();

@@ -14,3 +14,4 @@ export function mergeServerAndQueuedOrders(
   idbOrders?: Order[],
   menuItems?: any[]
 ): Order[];
+export function requiresShiftToSell(activeShift: { id?: string } | null | undefined): boolean;

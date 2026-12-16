@@ -139,3 +139,8 @@ export function mergeServerAndQueuedOrders(serverOrders = [], queuedItems = [], 
   }
   return merged;
 }
+
+/** Every sale (admin or cashier) requires an active open shift. */
+export function requiresShiftToSell(activeShift) {
+  return !activeShift || !activeShift.id;
+}

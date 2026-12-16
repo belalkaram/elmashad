@@ -34,6 +34,7 @@ import {
 } from '../features/pos/tableTabs';
 import { SplitBillModal, TablePickModal } from '../features/pos/TableBillModals';
 import { ORDER_TYPES } from '../utils/orderType';
+import { requiresShiftToSell } from '../core/salePayload.mjs';
 
 const NEW_ORDER_BEEP_KEY = 'elmashad-last-qr-order-beep';
 
@@ -469,7 +470,7 @@ const POS: React.FC = () => {
   /** Pay the picked part of the table's bill as its own invoice; the rest stays on the table. */
   const paySplit = async (method: Order['paymentMethod'], taken: CartItem[]) => {
     if (checkoutLockRef.current) return;
-    if (!activeShift && userRole !== 'admin') { setTableModal(null); setShowShiftModal(true); return; }
+    if (requiresShiftToSell(activeShift)) { setTableModal(null); setShowShiftModal(true); return; }
     checkoutLockRef.current = true;
     setIsSubmittingOrder(true);
     try {
@@ -521,7 +522,7 @@ const POS: React.FC = () => {
 
   const finalizeOrder = async (method: 'cash' | 'instapay' | 'credit') => {
     if (checkoutLockRef.current) return;
-    if (!activeShift && userRole !== 'admin') { setShowShiftModal(true); return; }
+    if (requiresShiftToSell(activeShift)) { setShowShiftModal(true); return; }
     if (billLines.length === 0) return;
     if (orderType === 'dine-in' && !selectedTable) { addToast(ar ? 'اختر الطاولة أولاً' : 'Select a table first', 'error'); return; }
     if (orderType === 'customer' && !selectedCustomerName) { addToast('يرجى اختيار أو إدخال اسم العميل', 'error'); return; }
