@@ -31,6 +31,7 @@ export function applyMutationToQueue(
     entity: string;
     operation: 'create' | 'update' | 'delete';
     data: unknown;
+    ownerUserId?: string;
     timestamp?: number;
   },
   store: {
@@ -64,5 +65,6 @@ export function processQueueItems(
     all: () => Promise<SyncQueueItem[]> | SyncQueueItem[];
     save: (item: SyncQueueItem) => Promise<void>;
     remove: (id: string) => Promise<void>;
-  }
+  },
+  authCtx?: { userId?: string; role?: string } | null
 ): Promise<SyncPassResult>;
