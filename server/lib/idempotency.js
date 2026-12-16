@@ -18,20 +18,32 @@ function hashPayload(payload) {
   return crypto.createHash('sha256').update(json).digest('hex');
 }
 
-let ensured = false;
-async function ensureRequestLog(tx = { query }) {
-  if (ensured) return;
-  await tx.query(`
-    CREATE TABLE IF NOT EXISTS request_log (
-      id VARCHAR(120) PRIMARY KEY,
-      kind VARCHAR(80) NOT NULL,
-      payload_hash VARCHAR(64) NOT NULL,
-      status_code INTEGER DEFAULT 200,
-      response JSONB,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    )
-  `);
-  ensured = true;
+const REQUEST_LOG_DDL = `
+  CREATE TABLE IF NOT EXISTS request_log (
+    id VARCHAR(120) PRIMARY KEY,
+    kind VARCHAR(80) NOT NULL,
+    payload_hash VARCHAR(64) NOT NULL,
+    status_code INTEGER DEFAULT 200,
+    response JSONB,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+  )
+`;
+
+let ensuredOutsideTx = false;
+let ensurePromise = null;
+async function ensureRequestLog() {
+  if (ensuredOutsideTx) return;
+  if (!ensurePromise) {
+    ensurePromise = query(REQUEST_LOG_DDL)
+      .then(() => {
+        ensuredOutsideTx = true;
+      })
+      .catch((err) => {
+        ensurePromise = null;
+        throw err;
+      });
+  }
+  return ensurePromise;
 }
 
 /**
@@ -48,7 +60,12 @@ async function withIdempotency(tx, { id, kind, payload }, run) {
     throw err;
   }
 
-  await ensureRequestLog(tx);
+  if (!ensuredOutsideTx) {
+    // Fallback if caller did not call ensureRequestLog() before opening tx:
+    // run on tx (avoiding db mutex deadlock) and do NOT set ensuredOutsideTx=true
+    // so a rolled-back tx never leaves ensuredOutsideTx=true.
+    await tx.query(REQUEST_LOG_DDL);
+  }
   const payloadHash = hashPayload(payload);
 
   const reserved = await tx.query(
