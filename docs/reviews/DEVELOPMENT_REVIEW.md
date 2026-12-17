@@ -46,6 +46,40 @@
 
 ## الجولات
 
+### الدفعة 1: تسليم الجولة 4 (2026-12-17)
+**الفرع والـ commits:** `batch-1-core`
+- `40fd56e`: `fix(batch1): B1-R3-1 price table tab lines on server from menu_items`
+- `2daec85`: `fix(batch1): B1-R3-2 stable lineId for table tabs, lineId billing/split, and once-only migration`
+- `d868ad9`: `fix(batch1): B1-R3-3 guard Layout shift close modal and add batch1-r3-fixes tests`
+
+**جدول ملاحظات الجولة 3 (`B1-R3-1` إلى `B1-R3-3`؛ وتأجيل `B1-R3-4`..`6` 🟡 لأول الدفعة 2):**
+
+| رقم الملاحظة | الـ commit | اسم الاختبار (`tests/batch1-r3-fixes.test.mjs`) | النتيجة الفعلية |
+|---|---|---|---|
+| **B1-R3-1** 🔴 | `40fd56e` | `[SQLite/PGlite] B1-R3-1: server ignores tampered price=1 on PUT /api/tables and bills menu price 18x2=36` | فشل قبل الإصلاح (`1 !== 18`)، ونجح بعده: السيرفر يسعّر سطور الطاولة الجديدة من `menu_items` ويتجاهل سعر المتصفح (`totalItemPrice=18`، والفاتورة `36` بدل `2`)، والسطر الموجود يحتفظ بسعره المخزّن (`B1-R2-5` ما زال ناجحًا) |
+| **B1-R3-2** 🔴 | `2daec85` | `[SQLite/PGlite] B1-R3-2: same item at two prices (18 then 20) splits 18 accurately and full pay totals 38` + `[SQLite] B1-R3-2 migration: legacy open tables without lineId are migrated once` | فشل قبل الإصلاح (`lineId` غير موجود)، ونجح بعده: كل سطر في `tab` له `lineId` ثابت، البيع والتقسيم يبعتان `lineId` والكمية، السيرفر يأخذ السعر ويخصم السطر بالـ `lineId` بالضبط (تقسيم سطر الـ 18 = `18` والباقي على السيرفر سطر الـ 20 فقط، ودفع الكل = `38`)، وترحيل الطاولات المفتوحة القديمة مرة واحدة بمفتاح `table_tab_line_ids` في `schema_migrations` |
+| **B1-R3-3** 🟠 | `d868ad9` | `B1-R3-3: Layout.tsx shift close modal blocks empty balance, handles errors without closing/logout, and disables button while saving` | فشل قبل الإصلاح، ونجح بعده: `executeShiftClose` في `core/shiftCloseFlow.mjs` مربوط بـ `components/Layout.tsx` — الخانة الفاضية تمنع الإرسال وتظهر رسالة خطأ مع بقاء النافذة مفتوحة، وأخطاء السيرفر (`500`) تلتقطها `try/catch` بدون خروج أو قفل للنافذة، والزر يتعطل أثناء الحفظ (`disabled={isClosingShift}`) |
+
+**الملفات المتغيرة:**
+- `server/routes/tables.js`: تسعير سطور `tab` الجديدة من `menu_items` وحفظ أسعار السطور الموجودة بالـ `lineId` داخل `withTransaction` + `FOR UPDATE`، واستدعاء `ensureD3Schema()` قبل القراءة/الكتابة.
+- `core/tableTabs.mjs`: إسناد `lineId` ثابت لكل سطر في `sendToTable`، حفظ `lineIds` في `mergeLines`، وخصم `removeBilledLinesFromTab` بالـ `lineId`.
+- `core/salePayload.mjs`: إرسال `lineId` لكل سطر في طلب البيع وتفكيك `lineIds` المدمجة.
+- `server/routes/sales.js`: استبدال `tabPriceMap` بالبحث المباشر بالـ `lineId` (`tabLineById`) مع دعم التوافق الخلفي التسلسلي، وتمرير `lineId` لـ `removeBilledLinesFromTab`.
+- `server/lib/d3Schema.js`: ترحيل `migrateTableTabLineIds()` مرة واحدة عبر `schema_migrations` (`table_tab_line_ids`).
+- `context/DataContext.tsx` و`pages/POS.tsx` و`types.ts` و`services/api.ts`: إرجاع نسخة السيرفر من `saveTableNow` واستخدامها في `paySplit` و`finalizeOrder` مع أنواع `lineId`.
+- `core/shiftCloseFlow.mjs` و`core/shiftCloseFlow.d.mts` و`components/Layout.tsx`: منع الإرسال عند فراغ الخانة، معالجة الأخطاء مع بقاء النافذة مفتوحة، وقفل الأزرار أثناء الحفظ.
+- `tests/batch1-r3-fixes.test.mjs` و`package.json`: إضافة اختبارات الجولة 3 (SQLite وPGlite) إلى سكريبت `test`.
+
+**لم يُجرَّب:**
+- المتصفح اليدوي في هذه الجولة (تم التحقق باختبارات التكامل والسلوك على SQLite وPGlite)، وقاعدة PostgreSQL/Neon الحية، والطباعة الورقية.
+
+**npm run check (النهائي):**
+- `tsc --noEmit` ناجح (exit `0`)
+- `npm test`: `tests 110`, `pass 110`, `fail 0`, `cancelled 0`, `skipped 0`, `todo 0`, `duration_ms 78720.5575`
+- `vite build`: `✓ built in 7.47s`
+
+---
+
 ### الدفعة 1: مراجعة الجولة 3 (2026-12-17)
 **الحكم:** 🔴 محتاجة تعديل، وجولة صغيرة جدًا: سعر أصناف الطاولة بس، ومعاه نافذة قفل الوردية.
 
