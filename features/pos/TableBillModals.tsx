@@ -102,7 +102,10 @@ export const TablePickModal: React.FC<PickProps> = ({ ar, currency, mode, table,
             {list.map(t => (
               <button key={t.id} onClick={() => onPick(t.id)} className="bg-background border border-cardAccent rounded-xl px-3 py-3 text-sm font-black hover:border-primary transition-colors">
                 {t.name}
-                {hasTab(t) && <span className="block text-xs text-secondary mt-1">{linesTotal(tabLines(t)).toFixed(2)} {currency}</span>}
+                <span className="block text-[10px] font-bold text-secondary mt-0.5">
+                  {t.areaType === 'outdoor' ? (ar ? 'خارجي (Outdoor)' : 'Outdoor') : (ar ? 'داخلي (Indoor)' : 'Indoor')}
+                </span>
+                {hasTab(t) && <span className="block text-xs text-primary mt-1">{linesTotal(tabLines(t)).toFixed(2)} {currency}</span>}
               </button>
             ))}
           </div>

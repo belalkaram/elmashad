@@ -271,13 +271,49 @@ export interface Employee {
 // Gaming Session Types (PlayStation & Billiard)
 // =============================================
 
+export type TableShape = 'square' | 'rect' | 'round';
+export type FloorAreaType = 'indoor' | 'outdoor' | 'mixed';
+export type TableAreaType = 'indoor' | 'outdoor';
+export type FloorZoneKind = 'indoor' | 'outdoor' | 'vip' | 'bar' | 'kitchen' | 'entrance' | 'divider';
+
+export interface FloorZone {
+  id: string;
+  labelAr: string;
+  labelEn: string;
+  kind: FloorZoneKind;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color?: string;
+}
+
+export interface Floor {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  sortOrder: number;
+  areaType: FloorAreaType;
+  width: number;
+  height: number;
+  bgColor?: string | null;
+  zones: FloorZone[];
+}
+
 export interface Table {
   id: string;
   name: string;
   capacity: number;
   status: 'available' | 'occupied' | 'reserved';
-  x?: number;
-  y?: number;
+  x?: number | null;
+  y?: number | null;
+  floorId?: string;
+  areaType?: TableAreaType;
+  shape?: TableShape;
+  width?: number;
+  height?: number;
+  rotation?: number;
+  color?: string | null;
   /** Open, unpaid bill. null clears it on the server; a missing key leaves it as it is. */
   tab?: TableTab | null;
 }

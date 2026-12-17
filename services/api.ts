@@ -1,7 +1,7 @@
 import {
   Category, MenuItem, Order, InventoryItem, Warehouse, StockMovement,
   Customer, Supplier, Purchase, TreasuryTransaction, Employee,
-  AttendanceRecord, Loan, Shift, AppSettings, Notification, Table,
+  AttendanceRecord, Loan, Shift, AppSettings, Notification, Table, Floor,
   GamingDevice, GamingSession, CustomerOrder
 } from '../types';
 import type { StoreConfig } from '../core/modules.mjs';
@@ -317,6 +317,14 @@ export const api = {
     voidLine: (tableId: string, lineId: string, reason: string) => post<Table>(`/tables/${tableId}/void-line`, { lineId, reason }),
     transfer: (fromId: string, toId: string, mode: 'transfer' | 'merge' = 'transfer') => post<{ from: Table; to: Table }>('/tables/transfer', { fromId, toId, mode }),
     remove: (id: string) => del<void>(`/tables/${id}`),
+    saveLayoutBatch: (tables: Partial<Table>[]) => put<{ ok: boolean; tables: Table[] }>('/tables/layout/batch', { tables }),
+  },
+
+  floors: {
+    list: () => get<Floor[]>('/tables/floors'),
+    create: (d: Partial<Floor> & { nameAr: string; nameEn?: string }) => post<Floor>('/tables/floors', d),
+    update: (d: Floor) => put<Floor>(`/tables/floors/${d.id}`, d),
+    remove: (id: string) => del<{ ok: boolean; movedTablesTo?: string }>(`/tables/floors/${id}`),
   },
 
   gaming: {

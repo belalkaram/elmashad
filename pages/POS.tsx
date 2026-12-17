@@ -20,7 +20,7 @@ import {
   Plus, Minus, ShoppingBag, Printer, LayoutGrid, CheckCircle2, Settings2, Trash2, PauseCircle, MessageSquare,
   Coins, DoorOpen, DoorClosed, Clock, User, FileText, Search, UserPlus, X, Smartphone, Banknote, Play, Pencil,
   ArrowLeftRight, Combine, Send, SplitSquareHorizontal, Menu as MenuIcon, Sun, Moon, LogOut, Globe, Delete, Utensils,
-  Coffee, CupSoda, Pizza, Sandwich, CakeSlice, Salad, Beef
+  Coffee, CupSoda, Pizza, Sandwich, CakeSlice, Salad, Beef, Map as MapIcon
 } from 'lucide-react';
 import { printTaxInvoiceA4, printThermalReceipt } from '../utils/printService';
 import { generateZatcaBase64 } from '../utils/zatca';
@@ -33,6 +33,7 @@ import {
   findTableByNumber, hasTab, linesTotal, mergeLines, mergeTabs, removeFromTab, freeTable, sendToTable, TAB_ERRORS, tabLines, tabSignature, transferTab,
 } from '../features/pos/tableTabs';
 import { SplitBillModal, TablePickModal } from '../features/pos/TableBillModals';
+import { FloorMapPickerModal } from '../components/tables/FloorMapPickerModal';
 import { ORDER_TYPES } from '../utils/orderType';
 import { requiresShiftToSell, canPayTable } from '../core/salePayload.mjs';
 import { createBarcodeScannerHandler, findMenuItemByBarcode } from '../core/barcode.mjs';
@@ -52,7 +53,7 @@ const CATEGORY_COLORS = [
 ];
 
 const POS: React.FC = () => {
-  const { menuItems, addOrder, categories, settings, nextOrderPreview, customers, addCustomer, activeShift, openShift, closeShift, customerOrders, refreshCustomerOrders, tables, pendingSyncTableIds, updateTable, saveTableNow, applyTableLocally, refreshTables, refreshData } = useData();
+  const { menuItems, addOrder, categories, settings, nextOrderPreview, customers, addCustomer, activeShift, openShift, closeShift, customerOrders, refreshCustomerOrders, tables, floors, pendingSyncTableIds, updateTable, saveTableNow, applyTableLocally, refreshTables, refreshData } = useData();
   const { t, language, setLanguage } = useLanguage();
   const ar = language === 'ar';
   const { user, userRole, logout } = useAuth();
@@ -85,6 +86,7 @@ const POS: React.FC = () => {
 
   // Table bills
   const [selectedTableId, setSelectedTableId] = useState('');
+  const [showFloorPicker, setShowFloorPicker] = useState(false);
   const [tableModal, setTableModal] = useState<'split' | 'merge' | 'transfer' | null>(null);
   const selectedTable = orderType === 'dine-in' ? tables.find(tb => tb.id === selectedTableId) : undefined;
   const isTablePendingSync = Boolean(selectedTable && !canPayTable(selectedTable.id, pendingSyncTableIds));
@@ -871,13 +873,29 @@ const POS: React.FC = () => {
         )}
 
         {orderType === 'dine-in' && (
-          <div className="pos-row">
-            <select aria-label={ar ? 'الطاولة' : 'Table'} className="pos-field" value={selectedTable?.id ?? ''} onChange={e => setSelectedTableId(e.target.value)}>
+          <div className="pos-row flex items-center gap-2">
+            <select aria-label={ar ? 'الطاولة' : 'Table'} className="pos-field flex-1 min-w-0" value={selectedTable?.id ?? ''} onChange={e => setSelectedTableId(e.target.value)}>
               <option value="">{tables.length === 0 ? (ar ? 'مفيش طاولات، ضيفها من إدارة الطاولات' : 'No tables yet. Add them in Tables Management') : (ar ? 'اختر الطاولة' : 'Select a table')}</option>
-              {tables.filter(tb => tabsOn || hasTab(tb)).map(tb => (
-                <option key={tb.id} value={tb.id}>{tb.name}{hasTab(tb) ? ` · ${ar ? 'مفتوحة' : 'Open'} · ${linesTotal(tabLines(tb)).toFixed(2)}` : ''}</option>
-              ))}
+              {tables.filter(tb => tabsOn || hasTab(tb)).map(tb => {
+                const fl = floors.find(f => f.id === tb.floorId);
+                const areaLbl = tb.areaType === 'outdoor' ? (ar ? 'خارجي' : 'Outdoor') : (ar ? 'داخلي' : 'Indoor');
+                const floorPrefix = fl && floors.length > 1 ? `${ar ? fl.nameAr : fl.nameEn} · ` : '';
+                return (
+                  <option key={tb.id} value={tb.id}>
+                    {floorPrefix}{tb.name} ({areaLbl}){hasTab(tb) ? ` · ${ar ? 'مفتوحة' : 'Open'} · ${linesTotal(tabLines(tb)).toFixed(2)}` : ''}
+                  </option>
+                );
+              })}
             </select>
+            <button
+              type="button"
+              className="pos-pill shrink-0"
+              aria-label={ar ? 'اختيار من خريطة الصالة' : 'Pick from floor map'}
+              title={ar ? 'اختيار من خريطة الصالة' : 'Pick from floor map'}
+              onClick={() => setShowFloorPicker(true)}
+            >
+              <MapIcon size={15} /> {ar ? 'الخريطة' : 'Map'}
+            </button>
           </div>
         )}
 
@@ -1017,6 +1035,20 @@ const POS: React.FC = () => {
       )}
       {(tableModal === 'merge' || tableModal === 'transfer') && selectedTable && (
         <TablePickModal ar={ar} currency={currency} mode={tableModal} table={selectedTable} tables={tables} onPick={handlePickTable} onClose={() => setTableModal(null)} />
+      )}
+
+      {showFloorPicker && (
+        <FloorMapPickerModal
+          isOpen
+          ar={ar}
+          currency={currency}
+          floors={floors}
+          tables={tables.filter(tb => tabsOn || hasTab(tb))}
+          customerOrders={customerOrders}
+          selectedTableId={selectedTable?.id}
+          onSelect={tb => setSelectedTableId(tb.id)}
+          onClose={() => setShowFloorPicker(false)}
+        />
       )}
 
       {/* Navigation menu (this screen has no sidebar) */}

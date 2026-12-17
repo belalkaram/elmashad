@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, ReactNode, useCa
 import {
   MenuItem, Order, InventoryItem, Employee, AppSettings, AttendanceRecord,
   Loan, Purchase, Warehouse, Customer, Supplier, TreasuryTransaction,
-  StockMovement, Notification, Category, Shift, Table, GamingDevice, GamingSession,
+  StockMovement, Notification, Category, Shift, Table, Floor, GamingDevice, GamingSession,
   CustomerOrder
 } from '../types';
 import { api, isOnline, ApiError, SaleRequestPayload, PartyLedgerEntry } from '../services/api';
@@ -81,6 +81,13 @@ interface DataContextType {
   /** Latest tables from the server (or the local copy when offline / still saving). */
   refreshTables: () => Promise<Table[]>;
   deleteTable: (id: string) => void;
+  saveTablesLayout: (updates: Partial<Table>[]) => Promise<Table[]>;
+
+  floors: Floor[];
+  refreshFloors: () => Promise<Floor[]>;
+  addFloor: (f: Partial<Floor> & { nameAr: string; nameEn?: string }) => Promise<Floor>;
+  updateFloor: (f: Floor) => Promise<Floor>;
+  deleteFloor: (id: string) => Promise<void>;
 
   inventory: InventoryItem[];
   setInventory: React.Dispatch<React.SetStateAction<InventoryItem[]>>;
@@ -286,6 +293,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [tables, setTables] = useState<Table[]>([]);
+  const [floors, setFloors] = useState<Floor[]>([]);
   const tablesRef = useRef(tables);
   tablesRef.current = tables;
   const tableWrites = useRef(0);
@@ -361,7 +369,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           // Load from API (source of truth)
           const [
             cats, menu, ords, whs, inv, smov, custs, sups, purs, treas,
-            emps, att, lns, shfts, tbls, notifs, gDevices, gSessions,
+            emps, att, lns, shfts, tbls, flrs, notifs, gDevices, gSessions,
             settingsData, custOrders
           ] = await Promise.all([
             api.categories.list(),
@@ -379,6 +387,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             isCashier ? Promise.resolve([]) : api.loans.list(),
             api.shifts.list(),
             api.tables.list(),
+            api.floors.list().catch(() => [] as Floor[]),
             api.notifications.list(),
             api.gaming.listDevices(),
             api.gaming.listSessions(),
@@ -413,6 +422,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setAttendance(att);
           setLoans(lns);
           setTables(tbls);
+          setFloors(flrs);
           setNotifications(notifs);
           setGamingDevices(gDevices);
           setGamingSessions(gSessions);
@@ -454,6 +464,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             loans: lns as unknown[],
             shifts: shfts as unknown[],
             tables: tbls as unknown[],
+            floors: flrs as unknown[],
             notifications: notifs as unknown[],
             gamingDevices: gDevices as unknown[],
             gamingSessions: gSessions as unknown[],
@@ -493,6 +504,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setAttendance(data.attendance as AttendanceRecord[]);
         setLoans(data.loans as Loan[]);
         setTables(data.tables as Table[]);
+        setFloors((data.floors as Floor[]) || []);
         setNotifications(data.notifications as Notification[]);
         setGamingDevices(data.gamingDevices as GamingDevice[]);
         setGamingSessions(data.gamingSessions as GamingSession[]);
@@ -715,6 +727,64 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setTables(prev => prev.filter(x => x.id !== id));
     void writeAndSync('tables', 'tables', 'delete', { id });
   }, []);
+
+  const saveTablesLayout = useCallback(async (updates: Partial<Table>[]): Promise<Table[]> => {
+    const byId = new Map(updates.map(u => [u.id, u]));
+    const optimistic = tablesRef.current.map(t => {
+      const patch = byId.get(t.id);
+      return patch ? { ...t, ...patch } : t;
+    });
+    tablesRef.current = optimistic;
+    setTables(optimistic);
+    if (isOnline()) {
+      const res = await api.tables.saveLayoutBatch(updates);
+      if (res?.tables) {
+        tablesRef.current = res.tables;
+        setTables(res.tables);
+        for (const t of res.tables) void idbPut('tables', t);
+        return res.tables;
+      }
+    } else {
+      for (const t of optimistic) {
+        if (byId.has(t.id)) void writeAndSync('tables', 'tables', 'update', t);
+      }
+    }
+    return tablesRef.current;
+  }, []);
+
+  const refreshFloors = useCallback(async (): Promise<Floor[]> => {
+    if (!isOnline()) return floors;
+    try {
+      const fresh = await api.floors.list();
+      setFloors(fresh);
+      for (const f of fresh) void idbPut('floors', f);
+      return fresh;
+    } catch (err) {
+      console.error('Failed to fetch floors:', err);
+      return floors;
+    }
+  }, [floors]);
+
+  const addFloor = useCallback(async (f: Partial<Floor> & { nameAr: string; nameEn?: string }): Promise<Floor> => {
+    const created = await api.floors.create(f);
+    setFloors(prev => [...prev.filter(x => x.id !== created.id), created].sort((a, b) => a.sortOrder - b.sortOrder));
+    void idbPut('floors', created);
+    return created;
+  }, []);
+
+  const updateFloor = useCallback(async (f: Floor): Promise<Floor> => {
+    const saved = await api.floors.update(f);
+    setFloors(prev => prev.map(x => x.id === saved.id ? saved : x).sort((a, b) => a.sortOrder - b.sortOrder));
+    void idbPut('floors', saved);
+    return saved;
+  }, []);
+
+  const deleteFloor = useCallback(async (id: string): Promise<void> => {
+    await api.floors.remove(id);
+    setFloors(prev => prev.filter(x => x.id !== id));
+    void idbDelete('floors', id);
+    await refreshTables();
+  }, [refreshTables]);
 
   // ── Inventory ─────────────────────────────────────────────────────────────
   const addInventoryItem = useCallback((item: InventoryItem) => {
@@ -978,7 +1048,8 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       orders, setOrders, createSale, addOrder, voidSale, changeSalePaymentMethod,
       lastCompletedOrderId, deviceCode, nextOrderPreview,
       customerOrders, refreshCustomerOrders,
-      tables, addTable, updateTable, saveTableNow, applyTableLocally, deleteTable, refreshTables,
+      tables, addTable, updateTable, saveTableNow, applyTableLocally, deleteTable, refreshTables, saveTablesLayout,
+      floors, refreshFloors, addFloor, updateFloor, deleteFloor,
       inventory, setInventory, addInventoryItem, editInventoryItem, deleteInventoryItem, transferStock, submitStockCount,
       warehouses, addWarehouse, updateWarehouse, deleteWarehouse,
       stockMovements,

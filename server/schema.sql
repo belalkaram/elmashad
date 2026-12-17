@@ -234,6 +234,19 @@ CREATE TABLE IF NOT EXISTS party_ledger (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS floors (
+  id VARCHAR(100) PRIMARY KEY,
+  name_ar VARCHAR(120) NOT NULL,
+  name_en VARCHAR(120) NOT NULL,
+  sort_order INTEGER DEFAULT 0,
+  area_type VARCHAR(20) DEFAULT 'mixed',
+  width INTEGER DEFAULT 1000,
+  height INTEGER DEFAULT 640,
+  bg_color VARCHAR(40),
+  zones JSONB DEFAULT '[]',
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS tables (
   id VARCHAR(100) PRIMARY KEY,
   name VARCHAR(100),
@@ -241,6 +254,13 @@ CREATE TABLE IF NOT EXISTS tables (
   status VARCHAR(20) DEFAULT 'available',
   x INTEGER,
   y INTEGER,
+  floor_id VARCHAR(100) DEFAULT 'floor-ground',
+  area_type VARCHAR(20) DEFAULT 'indoor',
+  shape VARCHAR(20) DEFAULT 'rect',
+  width INTEGER DEFAULT 120,
+  height INTEGER DEFAULT 100,
+  rotation INTEGER DEFAULT 0,
+  color VARCHAR(30),
   tab JSONB,
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
