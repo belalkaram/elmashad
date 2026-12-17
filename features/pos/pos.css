@@ -28,7 +28,7 @@
 .pos-main { display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 0; min-height: 0; }
 .pos-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border-radius: 24px; }
 .pos-title { flex: 1; min-width: 90px; padding: 0 8px; }
-.pos-pill { display: flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 44px; min-width: 44px; padding: 0 14px; border-radius: 16px; background: var(--color-bg); font-size: 13px; font-weight: 900; position: relative; white-space: nowrap; }
+.pos-pill { display: flex; align-items: center; justify-content: center; gap: 6px; flex: none; height: 44px; min-width: 44px; padding: 0 14px; border-radius: 10px; background: var(--color-bg); font-size: 13px; font-weight: 900; position: relative; white-space: nowrap; }
 .pos-pill.is-on { background: #ff9f43; color: #141416; }
 .pos-pill.is-small { height: 34px; }
 .pos-badge { position: absolute; top: -4px; inset-inline-end: -4px; min-width: 22px; height: 22px; border-radius: 999px; background: #ea5455; color: #fff; font-size: 12px; display: flex; align-items: center; justify-content: center; }
@@ -69,7 +69,7 @@
 
 .pos-lines { flex: 1 0 150px; min-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
 .pos-line { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-radius: 16px; background: var(--color-bg); }
-.pos-round { display: flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--color-card-accent); }
+.pos-round { display: flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; border-radius: 8px; background: var(--color-card-accent); }
 .pos-line-name { flex: 1; min-width: 0; padding: 0 4px; font-size: 12px; font-weight: 900; line-height: 1.35; }
 .pos-line-name small { display: block; font-size: 11px; font-weight: 700; color: var(--color-secondary); }
 
@@ -80,11 +80,11 @@
 .pos-change.is-short { color: #ea5455; }
 
 .pos-keys { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-.pos-keys button { display: flex; align-items: center; justify-content: center; height: 40px; border-radius: 16px; background: var(--color-card-accent); font-size: 17px; font-weight: 900; }
+.pos-keys button { display: flex; align-items: center; justify-content: center; height: 40px; border-radius: 8px; background: var(--color-card-accent); font-size: 17px; font-weight: 900; }
 .pos-keys button.is-quick { background: rgba(255, 159, 67, 0.22); font-size: 13px; }
 .pos-keys button.is-clear { background: rgba(234, 84, 85, 0.18); color: #ea5455; font-size: 15px; }
 
-.pos-pay { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1; height: 52px; border-radius: 20px; font-weight: 900; font-size: 14px; white-space: nowrap; }
+.pos-pay { display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1; height: 52px; border-radius: 10px; font-weight: 900; font-size: 14px; white-space: nowrap; }
 .pos-pay.cash { flex: 2; background: #28c76f; color: #141416; font-size: 18px; }
 .pos-pay.instapay { background: var(--color-text-primary); color: var(--color-bg); }
 .pos-pay.credit { background: #ff9f43; color: #141416; }
