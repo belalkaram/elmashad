@@ -38,6 +38,25 @@ body {
   font-family: 'Cairo', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+/* Batch 2.3 (D7-3): Enforce minimum 12px readable font size across all screens */
+[class*="text-[7px]"],
+[class*="text-[8px]"],
+[class*="text-[9px]"],
+[class*="text-[10px]"],
+[class*="text-[11px]"] {
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+}
+
+/* Touch-friendly minimum target size on touch / narrow devices */
+@media (pointer: coarse), (max-width: 768px) {
+  button,
+  [role="button"] {
+    min-height: 40px;
+  }
 }
 
 input,

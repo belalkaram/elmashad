@@ -221,7 +221,7 @@ const Reports: React.FC = () => {
       {/* Modern Filter Header */}
       <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-8 bg-surface/40 p-6 md:p-8 rounded-[40px] border border-white/5 backdrop-blur-md shadow-2xl relative overflow-hidden">
         <div className="relative z-10">
-          <h2 className="text-4xl font-black text-white tracking-tight">{t('reports')}</h2>
+          <h2 className="text-4xl font-black text-textPrimary tracking-tight">{t('reports')}</h2>
           <p className="text-secondary text-sm mt-2 font-bold flex items-center gap-2">
             <Zap size={14} className="text-primary" /> تحليلات ذكية لأداء منشأتك المالية
           </p>
@@ -249,7 +249,7 @@ const Reports: React.FC = () => {
             <div className={`w-20 h-20 rounded-3xl ${report.bg} ${report.color} flex items-center justify-center mb-8 group-hover:scale-110 group-hover:rotate-3 transition-all duration-500 shadow-lg`}>
               <report.icon size={36} />
             </div>
-            <h3 className="text-2xl font-black text-white mb-3">{report.name}</h3>
+            <h3 className="text-2xl font-black text-textPrimary mb-3">{report.name}</h3>
             <p className="text-sm text-secondary font-bold leading-relaxed mb-8 opacity-80">{report.desc}</p>
 
             <div className="flex items-center justify-between pt-6 border-t border-white/5">
