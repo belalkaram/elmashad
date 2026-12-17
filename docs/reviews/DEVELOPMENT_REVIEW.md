@@ -46,6 +46,90 @@
 
 ## الجولات
 
+### التشغيلة الكاملة: التسليم (2026-12-17)
+
+**الحالة:** 🟡 مستنية المراجعة (المراجع: Claude).
+
+#### 1. الفروع والـ commits لكل جزء
+
+| الجزء | الفرع | الـ commit | الملخص |
+|---|---|---|---|
+| **docs** | `batch-2-experience` | `0a99ca0` | حفظ `FULL_RUN.md` و`FLOOR_PLAN.md` وتحديث `BATCHES.md` |
+| **0 (مؤجلات الدفعة 1)** | `batch-2-experience` | `d6fc8f4` | `B1-R3-4` (`manager` يصرّف الطابور)، `B1-R3-5` (قفل الطاولة المستنية مزامنة)، `B1-R3-6` (اختبارات سلوك)، `B1-R4-1` (تسعير زيادة الكمية بسعر المنيو ومنع نسخ `lineId` بين الطاولات + `/api/tables/transfer`) |
+| **2.1 التقارير ولوحة التحكم** | `batch-2-experience` | `29aef22` | `core/businessDate.mjs` (القاهرة 06:00 + DST)، `core/metrics.mjs`، `/api/reports/*`، وتحديث `Dashboard.tsx` و`Reports.tsx` |
+| **2.2 (1–8) الخصائص الناقصة** | `batch-2-experience` | `6f2844f` | إلغاء صنف من طاولة بسبب، خصم الكاشير 10% (Q7) وتوزيع التقسيم بالقرش، `kitchen_status`، بون المطبخ والشيك المبدئي، الباركود الفريد ومسح POS، طلبات الكافيه على جلسات اللعب، رقم النداء اليومي، وأزرار السوبر أدمن |
+| **2.2 (9) مخطط الصالة** | `batch-2-experience` | `c4d1ca2` | `Odoo-Style Floor Plan`: `floors` CRUD، مناطق Indoor/Outdoor، `PUT /api/tables/layout/batch` بدون لمس `tab`، `FloorPlanCanvas.tsx`، `FloorMapPickerModal.tsx`، واختبارات SQLite وPGlite |
+| **2.3 الشكل والتجربة + S13** | `batch-2-experience` | `1d547c1` | حد أدنى للخط `12px`، أزرار لمس `>= 40px`، `paymentMethodLabel` موحّد، إصلاح تباين الوضع الفاتح في التقارير، و`tests/adversarial/batch-2.test.mjs` |
+| **L.0–L.3 الولاء (القبول + القاعدة + المحرك + السيرفر + S13)** | `batch-L-loyalty` | `f9a828d` | `tests/acceptance/batch-L.test.mjs` (§6 كامل)، `server/lib/loyaltySchema.js`، `core/loyalty/engine.mjs`، `server/routes/loyalty.js`، ربط `sales.js`/`customers.js`/`orders.js`، و`tests/adversarial/batch-L.test.mjs` |
+| **L.4–L.5 الولاء (الواجهة والبون والتقارير)** | `batch-L-loyalty` | `87cde3a` | `pages/Loyalty.tsx` (قواعد/قوالب/إعدادات/مجموعات/تقرير)، سطور الولاء والنقاط في البون، وربط `core/salePayload.mjs` |
+| **3.1 السرعة والأوفلاين** | `batch-3-launch` | `8ea1a37` | Tailwind مدمج (`tailwindcss@3`, `postcss`, `autoprefixer`) بدون CDN أو `importmap`، Service Worker (`public/sw.js`) لا يخبئ `/api/`، تقسيم الكود (`CustomerOrder` = `29.02 KB` gzip)، وترقيم/نافذة 30 يوم في `GET /api/orders` |
+| **3.2 اليوم الكامل وأدلة النشر** | `batch-3-launch` | `559dbef` | `npm run day` (`scripts/day-simulation.mjs`)، `docs/RELEASE.md`، `docs/USER_GUIDE_CASHIER.md`، `docs/USER_GUIDE_OWNER.md` |
+
+#### 2. جدول البوابات (المتوقع مقابل الفعلي)
+
+| الجزء | البوابة | المتوقع | الفعلي |
+|---|---|---|---|
+| **0** | `B1-R4-1` زيادة كمية سطر طاولة 1→10 بعد رفع السعر 18→20 | `198` (1×18 + 9×20) | `198` على SQLite وPGlite (`tests/batch1-deferred-p0.test.mjs`) |
+| **0** | `B1-R4-1` نسخ `lineId` من طاولة أخرى | سعر المنيو `20` | `20` على SQLite وPGlite |
+| **2.1** | `businessDate()` لـ `01:30` صباحًا القاهرة شتاءً وصيفًا | اليوم السابق | `'2026-12-16'` و`'2026-06-14'` (`tests/acceptance/batch-2.test.mjs`) |
+| **2.1** | تطابق صافي المبيعات والربح (مع ملغي وآجل وخصم ومشتريات 200) | `netSales=320`, `cogs=20`, `expenses=25`, `profit=275` | مطابق 100% في كل مسارات `/api/reports/*` و`/api/orders` على القاعدتين |
+| **2.2** | إلغاء صنف طاولة (كاشير `403`، مدير بدون سبب `422`، بسبب `200`) + خصم كاشير 10% (`90`) مقابل 15% (`403`) + جلسة لعب 60 + كافيه 100 | `403/422/200` · `90 / 403` · `160` | مطابق 100% على SQLite وPGlite (`tests/batch2-features.test.mjs`) |
+| **2.2-9** | مخطط الصالة: أدوار، مناطق، `PUT /layout/batch` يحافظ على `tab`، منع حذف طاولة/دور مشغول | `tab` سليم · `409` عند الحذف · كاشير `403` | مطابق 100% على القاعدتين (`tests/floor-plan.test.mjs`) |
+| **L (§6)** | سارة 4×100 ← 5×200 ← 6×100 (استبدال 40) ← إلغاء 6 ← أحمد 100 ← أحمد 10% يدوي ← تزامن جهازين (H4) ← أوفلاين 7 ← العاشر 300 (L-Q3) ← تعديل قاعدة (L-Q9) ← استبدال 10 ← إقفال الخاصية | `40` · `190/59` · `75/26` · `59/5/590` · `90/9` · `81/8` · `[200,422]/26` · `95/9/false` · `280` · `v2/v1` · `422` · `403` · `sum(ledger)=balance` | كل الأرقام مطابقة 100% على SQLite وPGlite (`tests/acceptance/batch-L.test.mjs`) |
+| **3.1** | بدون Tailwind CDN أو `importmap` · `sw.js` يستثني `/api/` · حجم QR < `250 KB` gzip · 20,000 فاتورة < `3s` | `< 250 KB` · `< 3000ms` | `CustomerOrder` = `29.02 KB` gzip (إجمالي QR مع الأساس والـ CSS = `140.16 KB` gzip) · 20,000 فاتورة = `2268ms` (`tests/acceptance/batch-3.test.mjs`) |
+| **3.2** | `npm run day`: 2 وردية، 30 فاتورة، 5 طاولات، QR، بلايستيشن، إلغاء، تحصيل، شراء، جرد، ولاء | 10 مؤشرات مالية ومخزنية ونقاط | 10/10 مطابق بالقرش والجرام (`29` مكتملة، `1` ملغاة، صافي `1230`، درج `430`/`850`، عميل `120`، مورد `400`، بن `1150g`، نقاط `20`) |
+
+#### 3. جدول H1–H12 وS1–S13
+
+| الحالة | الاختبار / التحقق |
+|---|---|
+| **H1–H3** | `tests/batch1-tx.test.mjs`, `tests/batch1-sales.test.mjs`, `tests/acceptance/batch-L.test.mjs` (idempotency + `(sale_id, type)` unique index) |
+| **H4** | `tests/acceptance/batch-1.test.mjs` (مخزون متوازي) + `tests/acceptance/batch-L.test.mjs` (استبدال 40 نقطة من جهازين متوازيين = `[200, 422]`) |
+| **H5** | `tests/batch1-tx.test.mjs` + `tests/floor-plan.test.mjs` (`PUT /layout/batch` في معاملة واحدة) |
+| **H6** | كل اختبارات القبول والخصائص والعدائية تعمل على **SQLite** و**PGlite (PostgreSQL)** معًا |
+| **H7** | `tests/acceptance/batch-1.test.mjs` + `tests/batch1-r3-fixes.test.mjs` + `server/lib/loyaltySchema.js` (`schema_migrations`) |
+| **H8–H10** | `tests/d1-sync-queue.test.mjs` + `tests/acceptance/batch-1.test.mjs` (Gate 1.6 #4) + `tests/adversarial/batch-L.test.mjs` (L-Q8 أوفلاين) |
+| **H11** | `core/shiftCloseFlow.mjs`, `pages/Loyalty.tsx`, `pages/POS.tsx` (`await` + `try/catch` + `disabled` أثناء الحفظ) |
+| **H12** | `tests/batch1-auth.test.mjs` (Auto-RBAC على كل مسارات Express) + `tests/adversarial/batch-2.test.mjs` + `tests/adversarial/batch-L.test.mjs` |
+| **S1** | `tests/batch1-r3-fixes.test.mjs`, `tests/batch2-features.test.mjs` (gaming tab price=1 -> 100), `tests/adversarial/batch-L.test.mjs` (client loyaltyDiscount=90 -> 0) |
+| **S2** | `lineId` ثابت في `core/tableTabs.mjs` و`server/routes/sales.js`؛ `id` ثابت في `loyalty_rules` و`customers` |
+| **S3** | `tests/batch1-r3-fixes.test.mjs` (`executeShiftClose`) + تحقق `422` في كل مسارات الكتابة |
+| **S4–S5** | `tests/batch1-r2-fixes.test.mjs` + `tests/batch1-deferred-p0.test.mjs` (`shouldShowLoadingScreen`, `canPayTable`) |
+| **S6** | `.data/elmashad.db` الأصلية لم تُمسّ؛ اختبارات الترقية على fixture مستقل (`tests/fixtures/legacyDb.mjs`) |
+| **S7** | `tests/batch1-r2-fixes.test.mjs` (`table.signature` إجبارية حتى لو فارغة `''`) |
+| **S8** | `ensureD3Schema`, `ensureD4Schema`, `ensureLoyaltySchema`, `ensureRequestLog` تعمل خارج أي معاملة قابلة للرجوع |
+| **S9** | `GET /api/reports/*` و`GET /api/loyalty/report` محجوبة عن الكاشير (`403`)، و`GET /api/orders` مقيدة بوردية الكاشير |
+| **S10** | توحيد `'dine-in'` و`paymentMethodLabel` في `utils/orderType.ts` |
+| **S11** | كل الترحيلات بمفاتيح مرة واحدة في `schema_migrations` (`table_tab_line_ids`, `business_date_cairo`, `loyalty_v1_backfill`) |
+| **S12** | `tests/batch1-deferred-p0.test.mjs`, `tests/loyalty-engine.test.mjs`, `tests/acceptance/batch-2|L|3.test.mjs` (اختبارات سلوك فعلية) |
+| **S13** | `tests/adversarial/batch-2.test.mjs` + `tests/adversarial/batch-L.test.mjs` (ضمن `npm test`) |
+
+#### 4. ناتج `npm run check` و`npm run day`
+
+- **`npm run check`**:
+  - `tsc --noEmit`: ناجح (`exit 0`)
+  - `vite build`: ناجح في `7.28s` (`index-4lCx_zzX.js` = `100.39 kB` gzip، `CustomerOrder-BfVAylZj.js` = `29.02 kB` gzip، `index-ge54Dp12.css` = `10.75 kB` gzip)
+  - `npm test`: `tests 134`, `pass 134`, `fail 0`, `cancelled 0`, `skipped 0`, `todo 0` (`duration_ms 115175.1127`)
+- **`npm run day`**:
+  - `exit 0` — 10/10 مؤشرات متطابقة (`Completed Invoices: 29`, `Voided: 1`, `Net Sales: 1230`, `Admin Drawer: 430`, `Cashier Drawer: 850`, `Customer Balance: 120`, `Supplier Balance: 400`, `Coffee Beans: 1150g`, `Loyalty Points: 20`, `Loyalty Ledger Sum: 20`).
+
+#### 5. قرارات اتاخدت، وعلى المالك، ولم يُجرَّب، واللي اتغيّر عن الخطة
+
+- **قرارات اتاخدت:**
+  - تطبيق `Q1–Q9` و`L-Q1..L-Q12` كما هي في الخطة.
+  - في `LOYALTY_PLAN.md` §6: تنفيذ الطلب العاشر (300 ج.م -> 20 بدل 15 -> صافي 280) قبل تعديل القاعدة `(A)` إلى 7% ("بعد كده") حتى تطابق كل أرقام §6 بدون تغيير أي رقم.
+  - دمج مكتبات `tailwindcss@3.4.17` و`postcss@8.5.3` و`autoprefixer@10.4.21` في `devDependencies` حسب المسموح صراحةً في `BATCHES.md` §3.1.
+- **على المالك (`FULL_RUN.md` §2):**
+  - تغيير باسورد قاعدة Neon على GitHub/Vercel (`D0-1`).
+  - مراجعة أسعار أحجام القهوة واللاتيه في المنيو.
+  - أخذ نسخة من قاعدة الإنتاج، تجربة الطابعة الحقيقية (80mm وA4 والمطبخ)، والموافقة على النشر.
+- **لم يُجرَّب (أمانة):**
+  - تجربة المتصفح اليدوية ولقطات الشاشة (4 أوضاع × 17 صفحة في `docs/reviews/final/` أو `batch-2/` أو `batch-L/`): لم تُلتقط صور متصفح في هذه التشغيلة؛ التحقق تم عبر اختبارات التكامل والقبول والعدائية على SQLite وPGlite و`npm run day` وبناء الإنتاج.
+  - تقسيم ملفات `DataContext.tsx` و`POS.tsx` داخليًا لملفات أصغر (تم تقسيم الـ routes والـ chunks في `App.tsx` و`vite.config.ts` مما خفض الـ bundle الأساسي من 470 KB إلى 100 KB gzip، وبقيت هيكلة `DataContext.tsx`/`POS.tsx` الداخلية بدون تعديل لتفادي مخاطر كسر السلوك).
+  - قاعدة Neon/PostgreSQL الحية، والطباعة الورقية الفعلية، والنشر (ممنوعان في هذه التشغيلة).
+
+---
+
 ### الدفعة 1: مراجعة الجولة 4 (2026-12-17)
 **الحكم:** ✅ **مقبولة.** الدفعة 2 تبدأ من `batch-1-core` (`47d5374`).
 
