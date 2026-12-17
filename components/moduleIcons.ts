@@ -1,12 +1,12 @@
 import {
-  Activity, AlertTriangle, BarChart, Boxes, ChefHat, CircleDot, Coffee, Gamepad2, History, LayoutDashboard, LayoutGrid,
+  Activity, AlertTriangle, BarChart, Boxes, ChefHat, CircleDot, Coffee, Gamepad2, Gift, History, LayoutDashboard, LayoutGrid,
   Package, QrCode, Receipt, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Star, Tag, Truck, UserCog, Users,
   UtensilsCrossed, Wallet, Warehouse, type LucideIcon,
 } from 'lucide-react';
 
 // Keep in step with ICON_NAMES in core/modules.mjs.
 const ICONS: Record<string, LucideIcon> = {
-  Activity, AlertTriangle, BarChart, Boxes, ChefHat, CircleDot, Coffee, Gamepad2, History, LayoutDashboard, LayoutGrid,
+  Activity, AlertTriangle, BarChart, Boxes, ChefHat, CircleDot, Coffee, Gamepad2, Gift, History, LayoutDashboard, LayoutGrid,
   Package, QrCode, Receipt, Settings, ShieldCheck, ShoppingBag, ShoppingCart, Star, Tag, Truck, UserCog, Users,
   UtensilsCrossed, Wallet, Warehouse,
 };

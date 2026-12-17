@@ -63,6 +63,13 @@ export function buildSalePayloadFromOrder(order, activeShiftId = '') {
     customerId: order.customerId,
     orderType: order.type === 'dine-in' ? 'dine-in' : 'takeaway',
     discount: order.discount || 0,
+    ...(order.loyalty ? {
+      loyalty: {
+        redeemPoints: Number(order.loyalty.redeemPoints || 0),
+        ...(order.loyalty.rulesVersion !== undefined ? { rulesVersion: order.loyalty.rulesVersion } : {}),
+        ...(order.loyalty.clientLoyaltyDiscount !== undefined ? { clientLoyaltyDiscount: round2(order.loyalty.clientLoyaltyDiscount) } : {}),
+      },
+    } : {}),
     table: order.tableId
       ? {
           id: order.tableId,

@@ -103,6 +103,11 @@ export interface SaleRequestPayload {
   discountType?: 'fixed' | 'percent';
   discountValue?: number;
   discountReason?: string;
+  loyalty?: {
+    redeemPoints?: number;
+    rulesVersion?: number;
+    clientLoyaltyDiscount?: number;
+  };
   table?: { id: string; name?: string; signature?: string; split?: boolean };
   gamingSessionId?: string;
   endTime?: string;
@@ -301,6 +306,21 @@ export const api = {
     cashiers: (from: string, to: string) => get<any[]>(`/reports/cashiers?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
     shifts: (from: string, to: string) => get<any[]>(`/reports/shifts?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
     profit: (from: string, to: string) => get<any>(`/reports/profit?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+  },
+
+  loyalty: {
+    getSettings: () => get<any>('/loyalty/settings'),
+    updateSettings: (d: any) => put<any>('/loyalty/settings', d),
+    listRules: () => get<any[]>('/loyalty/rules'),
+    createRule: (d: any) => post<any>('/loyalty/rules', d),
+    updateRule: (id: string, d: any) => put<any>(`/loyalty/rules/${encodeURIComponent(id)}`, d),
+    listGroups: () => get<any[]>('/loyalty/groups'),
+    saveGroup: (d: any) => post<any>('/loyalty/groups', d),
+    quote: (d: any) => post<any>('/loyalty/quote', d),
+    report: () => get<any>('/loyalty/report'),
+    getCustomerPoints: (id: string) => get<any>(`/customers/${encodeURIComponent(id)}/points`),
+    adjustCustomerPoints: (id: string, d: { points: number; reason: string; type?: 'adjust' | 'opening' }) =>
+      post<any>(`/customers/${encodeURIComponent(id)}/points/adjust`, d),
   },
 
   notifications: {

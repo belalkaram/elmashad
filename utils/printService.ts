@@ -784,6 +784,24 @@ export function printTaxInvoiceA4(options: {
             <span>-${order.discount.toFixed(2)} ${currency}</span>
           </div>
         ` : ''}
+        ${Number(order.loyaltyDiscount || 0) > 0 ? `
+          <div class="invoice-total-row">
+            <span>خصم الولاء${order.loyaltyApplied?.[0]?.name ? ` (${order.loyaltyApplied[0].name})` : ''}:</span>
+            <span>-${Number(order.loyaltyDiscount).toFixed(2)} ${currency}</span>
+          </div>
+        ` : ''}
+        ${Number(order.pointsRedeemed || 0) > 0 ? `
+          <div class="invoice-total-row">
+            <span>استبدال نقاط (${order.pointsRedeemed} نقطة):</span>
+            <span>-${Number(order.pointsRedeemValue || 0).toFixed(2)} ${currency}</span>
+          </div>
+        ` : ''}
+        ${Number(order.pointsEarned || 0) > 0 ? `
+          <div class="invoice-total-row">
+            <span>نقاط مكتسبة:</span>
+            <span>+${order.pointsEarned} نقطة</span>
+          </div>
+        ` : ''}
         <div class="invoice-total-row invoice-grand-total">
           <span>الإجمالي النهائي:</span>
           <span>${order.total.toFixed(2)} ${currency}</span>

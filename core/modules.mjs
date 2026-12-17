@@ -210,7 +210,7 @@ export const PRESETS = [
 export const ICON_NAMES = [
   'LayoutDashboard', 'ShoppingCart', 'History', 'BarChart', 'LayoutGrid', 'QrCode', 'ChefHat', 'Package', 'UtensilsCrossed',
   'Users', 'Truck', 'Receipt', 'ShoppingBag', 'Boxes', 'AlertTriangle', 'Warehouse', 'Gamepad2', 'CircleDot', 'Wallet',
-  'UserCog', 'Settings', 'ShieldCheck', 'Activity', 'Coffee', 'Star', 'Tag',
+  'UserCog', 'Settings', 'ShieldCheck', 'Activity', 'Coffee', 'Star', 'Tag', 'Gift',
 ];
 
 export const STORE_STATUSES = ['active', 'trial', 'suspended'];

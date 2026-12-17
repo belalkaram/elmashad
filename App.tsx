@@ -42,6 +42,7 @@ import Treasury from './pages/Treasury';
 import Employees from './pages/Employees';
 
 const SuperAdminApp = lazy(() => import('./pages/superadmin/SuperAdminApp'));
+const Loyalty = lazy(() => import('./pages/Loyalty'));
 
 // Screen for every sidebar page in core/modules.mjs; paths, names and access come from the registry.
 const SCREENS: Record<string, React.ComponentType> = {
@@ -54,6 +55,7 @@ const SCREENS: Record<string, React.ComponentType> = {
   menu: Menu,
   categories: Categories,
   customers: Customers,
+  loyalty: Loyalty,
   suppliers: Suppliers,
   'sales-invoices': Sales,
   purchases: Purchases,
@@ -87,7 +89,13 @@ const FeaturePage: React.FC<{ pageId: string; children: React.ReactNode }> = ({ 
   const { userRole } = useAuth();
   const { isOn, canOpen, nav } = useFeatures();
   const role = userRole === 'cashier' ? 'cashier' : 'admin';
-  if (canOpen(pageId, role)) return <>{children}</>;
+  if (canOpen(pageId, role)) {
+    return (
+      <Suspense fallback={<div className="p-8 text-center text-secondary font-bold">جاري التحميل...</div>}>
+        {children}
+      </Suspense>
+    );
+  }
   if (pageId === 'dashboard') {
     // Sign-in lands here: send people without a dashboard to the first page they can use.
     const first = nav(role)[0]?.items[0];

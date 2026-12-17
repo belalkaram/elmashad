@@ -69,6 +69,12 @@ export interface Order {
   items: CartItem[];
   subtotal: number;
   discount: number;
+  loyaltyDiscount?: number;
+  pointsRedeemed?: number;
+  pointsRedeemValue?: number;
+  pointsEarned?: number;
+  loyaltyApplied?: Array<{ id: string; version: number; name: string; amount: number }>;
+  loyaltyMismatch?: boolean;
   tax: number;
   serviceCharge: number;
   total: number;
