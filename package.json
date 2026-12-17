@@ -14,6 +14,7 @@
     "super-admin:local": "node server/create-super-admin.js --local --save",
     "test": "node --test tests/modules.test.mjs tests/tableTabs.test.mjs tests/server-baseline.test.mjs tests/d1-orders-devices.test.mjs tests/d1-sync-queue.test.mjs tests/d1-pricing-qr-tax.test.mjs tests/batch1-tx.test.mjs tests/batch1-auth.test.mjs tests/batch1-sales.test.mjs tests/batch1-inventory.test.mjs tests/batch1-r1-fixes.test.mjs tests/batch1-r2-fixes.test.mjs tests/batch1-r3-fixes.test.mjs tests/batch1-deferred-p0.test.mjs tests/batch2-features.test.mjs tests/floor-plan.test.mjs tests/loyalty-engine.test.mjs tests/adversarial/batch-2.test.mjs tests/adversarial/batch-L.test.mjs tests/acceptance/batch-1.test.mjs tests/acceptance/batch-2.test.mjs tests/acceptance/batch-L.test.mjs tests/acceptance/batch-3.test.mjs",
     "check": "tsc --noEmit && npm run build && npm test",
+    "day": "node scripts/day-simulation.mjs",
     "build": "vite build",
     "start": "node server/index.js"
   },
