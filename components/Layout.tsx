@@ -15,6 +15,7 @@ import { moduleIcon } from './moduleIcons';
 import { Button, Input } from './ui/Atoms';
 import { Modal } from './ui/Modal';
 import { SyncQueueControl } from './SyncQueueControl';
+import { executeShiftClose } from '../core/shiftCloseFlow.mjs';
 
 interface SubMenuItem {
   path: string;
@@ -200,6 +201,8 @@ const Layout: React.FC = () => {
   const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
   const [showCloseShiftModal, setShowCloseShiftModal] = useState(false);
   const [closingBalance, setClosingBalance] = useState('');
+  const [isClosingShift, setIsClosingShift] = useState(false);
+  const [closeShiftError, setCloseShiftError] = useState('');
   const [closeSummary, setCloseSummary] = useState<Awaited<ReturnType<typeof closeShift>>>(null);
   const [showPassModal, setShowPassModal] = useState(false);
   const [passForm, setPassForm] = useState({ current: '', next: '', confirm: '' });
@@ -255,6 +258,7 @@ const Layout: React.FC = () => {
   const handleLogoutClick = () => {
     if (effectiveRole === 'cashier' && activeShift) {
       setClosingBalance('');
+      setCloseShiftError('');
       setShowCloseShiftModal(true);
       return;
     }
@@ -263,15 +267,29 @@ const Layout: React.FC = () => {
   };
 
   const handleCloseShiftAndLogout = async () => {
-    const numericBalance = Number(closingBalance);
-    const summary = await closeShift(Number.isFinite(numericBalance) ? numericBalance : 0);
-    setShowCloseShiftModal(false);
-    setClosingBalance('');
-    if (summary) {
-      setCloseSummary(summary);
-    } else {
-      logout();
-    }
+    setCloseShiftError('');
+    await executeShiftClose({
+      rawBalance: closingBalance,
+      isSubmitting: isClosingShift,
+      setIsSubmitting: setIsClosingShift,
+      closeShift,
+      ar: language === 'ar',
+      onEmptyError: msg => {
+        setCloseShiftError(msg);
+        notify.error(msg);
+      },
+      onError: msg => {
+        setCloseShiftError(msg);
+        notify.error(msg);
+      },
+      onSuccess: summary => {
+        setShowCloseShiftModal(false);
+        setClosingBalance('');
+        setCloseShiftError('');
+        if (summary) setCloseSummary(summary);
+      },
+      onLogout: logout,
+    });
   };
 
   return (
@@ -402,7 +420,7 @@ const Layout: React.FC = () => {
       </div>
 
       {showCloseShiftModal && activeShift && (
-        <Modal isOpen onClose={() => setShowCloseShiftModal(false)}>
+        <Modal isOpen onClose={() => { if (!isClosingShift) { setShowCloseShiftModal(false); setCloseShiftError(''); } }}>
           <Modal.Header title="إغلاق الوردية" subtitle={`وردية: ${activeShift.userName}`} />
           <Modal.Body>
             <div className="space-y-4">
@@ -412,17 +430,23 @@ const Layout: React.FC = () => {
                   autoFocus
                   type="number"
                   value={closingBalance}
-                  onChange={e => setClosingBalance(e.target.value)}
+                  disabled={isClosingShift}
+                  onChange={e => { setClosingBalance(e.target.value); if (closeShiftError) setCloseShiftError(''); }}
                   className="h-12 text-base text-center font-black"
                   placeholder="أدخل قيمة العهدة"
                 />
               </div>
+              {closeShiftError && (
+                <p className="text-xs font-bold text-red-500 text-center" role="alert">{closeShiftError}</p>
+              )}
             </div>
           </Modal.Body>
           <Modal.Footer>
             <div className="grid grid-cols-2 gap-2 w-full">
-              <Button variant="outline" onClick={() => setShowCloseShiftModal(false)}>إلغاء</Button>
-              <Button variant="danger" onClick={handleCloseShiftAndLogout}>إغلاق الوردية وتسجيل الخروج</Button>
+              <Button variant="outline" disabled={isClosingShift} onClick={() => { setShowCloseShiftModal(false); setCloseShiftError(''); }}>إلغاء</Button>
+              <Button variant="danger" disabled={isClosingShift} onClick={handleCloseShiftAndLogout}>
+                {isClosingShift ? 'جاري الإغلاق...' : 'إغلاق الوردية وتسجيل الخروج'}
+              </Button>
             </div>
           </Modal.Footer>
         </Modal>
