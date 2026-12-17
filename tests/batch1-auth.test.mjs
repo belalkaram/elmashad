@@ -129,6 +129,10 @@ const CASHIER_ALLOWED_ROUTES = new Set([
   'POST /api/tables/floors',
   'PUT /api/tables/floors/:id',
   'PUT /api/tables/layout/batch',
+  'GET /api/loyalty/rules',
+  'GET /api/loyalty/settings',
+  'POST /api/loyalty/quote',
+  'GET /api/customers/:id/points',
 ]);
 
 function materializePath(p) {

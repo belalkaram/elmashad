@@ -7,6 +7,9 @@ const { requireString, optionalString, requirePositiveNumber, requireEnum } = re
 const { withIdempotency } = require('../lib/idempotency');
 const { writeAudit } = require('../lib/userAuth');
 const { ensureD3Schema } = require('../lib/d3Schema');
+const { ensureLoyaltySchema } = require('../lib/loyaltySchema');
+const { isLoyaltyEnabled, getLoyaltySettings, expireCustomerPointsIfNeeded } = require('../lib/loyaltyService');
+const { normalizePhone } = require('../../core/loyalty/engine.mjs');
 
 const toClient = r => ({
   id: r.id,
@@ -14,11 +17,15 @@ const toClient = r => ({
   phone: r.phone,
   address: r.address,
   balance: parseFloat(r.balance || 0),
+  pointsBalance: Number(r.points_balance || 0),
+  ordersCount: Number(r.orders_count || 0),
+  totalSpent: parseFloat(r.total_spent || 0),
+  lastOrderAt: r.last_order_at || null,
 });
 
 router.get('/', async (_req, res, next) => {
   try {
-    await ensureD3Schema();
+    await ensureLoyaltySchema();
     const { rows } = await query('SELECT * FROM customers ORDER BY name');
     res.json(rows.map(toClient));
   } catch (e) { next(e); }
@@ -26,11 +33,12 @@ router.get('/', async (_req, res, next) => {
 
 router.post('/', async (req, res, next) => {
   try {
-    await ensureD3Schema();
+    await ensureLoyaltySchema();
     const d = req.body || {};
     const id = requireString(d.id || `cust-${crypto.randomUUID()}`, 'id');
     const name = requireString(d.name, 'name');
     const phone = optionalString(d.phone, 'phone', { max: 50 });
+    const phoneNorm = normalizePhone(phone) || null;
     const address = optionalString(d.address, 'address', { max: 255 });
     const rawBal = Number(d.balance ?? 0);
     if (!Number.isFinite(rawBal) || rawBal < 0) {
@@ -45,13 +53,13 @@ router.post('/', async (req, res, next) => {
       const existing = await tx.query('SELECT * FROM customers WHERE id=$1 FOR UPDATE', [id]);
       if (existing.rows.length > 0) {
         await tx.query(
-          'UPDATE customers SET name=$2, phone=$3, address=$4, updated_at=NOW() WHERE id=$1',
-          [id, name, phone, address]
+          'UPDATE customers SET name=$2, phone=$3, phone_normalized=$4, address=$5, updated_at=NOW() WHERE id=$1',
+          [id, name, phone, phoneNorm, address]
         );
       } else {
         await tx.query(
-          'INSERT INTO customers (id, name, phone, address, balance) VALUES ($1,$2,$3,$4,$5)',
-          [id, name, phone, address, initialBalance]
+          'INSERT INTO customers (id, name, phone, phone_normalized, address, balance) VALUES ($1,$2,$3,$4,$5,$6)',
+          [id, name, phone, phoneNorm, address, initialBalance]
         );
         if (initialBalance !== 0) {
           await tx.query(
@@ -210,6 +218,82 @@ router.get('/:id/statement', async (req, res, next) => {
         createdAt: e.created_at,
       })),
     });
+  } catch (e) { next(e); }
+});
+
+router.get('/:id/points', async (req, res, next) => {
+  try {
+    await ensureLoyaltySchema();
+    const customerId = req.params.id;
+    const data = await withTransaction(async tx => {
+      const { rows: custRows } = await tx.query('SELECT * FROM customers WHERE id=$1 FOR UPDATE', [customerId]);
+      if (!custRows[0]) throw new HttpError(404, 'NOT_FOUND', 'العميل غير موجود');
+      const settings = await getLoyaltySettings(tx);
+      const cust = await expireCustomerPointsIfNeeded(tx, custRows[0], settings, new Date().toISOString(), req.user.id);
+      const { rows: entries } = await tx.query(
+        'SELECT * FROM loyalty_ledger WHERE customer_id=$1 ORDER BY created_at DESC, id DESC',
+        [customerId]
+      );
+      return {
+        customerId: cust.id,
+        pointsBalance: Number(cust.points_balance || 0),
+        ordersCount: Number(cust.orders_count || 0),
+        totalSpent: parseFloat(cust.total_spent || 0),
+        lastOrderAt: cust.last_order_at || null,
+        entries: entries.map(e => ({
+          id: e.id,
+          saleId: e.sale_id,
+          type: e.type,
+          points: Number(e.points || 0),
+          balanceAfter: Number(e.balance_after || 0),
+          ruleId: e.rule_id,
+          ruleVersion: e.rule_version,
+          reason: e.reason,
+          userId: e.user_id,
+          createdAt: e.created_at,
+        })),
+      };
+    });
+    res.json(data);
+  } catch (e) { next(e); }
+});
+
+router.post('/:id/points/adjust', async (req, res, next) => {
+  try {
+    if (!(await isLoyaltyEnabled())) {
+      throw new HttpError(403, 'FEATURE_DISABLED', 'قسم الولاء مقفول من إدارة النظام.');
+    }
+    await ensureLoyaltySchema();
+    const customerId = req.params.id;
+    const d = req.body || {};
+    const id = requireString(d.id || crypto.randomUUID(), 'id');
+    const points = Math.trunc(Number(d.points));
+    if (!Number.isFinite(points) || points === 0) {
+      throw new HttpError(422, 'VALIDATION', 'عدد النقاط يجب أن يكون رقمًا صحيحًا غير صفر', { points: 'غير صالح' });
+    }
+    const reason = requireString(d.reason, 'reason');
+    const kind = d.type === 'opening' ? 'opening' : 'adjust';
+
+    const result = await withTransaction(async tx => {
+      return withIdempotency(tx, { id: `pts-adj:${id}`, kind: 'loyalty.adjust', payload: { id, customerId, points, reason, kind } }, async () => {
+        const { rows: custRows } = await tx.query('SELECT * FROM customers WHERE id=$1 FOR UPDATE', [customerId]);
+        const cust = custRows[0];
+        if (!cust) throw new HttpError(404, 'NOT_FOUND', 'العميل غير موجود');
+        const nextBalance = Number(cust.points_balance || 0) + points;
+        await tx.query('UPDATE customers SET points_balance=$2, updated_at=NOW() WHERE id=$1', [customerId, nextBalance]);
+        const entryId = `ll-adj-${id}`;
+        await tx.query(
+          `INSERT INTO loyalty_ledger (id, customer_id, sale_id, type, points, balance_after, reason, user_id, created_at)
+           VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,NOW())`,
+          [entryId, customerId, kind, points, nextBalance, reason, req.user.id]
+        );
+        await writeAudit(tx, req.user, 'loyalty.points.adjust', 'customer', customerId, {
+          points, balanceAfter: nextBalance, reason, kind,
+        });
+        return { ok: true, id: entryId, customerId, points, balanceAfter: nextBalance, reason, type: kind };
+      });
+    });
+    res.status(result.status).json(result.body);
   } catch (e) { next(e); }
 });
 

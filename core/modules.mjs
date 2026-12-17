@@ -96,6 +96,18 @@ export const MODULES = [
     pages: [{ id: 'customers', path: '/customers', group: 'parties', labelAr: 'العملاء', labelEn: 'Customers', icon: 'Users' }],
   },
   {
+    id: 'loyalty', labelAr: 'الولاء والنقاط', labelEn: 'Loyalty & Points', icon: 'Gift', optional: true,
+    descAr: 'قواعد الخصم التلقائي ونظام النقاط للعملاء', descEn: 'Automatic discount rules and customer points',
+    pages: [{
+      id: 'loyalty', path: '/loyalty', group: 'parties', labelAr: 'الولاء والنقاط', labelEn: 'Loyalty', icon: 'Gift',
+      dependsOn: [{ target: 'page:customers', kind: 'hard', impactAr: 'الولاء مرتبط بملفات العملاء', impactEn: 'Loyalty depends on customer profiles' }],
+    }],
+    caps: [
+      { id: 'loyalty.redeem', pageId: 'loyalty', labelAr: 'استبدال النقاط في البيع', labelEn: 'Redeem points at checkout' },
+      { id: 'loyalty.adjust', pageId: 'loyalty', labelAr: 'تعديل نقاط العميل يدويًا', labelEn: 'Manual points adjustment' },
+    ],
+  },
+  {
     id: 'suppliers', labelAr: 'الموردون', labelEn: 'Suppliers', icon: 'Truck',
     descAr: 'بيانات الموردين وحساباتهم', descEn: 'Suppliers and their accounts',
     pages: [
@@ -502,6 +514,7 @@ const RESOURCE_WRITERS = {
   warehouses: ['warehouses', 'inventory'],
   purchases: ['purchases'],
   sales: ['pos', 'tables', 'playstation', 'billiard'],
+  loyalty: ['loyalty'],
   cash: ['pos', 'shifts', 'treasury'],
   public: ['qr'],
 };
@@ -517,6 +530,8 @@ export function isWriteAllowed(features, method, path, body) {
   if (/^\/tables\/[^/]+\/void-line$/.test(cleanPath)) return features.has('cap:tables.void_line');
   if (/^\/orders\/[^/]+\/kitchen-status$/.test(cleanPath)) return features.has('page:kitchen');
   if (/^\/gaming\/sessions\/[^/]+\/tab$/.test(cleanPath)) return features.has('cap:gaming.cafe_orders');
+  if (/^\/customers\/[^/]+\/points\/adjust$/.test(cleanPath)) return features.has('cap:loyalty.adjust');
+  if (cleanPath === '/loyalty/quote') return features.has('page:loyalty');
   if (cleanPath === '/sales' && method === 'POST') {
     const hasManualDisc = Number(body?.discount || 0) > 0 || Number(body?.discountValue || 0) > 0
       || (Array.isArray(body?.lines) && body.lines.some(l => Number(l?.discountValue || 0) > 0));

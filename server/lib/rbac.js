@@ -33,6 +33,8 @@ const CASHIER_ALLOWLIST = [
   { methods: ['GET'], pattern: /^\/auth\/me$/ },
   { methods: ['PUT', 'POST'], pattern: /^\/auth\/password$/ },
   { methods: ['GET'], pattern: /^\/sync\/pull$/ },
+  { methods: ['GET'], pattern: /^\/loyalty\/(rules|settings)$/ },
+  { methods: ['POST'], pattern: /^\/loyalty\/quote$/ },
   { methods: ['GET'], pattern: /^\/(categories|menu|tables|customers|shifts|orders|customer-orders|gaming|devices|notifications|settings|inventory)(\/|$)/ },
   { methods: ['POST'], pattern: /^\/sales$/ },
   { methods: ['POST'], pattern: /^\/shifts\/(open|[^/]+\/close)$/ },
@@ -51,6 +53,7 @@ const CASHIER_DENYLIST = [
   /^\/sales\/[^/]+\/void$/,
   /^\/sales\/[^/]+\/payment-method$/,
   /^\/tables\/[^/]+\/void-line$/,
+  /^\/customers\/[^/]+\/points\/adjust$/,
   /^\/audit-logs(\/|$)/,
 ];
 

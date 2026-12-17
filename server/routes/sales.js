@@ -8,6 +8,15 @@ const { withIdempotency } = require('../lib/idempotency');
 const { writeAudit } = require('../lib/userAuth');
 const { ensureD3Schema } = require('../lib/d3Schema');
 const { ensureD4Schema } = require('../lib/d4Schema');
+const { ensureLoyaltySchema } = require('../lib/loyaltySchema');
+const {
+  isLoyaltyEnabled,
+  getLoyaltySettings,
+  getLatestLoyaltyRules,
+  getCustomerGroupIds,
+  expireCustomerPointsIfNeeded,
+} = require('../lib/loyaltyService');
+const { evaluateLoyalty } = require('../../core/loyalty/engine.mjs');
 const { lockInventoryItems, applyStockDelta, roundQty4 } = require('../lib/stock');
 const { hasTab, tabSignature, tabLines, removeBilledLinesFromTab } = require('../../core/tableTabs.mjs');
 const { calcGamingSessionCharge } = require('../../core/salePayload.mjs');
@@ -67,7 +76,8 @@ async function recalcShiftStats(tx, shiftId) {
 
 router.post('/', async (req, res, next) => {
   try {
-    await ensureD4Schema();
+    await ensureLoyaltySchema();
+    const loyaltyOn = await isLoyaltyEnabled();
     const d = req.body || {};
     const id = requireString(d.id || crypto.randomUUID(), 'id');
     const orderNumber = requireString(d.orderNumber || id, 'orderNumber');
@@ -127,6 +137,12 @@ router.post('/', async (req, res, next) => {
         }
         const discountReason = optionalString(d.discountReason, 'discountReason', { max: 300 }) || null;
         let discount = roundMoney(rawDiscount);
+        let loyaltyDiscount = 0;
+        let pointsRedeemed = 0;
+        let pointsRedeemValue = 0;
+        let pointsEarned = 0;
+        let loyaltyApplied = [];
+        let loyaltyMismatch = false;
         let tax = 0;
         let serviceCharge = 0;
         let total = 0;
@@ -401,10 +417,7 @@ router.post('/', async (req, res, next) => {
           }
 
           subtotal = fromPiasters(subtotalPiasters);
-          if (rawDiscountValue !== null) {
-            discount = computeDiscountAmount(subtotal, discountType, rawDiscountValue);
-          }
-          // Include any line-level discounts
+          // Line-level discounts
           let lineDiscountsPiasters = 0;
           for (let i = 0; i < lines.length; i++) {
             const line = lines[i] || {};
@@ -415,22 +428,86 @@ router.post('/', async (req, res, next) => {
               orderItems[i].discount = lDisc;
             }
           }
-          discount = roundMoney(addMoney(discount, fromPiasters(lineDiscountsPiasters)));
-          if (discount > subtotal) {
-            throw new HttpError(422, 'VALIDATION', 'الخصم لا يمكن أن يتجاوز الإجمالي', { discount: 'أكبر من الإجمالي' });
+          const lineDiscounts = fromPiasters(lineDiscountsPiasters);
+
+          // Batch L: Server-authoritative loyalty evaluation (S1: ignore client loyaltyDiscount; client sends { redeemPoints, rulesVersion } only)
+          if (loyaltyOn && customerRow) {
+            const loySettings = await getLoyaltySettings(tx);
+            customerRow = await expireCustomerPointsIfNeeded(tx, customerRow, loySettings, createdAt, req.user.id);
+            const loyRules = await getLatestLoyaltyRules(tx, { activeOnly: true });
+            const groupIds = await getCustomerGroupIds(tx, customerRow.id);
+            const reqRedeem = Number(d.loyalty?.redeemPoints || 0);
+            if (isOfflineLate && reqRedeem > 0) {
+              throw new HttpError(422, 'VALIDATION', 'استبدال النقاط متاح أونلاين فقط', { 'loyalty.redeemPoints': 'أونلاين فقط' });
+            }
+
+            const evalRes = evaluateLoyalty({
+              rules: loyRules,
+              settings: loySettings,
+              customer: {
+                id: customerRow.id,
+                groupIds,
+                ordersCount: Number(customerRow.orders_count || 0),
+                totalSpent: parseFloat(customerRow.total_spent || 0),
+                pointsBalance: Number(customerRow.points_balance || 0),
+              },
+              sale: { subtotal, source, at: createdAt },
+              manualDiscount: addMoney(rawDiscount, lineDiscounts),
+              manualDiscountType: rawDiscountValue !== null ? discountType : 'fixed',
+              manualDiscountValue: rawDiscountValue !== null ? rawDiscountValue : null,
+              redeemPoints: reqRedeem,
+            });
+
+            if (evalRes.errors.length > 0) {
+              throw new HttpError(422, evalRes.errors[0].code || 'LOYALTY_ERROR', evalRes.errors[0].message, { loyalty: evalRes.errors[0].message });
+            }
+
+            loyaltyDiscount = evalRes.loyaltyDiscount;
+            loyaltyApplied = evalRes.applied;
+            pointsRedeemed = evalRes.redeemPoints;
+            pointsRedeemValue = evalRes.redeemValue;
+            pointsEarned = evalRes.pointsEarned;
+
+            // L-Q8: offline loyalty discount mismatch -> record actual paid discount and flag loyalty_mismatch
+            if (isOfflineLate && d.loyalty?.clientLoyaltyDiscount !== undefined && d.loyalty?.clientLoyaltyDiscount !== null) {
+              const clientLoy = roundMoney(Number(d.loyalty.clientLoyaltyDiscount));
+              if (toPiasters(clientLoy) !== toPiasters(loyaltyDiscount)) {
+                loyaltyMismatch = true;
+                loyaltyDiscount = Math.min(subtotal, Math.max(0, clientLoy));
+              }
+            }
+
+            discount = roundMoney(addMoney(evalRes.manualDiscount, rawDiscountValue !== null ? lineDiscounts : 0));
+            const afterLoyalty = Math.max(0, subMoney(subtotal, loyaltyDiscount));
+            if (discount > afterLoyalty) {
+              throw new HttpError(422, 'VALIDATION', 'الخصم لا يمكن أن يتجاوز الإجمالي', { discount: 'أكبر من الإجمالي' });
+            }
+            // L-Q4: Q7 10% cashier limit applies to MANUAL discount only
+            if (req.user.role === 'cashier' && exceedsCashierDiscountLimit(afterLoyalty, discount)) {
+              throw new HttpError(403, 'DISCOUNT_LIMIT_EXCEEDED', 'الخصم يتجاوز حد الكاشير المسموح (10%)');
+            }
+            total = Math.max(0, subMoney(subMoney(afterLoyalty, discount), pointsRedeemValue));
+          } else {
+            if (rawDiscountValue !== null) {
+              discount = computeDiscountAmount(subtotal, discountType, rawDiscountValue);
+            }
+            discount = roundMoney(addMoney(discount, lineDiscounts));
+            if (discount > subtotal) {
+              throw new HttpError(422, 'VALIDATION', 'الخصم لا يمكن أن يتجاوز الإجمالي', { discount: 'أكبر من الإجمالي' });
+            }
+            // Q7: Cashier manual discount capped at 10% of subtotal; higher requires admin/manager.
+            if (req.user.role === 'cashier' && exceedsCashierDiscountLimit(subtotal, discount)) {
+              throw new HttpError(403, 'DISCOUNT_LIMIT_EXCEEDED', 'الخصم يتجاوز حد الكاشير المسموح (10%)');
+            }
+            total = Math.max(0, subMoney(subtotal, discount));
           }
-          // Q7: Cashier manual discount capped at 10% of subtotal; higher requires admin/manager.
-          if (req.user.role === 'cashier' && exceedsCashierDiscountLimit(subtotal, discount)) {
-            throw new HttpError(403, 'DISCOUNT_LIMIT_EXCEEDED', 'الخصم يتجاوز حد الكاشير المسموح (10%)');
-          }
+
           const sRes = await tx.query('SELECT data FROM app_settings WHERE id=1');
           const settings = parseJson(sRes.rows[0]?.data, {});
           salesWarehouseId = settings.salesWarehouseId || null;
-          const taxableBase = Math.max(0, subMoney(subtotal, discount));
           // Q3: tax and service charge are disabled across POS & dine-in.
           tax = 0;
           serviceCharge = 0;
-          total = taxableBase;
         }
 
         const dateStr = businessDate(createdAt);
@@ -509,15 +586,19 @@ router.post('/', async (req, res, next) => {
                id, order_number, items, subtotal, discount, tax, service_charge, total,
                payment_method, amount_received, change_amount, customer_id, customer_name,
                type, status, table_id, table_name, created_at, completed_at, shift_id,
-               performed_by, cost_total, business_date, source, kitchen_status, call_number, discount_reason, updated_at
+               performed_by, cost_total, business_date, source, kitchen_status, call_number, discount_reason,
+               loyalty_discount, points_redeemed, points_redeem_value, points_earned, loyalty_applied, loyalty_mismatch,
+               updated_at
              ) VALUES (
-               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'completed',$15,$16,$17,$18,$19,$20,$21,$22,$23,'pending',$24,$25,NOW()
+               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'completed',$15,$16,$17,$18,$19,$20,$21,$22,$23,'pending',$24,$25,
+               $26,$27,$28,$29,$30,$31,NOW()
              )`,
             [
               id, orderNumber, JSON.stringify(orderItems), subtotal, discount, tax, serviceCharge, total,
               paymentMethod, amountReceived, changeAmount, customerId || null, customerRow?.name || d.customerName || null,
               orderType, tableId, tableName, createdAt, createdAt, shiftId,
               JSON.stringify(performedBy), costTotal, dateStr, source, callNumber, discountReason,
+              loyaltyDiscount, pointsRedeemed, pointsRedeemValue, pointsEarned, JSON.stringify(loyaltyApplied), loyaltyMismatch,
             ]
           );
         } catch (err) {
@@ -525,6 +606,34 @@ router.post('/', async (req, res, next) => {
             throw new HttpError(409, 'ORDER_NUMBER_CONFLICT', 'رقم الفاتورة مستخدم بالفعل');
           }
           throw err;
+        }
+
+        // Batch L: Append-only loyalty_ledger + update customer counters inside same transaction
+        if (customerRow) {
+          let runningPts = Number(customerRow.points_balance || 0);
+          if (loyaltyOn && pointsRedeemed > 0) {
+            runningPts -= pointsRedeemed;
+            await tx.query(
+              `INSERT INTO loyalty_ledger (id, customer_id, sale_id, type, points, balance_after, reason, user_id, created_at)
+               VALUES ($1,$2,$3,'redeem',$4,$5,$6,$7,$8)`,
+              [`ll-red-${id}`, customerRow.id, id, -pointsRedeemed, runningPts, `استبدال نقاط فاتورة ${orderNumber}`, req.user.id, createdAt]
+            );
+          }
+          if (loyaltyOn && pointsEarned > 0) {
+            runningPts += pointsEarned;
+            const mainRule = loyaltyApplied[0] || null;
+            await tx.query(
+              `INSERT INTO loyalty_ledger (id, customer_id, sale_id, type, points, balance_after, rule_id, rule_version, reason, user_id, created_at)
+               VALUES ($1,$2,$3,'earn',$4,$5,$6,$7,$8,$9,$10)`,
+              [`ll-earn-${id}`, customerRow.id, id, pointsEarned, runningPts, mainRule?.id || null, mainRule?.version || null, `كسب نقاط فاتورة ${orderNumber}`, req.user.id, createdAt]
+            );
+          }
+          const nextOrdersCount = Number(customerRow.orders_count || 0) + 1;
+          const nextTotalSpent = addMoney(parseFloat(customerRow.total_spent || 0), total);
+          await tx.query(
+            'UPDATE customers SET points_balance=$2, orders_count=$3, total_spent=$4, last_order_at=$5, updated_at=NOW() WHERE id=$1',
+            [customerRow.id, runningPts, nextOrdersCount, nextTotalSpent, createdAt]
+          );
         }
 
         // Financial side-effects
@@ -591,6 +700,12 @@ router.post('/', async (req, res, next) => {
           items: orderItems,
           subtotal,
           discount,
+          loyaltyDiscount,
+          pointsRedeemed,
+          pointsRedeemValue,
+          pointsEarned,
+          loyaltyApplied,
+          loyaltyMismatch,
           tax,
           serviceCharge,
           total,
@@ -626,7 +741,7 @@ router.post('/', async (req, res, next) => {
 
 router.post('/:id/void', async (req, res, next) => {
   try {
-    await ensureD4Schema();
+    await ensureLoyaltySchema();
     const orderId = req.params.id;
     const d = req.body || {};
     const reason = requireString(d.reason, 'reason');
@@ -734,6 +849,39 @@ router.post('/:id/void', async (req, res, next) => {
 
         if (order.shift_id) {
           await recalcShiftStats(tx, order.shift_id);
+        }
+
+        // Batch L (L-Q7): Reverse loyalty points & customer counters on void inside same transaction
+        if (order.customer_id) {
+          const cRes = await tx.query('SELECT * FROM customers WHERE id=$1 FOR UPDATE', [order.customer_id]);
+          if (cRes.rows[0]) {
+            const cust = cRes.rows[0];
+            let runningPts = Number(cust.points_balance || 0);
+            const origEarned = Number(order.points_earned || 0);
+            const origRedeemed = Number(order.points_redeemed || 0);
+            if (origEarned > 0) {
+              runningPts -= origEarned;
+              await tx.query(
+                `INSERT INTO loyalty_ledger (id, customer_id, sale_id, type, points, balance_after, reason, user_id, created_at)
+                 VALUES ($1,$2,$3,'void_earn',$4,$5,$6,$7,$8)`,
+                [`ll-ve-${orderId}`, cust.id, orderId, -origEarned, runningPts, `عكس نقاط مكتسبة لإلغاء ${order.order_number || orderId}: ${reason}`, req.user.id, now]
+              );
+            }
+            if (origRedeemed > 0) {
+              runningPts += origRedeemed;
+              await tx.query(
+                `INSERT INTO loyalty_ledger (id, customer_id, sale_id, type, points, balance_after, reason, user_id, created_at)
+                 VALUES ($1,$2,$3,'void_redeem',$4,$5,$6,$7,$8)`,
+                [`ll-vr-${orderId}`, cust.id, orderId, origRedeemed, runningPts, `إرجاع نقاط مستبدلة لإلغاء ${order.order_number || orderId}: ${reason}`, req.user.id, now]
+              );
+            }
+            const nextCount = Math.max(0, Number(cust.orders_count || 0) - 1);
+            const nextSpent = Math.max(0, subMoney(parseFloat(cust.total_spent || 0), total));
+            await tx.query(
+              'UPDATE customers SET points_balance=$2, orders_count=$3, total_spent=$4, updated_at=NOW() WHERE id=$1',
+              [cust.id, runningPts, nextCount, nextSpent]
+            );
+          }
         }
 
         if (restock) {
