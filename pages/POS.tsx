@@ -484,14 +484,14 @@ const POS: React.FC = () => {
     try {
       await withTable(true, async current => {
         const hadNewCart = cart.length > 0;
-        const table = withCart(current);
+        let table = withCart(current);
         if (!table) return;
-        const after = removeFromTab(table, taken);
-        if (after.ok === false) { tabError(after.error); return; }
         if (hadNewCart) {
-          await saveTableNow(table);
+          table = await saveTableNow(table);
           clearCart();
         }
+        const after = removeFromTab(table, taken);
+        if (after.ok === false) { tabError(after.error); return; }
         let identity: { id: string; orderNumber: string };
         try {
           identity = allocateOrderIdentity();
@@ -551,13 +551,16 @@ const POS: React.FC = () => {
           addToast(ar ? 'الجهاز غير مسجل. يلزم الاتصال بالسيرفر أول مرة قبل البيع.' : 'Device not registered. Connect to server first.', 'error');
           return null;
         }
+        const itemsToBill = tableCtx && hasTab(tableCtx) ? tabLines(tableCtx) : [...billLines];
+        const billSubtotal = tableCtx && hasTab(tableCtx) ? linesTotal(itemsToBill) : subtotal;
+        const billTotal = tableCtx && hasTab(tableCtx) ? billSubtotal : total;
         const order: Order & { tableSignature?: string } = {
           id: identity.id,
           orderNumber: identity.orderNumber,
-          items: [...billLines],
-          subtotal, discount: 0, serviceCharge, tax, total,
+          items: itemsToBill,
+          subtotal: billSubtotal, discount: 0, serviceCharge, tax, total: billTotal,
           paymentMethod: method,
-          amountReceived: method === 'cash' ? (tender.received || total) : total,
+          amountReceived: method === 'cash' ? (tender.received || billTotal) : billTotal,
           changeAmount: method === 'cash' ? tender.change : 0,
           source: tableCtx ? 'table' : 'pos',
           type: orderType,
@@ -587,8 +590,7 @@ const POS: React.FC = () => {
         if (cart.length > 0 && hasTab(current)) {
           const merged = withCart(current);
           if (!merged) return;
-          await saveTableNow(merged);
-          table = merged;
+          table = await saveTableNow(merged);
         }
         const cooking = kitchenOn && table.tab?.batches.some(b => b.status === 'pending' || b.status === 'preparing');
         if (cooking && !await confirmAsync(ar ? 'فيه أصناف لسه ما خلصتش في المطبخ وهتختفي من شاشته. تقفل الحساب؟' : 'Some items are not ready yet and will leave the kitchen screen. Close the bill?')) return;

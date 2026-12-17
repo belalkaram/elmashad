@@ -131,11 +131,12 @@ router.post('/', async (req, res, next) => {
         let salesWarehouseId = null;
         const stockWarnings = [];
 
-        // Table lock, signature check & stored-tab price map (BEFORE pricing lines)
+        // Table lock, signature check & stored-tab line lookup (BEFORE pricing lines)
         let tableId = d.table?.id || d.tableId || null;
         let tableName = d.table?.name || d.tableName || null;
         let lockedTableObj = null;
-        const tabPriceMap = new Map();
+        const tabLineById = new Map();
+        const tabLinesList = [];
         if (tableId) {
           if (typeof d.table?.signature !== 'string') {
             throw new HttpError(422, 'VALIDATION', 'بصمة الطاولة مطلوبة', { 'table.signature': 'مطلوبة' });
@@ -153,10 +154,16 @@ router.post('/', async (req, res, next) => {
             throw new HttpError(409, 'TABLE_CHANGED', 'تم تعديل حساب الطاولة من جهاز آخر');
           }
           if (hasTab(lockedTableObj)) {
-            for (const tl of tabLines(lockedTableObj)) {
-              const tlAddons = (tl.selectedAddons || []).map(a => a.id).sort().join(',');
-              const key = `${tl.menuItemId || tl.id}|${tl.selectedVariant?.id || ''}|${tlAddons}`;
-              tabPriceMap.set(key, Number(tl.totalItemPrice));
+            for (const b of lockedTableObj.tab.batches || []) {
+              for (const tl of b.lines || []) {
+                const tlAddons = (tl.selectedAddons || []).map(a => a.id).sort().join(',');
+                const key = `${tl.menuItemId || tl.id}|${tl.selectedVariant?.id || ''}|${tlAddons}`;
+                const entry = { tl, key, remainingQty: Number(tl.quantity || 0) };
+                tabLinesList.push(entry);
+                if (tl.lineId) {
+                  tabLineById.set(tl.lineId, entry);
+                }
+              }
             }
           }
         }
@@ -205,20 +212,40 @@ router.post('/', async (req, res, next) => {
           let subtotalPiasters = 0;
           for (let i = 0; i < lines.length; i++) {
             const line = lines[i] || {};
-            const menuItemId = requireString(line.menuItemId || line.id, `lines[${i}].menuItemId`);
+            const requestedLineId = typeof line.lineId === 'string' && line.lineId.trim() ? line.lineId.trim() : null;
+            const quantity = requirePositiveNumber(line.quantity ?? 1, `lines[${i}].quantity`);
+
+            // B1-R3-2: If table has an open tab and lineId is provided, resolve exact stored tab line by lineId.
+            let matchedTabEntry = null;
+            if (requestedLineId && hasTab(lockedTableObj)) {
+              matchedTabEntry = tabLineById.get(requestedLineId) || null;
+              if (!matchedTabEntry || matchedTabEntry.remainingQty < quantity) {
+                throw new HttpError(409, 'TABLE_CHANGED', 'تم تعديل حساب الطاولة من جهاز آخر');
+              }
+            }
+
+            const menuItemId = requireString(
+              line.menuItemId || line.id || (matchedTabEntry ? (matchedTabEntry.tl.menuItemId || matchedTabEntry.tl.id) : ''),
+              `lines[${i}].menuItemId`
+            );
+            if (matchedTabEntry) {
+              const tabMenuId = String(matchedTabEntry.tl.menuItemId || matchedTabEntry.tl.id || '');
+              if (tabMenuId && tabMenuId !== menuItemId) {
+                throw new HttpError(422, 'VALIDATION', 'بيانات سطر الطاولة غير متطابقة', { [`lines[${i}].lineId`]: 'غير متطابق' });
+              }
+            }
             const menuRow = menuMap.get(menuItemId);
             if (!menuRow) {
               throw new HttpError(422, 'VALIDATION', `الصنف غير موجود: ${menuItemId}`, { [`lines[${i}].menuItemId`]: 'غير موجود' });
             }
-            const quantity = requirePositiveNumber(line.quantity ?? 1, `lines[${i}].quantity`);
             const variants = parseJson(menuRow.variants, []);
             const addons = parseJson(menuRow.addons, []);
 
             let serverUnitPrice = parseFloat(menuRow.base_price || 0);
             let selectedVariant = null;
-            if (line.variantId || line.selectedVariant) {
-              const vId = line.variantId || line.selectedVariant?.id;
-              const found = variants.find(v => v.id === vId);
+            const rawVariantId = line.variantId || line.selectedVariant?.id || (matchedTabEntry ? matchedTabEntry.tl.selectedVariant?.id : null);
+            if (rawVariantId) {
+              const found = variants.find(v => v.id === rawVariantId);
               if (!found) {
                 throw new HttpError(422, 'VALIDATION', 'الحجم غير صالح', { [`lines[${i}].variantId`]: 'غير صالح' });
               }
@@ -228,7 +255,11 @@ router.post('/', async (req, res, next) => {
 
             const addonIds = Array.isArray(line.addonIds)
               ? line.addonIds
-              : (Array.isArray(line.selectedAddons) ? line.selectedAddons.map(a => a?.id || a) : []);
+              : (Array.isArray(line.selectedAddons)
+                  ? line.selectedAddons.map(a => a?.id || a)
+                  : (matchedTabEntry && Array.isArray(matchedTabEntry.tl.selectedAddons)
+                      ? matchedTabEntry.tl.selectedAddons.map(a => a?.id || a)
+                      : []));
             const selectedAddons = [];
             for (const aId of addonIds) {
               const found = addons.find(a => a.id === aId);
@@ -241,10 +272,35 @@ router.post('/', async (req, res, next) => {
 
             const lineTabKey = `${menuItemId}|${selectedVariant?.id || ''}|${addonIds.slice().sort().join(',')}`;
             let effectiveUnitPrice = serverUnitPrice;
-            if (tabPriceMap.has(lineTabKey)) {
-              // B1-R2-5: open table items use stored server tab price
-              effectiveUnitPrice = roundMoney(tabPriceMap.get(lineTabKey));
-            } else if (line.unitPriceShown !== undefined && line.unitPriceShown !== null) {
+            let resolvedLineId = null;
+
+            if (matchedTabEntry) {
+              // B1-R2-5 & B1-R3-2: exact price from the stored tab line identified by lineId
+              effectiveUnitPrice = roundMoney(Number(matchedTabEntry.tl.totalItemPrice));
+              matchedTabEntry.remainingQty -= quantity;
+              resolvedLineId = matchedTabEntry.tl.lineId;
+            } else if (!requestedLineId && tabLinesList.length > 0) {
+              // Legacy compatibility when lineId is omitted: match an unconsumed stored tab line sequentially
+              const shownPiasters = (line.unitPriceShown !== undefined && line.unitPriceShown !== null)
+                ? toPiasters(Number(line.unitPriceShown))
+                : null;
+              let legacyEntry = null;
+              if (shownPiasters !== null) {
+                legacyEntry = tabLinesList.find(
+                  e => e.key === lineTabKey && e.remainingQty >= quantity && toPiasters(Number(e.tl.totalItemPrice)) === shownPiasters
+                ) || null;
+              }
+              if (!legacyEntry) {
+                legacyEntry = tabLinesList.find(e => e.key === lineTabKey && e.remainingQty >= quantity) || null;
+              }
+              if (legacyEntry) {
+                effectiveUnitPrice = roundMoney(Number(legacyEntry.tl.totalItemPrice));
+                legacyEntry.remainingQty -= quantity;
+                resolvedLineId = legacyEntry.tl.lineId || null;
+              }
+            }
+
+            if (!resolvedLineId && !matchedTabEntry && line.unitPriceShown !== undefined && line.unitPriceShown !== null) {
               const shown = Number(line.unitPriceShown);
               if (toPiasters(shown) !== toPiasters(serverUnitPrice)) {
                 if (!isOfflineLate) {
@@ -275,6 +331,7 @@ router.post('/', async (req, res, next) => {
 
             orderItems.push({
               id: line.id || `${menuItemId}-${i}`,
+              ...(resolvedLineId ? { lineId: resolvedLineId } : {}),
               menuItemId,
               nameAr: menuRow.name_ar,
               nameEn: menuRow.name_en,

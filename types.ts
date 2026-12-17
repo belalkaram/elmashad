@@ -52,6 +52,8 @@ export interface MenuItem {
 }
 
 export interface CartItem extends MenuItem {
+  lineId?: string;
+  lineIds?: Array<{ lineId: string; quantity: number }>;
   quantity: number;
   notes?: string;
   selectedVariant?: ProductVariant;

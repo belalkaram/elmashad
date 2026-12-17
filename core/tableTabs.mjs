@@ -15,8 +15,27 @@ export const mergeLines = lines => {
   const out = new Map();
   for (const l of lines) {
     if (!(l.quantity > 0)) continue;
-    const seen = out.get(lineKey(l));
-    out.set(lineKey(l), seen ? { ...seen, quantity: seen.quantity + l.quantity } : { ...l });
+    const k = lineKey(l);
+    const seen = out.get(k);
+    const incomingParts = Array.isArray(l.lineIds) && l.lineIds.length > 0
+      ? l.lineIds.map(p => ({ lineId: p.lineId, quantity: p.quantity }))
+      : (l.lineId ? [{ lineId: l.lineId, quantity: l.quantity }] : []);
+    if (seen) {
+      const prevParts = Array.isArray(seen.lineIds) && seen.lineIds.length > 0
+        ? seen.lineIds
+        : (seen.lineId ? [{ lineId: seen.lineId, quantity: seen.quantity }] : []);
+      const combinedParts = [...prevParts, ...incomingParts];
+      out.set(k, {
+        ...seen,
+        quantity: seen.quantity + l.quantity,
+        ...(combinedParts.length > 0 ? { lineId: combinedParts[0].lineId, lineIds: combinedParts } : {}),
+      });
+    } else {
+      out.set(k, {
+        ...l,
+        ...(incomingParts.length > 1 ? { lineId: incomingParts[0].lineId, lineIds: incomingParts } : {}),
+      });
+    }
   }
   return [...out.values()];
 };
@@ -32,7 +51,11 @@ export const tabSignature = t =>
   (t?.tab?.batches ?? []).map(b => `${b.id}:${(b.lines ?? []).map(l => `${lineKey(l)}x${l.quantity}`).join(';')}`).join('/');
 
 export const sendToTable = (t, lines, now, batchId) => {
-  const clean = mergeLines(lines).map(slim);
+  const clean = mergeLines(lines).map((l, idx) => {
+    const base = slim(l);
+    delete base.lineIds;
+    return { ...base, lineId: base.lineId || `${batchId}:${idx}` };
+  });
   if (clean.length === 0) return fail('empty');
   const tab = t.tab ?? { openedAt: now, batches: [] };
   return ok({ ...t, status: 'occupied', tab: { ...tab, batches: [...tab.batches, { id: batchId, sentAt: now, lines: clean, status: 'pending' }] } });
@@ -93,24 +116,40 @@ export const billedLineKey = l => {
 
 export const removeBilledLinesFromTab = (t, billedItems) => {
   if (!t?.tab) return fail('no_tab');
-  const need = new Map();
+  const needById = new Map();
+  const needByKey = new Map();
   for (const l of billedItems || []) {
     if (!(l.quantity > 0)) continue;
-    const k = billedLineKey(l);
-    need.set(k, (need.get(k) ?? 0) + l.quantity);
+    if (l.lineId) {
+      needById.set(l.lineId, (needById.get(l.lineId) ?? 0) + l.quantity);
+    } else {
+      const k = billedLineKey(l);
+      needByKey.set(k, (needByKey.get(k) ?? 0) + l.quantity);
+    }
   }
   const batches = [];
   for (const b of t.tab.batches ?? []) {
     const lines = [];
     for (const l of b.lines ?? []) {
-      const k = billedLineKey(l);
-      const used = Math.min(need.get(k) ?? 0, l.quantity);
-      if (used > 0) need.set(k, need.get(k) - used);
-      if (l.quantity > used) lines.push({ ...l, quantity: l.quantity - used });
+      let rem = l.quantity;
+      if (l.lineId && needById.has(l.lineId)) {
+        const used = Math.min(needById.get(l.lineId), rem);
+        needById.set(l.lineId, needById.get(l.lineId) - used);
+        rem -= used;
+      }
+      if (rem > 0 && needByKey.size > 0) {
+        const k = billedLineKey(l);
+        const used = Math.min(needByKey.get(k) ?? 0, rem);
+        if (used > 0) needByKey.set(k, needByKey.get(k) - used);
+        rem -= used;
+      }
+      if (rem > 0) lines.push({ ...l, quantity: rem });
     }
     if (lines.length) batches.push({ ...b, lines });
   }
-  if ([...need.values()].some(n => n > 0)) return fail('not_on_table');
+  if ([...needById.values()].some(n => n > 0) || [...needByKey.values()].some(n => n > 0)) {
+    return fail('not_on_table');
+  }
   return ok(batches.length ? { ...t, status: 'occupied', tab: { ...t.tab, batches } } : freeTable(t));
 };
 

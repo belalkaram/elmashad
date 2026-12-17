@@ -25,14 +25,37 @@ export function buildSalePayloadFromOrder(order, activeShiftId = '') {
     orderNumber: order.orderNumber || order.id,
     createdAt: order.createdAt || new Date().toISOString(),
     source: order.source || 'pos',
-    lines: (order.items || []).map(it => ({
-      menuItemId: it.menuItemId || it.id,
-      variantId: it.selectedVariant?.id,
-      addonIds: (it.selectedAddons || []).map(a => a.id),
-      quantity: it.quantity || 1,
-      note: it.notes,
-      unitPriceShown: round2(it.totalItemPrice ?? it.basePrice ?? 0),
-    })),
+    lines: (order.items || []).flatMap(it => {
+      const baseLine = {
+        menuItemId: it.menuItemId || it.id,
+        variantId: it.selectedVariant?.id,
+        addonIds: (it.selectedAddons || []).map(a => a.id),
+        note: it.notes,
+        unitPriceShown: round2(it.totalItemPrice ?? it.basePrice ?? 0),
+      };
+      const totalQty = it.quantity || 1;
+      if (Array.isArray(it.lineIds) && it.lineIds.length > 0) {
+        const expanded = [];
+        let left = totalQty;
+        for (const part of it.lineIds) {
+          if (left <= 0) break;
+          const take = Math.min(left, Number(part.quantity || 0));
+          if (take > 0) {
+            expanded.push({ ...baseLine, lineId: part.lineId, quantity: take });
+            left -= take;
+          }
+        }
+        if (left > 0) {
+          expanded.push({ ...baseLine, quantity: left });
+        }
+        return expanded;
+      }
+      return [{
+        ...baseLine,
+        ...(it.lineId ? { lineId: it.lineId } : {}),
+        quantity: totalQty,
+      }];
+    }),
     payment: {
       method: order.paymentMethod || 'cash',
       received: order.amountReceived,

@@ -47,6 +47,51 @@ async function migrateDineInOrderType() {
   });
 }
 
+async function migrateTableTabLineIds() {
+  await ensureColumns('tables', { tab: 'JSONB' });
+  await withTransaction(async tx => {
+    const done = await tx.query("SELECT 1 FROM schema_migrations WHERE key='table_tab_line_ids'");
+    if (done.rows.length > 0) return;
+    const { rows } = await tx.query('SELECT id, tab FROM tables WHERE tab IS NOT NULL');
+    for (const row of rows) {
+      let tab = row.tab;
+      if (typeof tab === 'string') {
+        try { tab = JSON.parse(tab); } catch { tab = null; }
+      }
+      if (!tab || !Array.isArray(tab.batches)) continue;
+      let changed = false;
+      const used = new Set();
+      for (let bi = 0; bi < tab.batches.length; bi++) {
+        const b = tab.batches[bi];
+        if (!b || !Array.isArray(b.lines)) continue;
+        const batchId = b.id || `b-${bi}`;
+        for (let li = 0; li < b.lines.length; li++) {
+          const l = b.lines[li];
+          if (!l || typeof l !== 'object') continue;
+          if (!l.lineId || typeof l.lineId !== 'string' || used.has(l.lineId)) {
+            let candidate = `${batchId}:${li}`;
+            let suffix = 0;
+            while (used.has(candidate)) {
+              suffix += 1;
+              candidate = `${batchId}:${li}:${suffix}`;
+            }
+            l.lineId = candidate;
+            changed = true;
+          }
+          used.add(l.lineId);
+        }
+      }
+      if (changed) {
+        await tx.query('UPDATE tables SET tab=$2, updated_at=NOW() WHERE id=$1', [row.id, JSON.stringify(tab)]);
+      }
+    }
+    await tx.query(
+      "INSERT INTO schema_migrations (key, applied_at, meta) VALUES ('table_tab_line_ids', $1, '{}') ON CONFLICT (key) DO NOTHING",
+      [new Date().toISOString()]
+    );
+  });
+}
+
 async function ensureD3Schema() {
   if (!readyPromise) {
     readyPromise = (async () => {
@@ -119,6 +164,7 @@ async function ensureD3Schema() {
       await migrateQ3ZeroTaxService();
       await migrateDineInOrderType();
       await migrateLegacyOpenShifts();
+      await migrateTableTabLineIds();
       await ensureRequestLog();
     })().catch(err => {
       readyPromise = null;

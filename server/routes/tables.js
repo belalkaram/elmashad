@@ -4,8 +4,13 @@ const { query, withTransaction } = require('../db');
 const { ensureColumns } = require('../columns');
 const { HttpError } = require('../lib/authCore');
 const { roundMoney } = require('../lib/money');
+const { ensureD3Schema } = require('../lib/d3Schema');
 
-router.use((_req, _res, next) => { ensureColumns('tables', { tab: 'JSONB' }).then(() => next(), next); });
+router.use((_req, _res, next) => {
+  ensureColumns('tables', { tab: 'JSONB' })
+    .then(() => ensureD3Schema())
+    .then(() => next(), next);
+});
 
 const parseJson = (v, fallback) => {
   if (v == null) return fallback;

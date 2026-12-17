@@ -88,6 +88,7 @@ export interface SaleRequestPayload {
   createdAt?: string;
   source: 'pos' | 'table' | 'split' | 'gaming';
   lines?: Array<{
+    lineId?: string;
     menuItemId: string;
     variantId?: string;
     addonIds?: string[];

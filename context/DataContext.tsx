@@ -660,12 +660,31 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     tablesRef.current = tablesRef.current.map(x => x.id === t.id ? t : x);
     setTables(tablesRef.current);
     tableWrites.current += 1;
+    let savedTable = t;
     try {
-      await writeAndSync('tables', 'tables', 'update', t);
+      await idbPut('tables', t);
+      if (isOnline()) {
+        try {
+          const fromServer = await api.tables.update(t);
+          if (fromServer && fromServer.id) {
+            savedTable = fromServer;
+            tablesRef.current = tablesRef.current.map(x => x.id === savedTable.id ? savedTable : x);
+            setTables(tablesRef.current);
+            await idbPut('tables', savedTable);
+          }
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401 && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('cafe:auth-required'));
+          }
+          await queueOperation('tables', 'update', t, { skipImmediateSync: err instanceof ApiError && err.status === 401 });
+        }
+      } else {
+        await queueOperation('tables', 'update', t);
+      }
     } finally {
       tableWrites.current -= 1;
     }
-    return t;
+    return savedTable;
   }, []);
   const refreshTables = useCallback(async () => {
     const version = () => `${tableWrites.current}|${tablesRef.current.map(t => t.id + t.status + tabSignature(t))}`;
