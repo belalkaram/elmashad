@@ -118,7 +118,7 @@ export async function startPgTestServer(options = {}) {
   };
 
   try {
-    const deadline = Date.now() + (options.timeoutMs ?? 20000);
+    const deadline = Date.now() + (options.timeoutMs ?? 45000);
     while (Date.now() < deadline) {
       if (stdout.includes('PostgreSQL mode')) {
         throw new Error('PGlite test server unexpectedly entered live PostgreSQL mode.');

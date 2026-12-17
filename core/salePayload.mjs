@@ -193,3 +193,25 @@ export function calcGamingSessionCharge(startTime, endTime, hourlyRate) {
   const totalAmount = round2((durationMinutes / 60) * Number(hourlyRate || 0));
   return { durationMinutes, totalAmount };
 }
+
+/** B1-R3-5: Tables with a queued sale waiting for sync must not be paid again until synced. */
+export function getPendingSyncTableIds(queuedItems = []) {
+  const ids = new Set();
+  for (const q of Array.isArray(queuedItems) ? queuedItems : []) {
+    if (!q || (q.entity !== 'sales' && q.entity !== 'orders') || q.operation !== 'create') continue;
+    const tid = q.data?.table?.id || q.data?.tableId;
+    if (tid) ids.add(String(tid));
+  }
+  return ids;
+}
+
+/** B1-R3-5 / B1-R3-6: Returns false if the table has a pending queued sale waiting for sync. */
+export function canPayTable(tableId, pendingSyncTableIds) {
+  if (!tableId || !pendingSyncTableIds) return true;
+  return !pendingSyncTableIds.has(String(tableId));
+}
+
+/** B1-R2-1 / B1-R3-6: Only show full-screen loading on the very first load, never on background refreshes. */
+export function shouldShowLoadingScreen(hasLoadedOnce) {
+  return !hasLoadedOnce;
+}

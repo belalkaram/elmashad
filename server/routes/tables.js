@@ -93,27 +93,38 @@ async function sanitizeAndPriceTab(tx, incomingTab, existingLineMap) {
         : [];
 
       const prev = existingLineMap?.get(lineId);
+      let remainingNewQty = qty;
       if (prev) {
         const prevMenuId = String(prev.menuItemId || prev.id || '');
         const prevVariantId = prev.selectedVariant?.id ? String(prev.selectedVariant.id) : '';
         const prevAddonIds = Array.isArray(prev.selectedAddons)
           ? prev.selectedAddons.map(a => String(a?.id || a || '')).filter(Boolean).sort()
           : [];
+        const prevQty = Number(prev.quantity || 0);
         if (
           prevMenuId === menuItemId &&
           prevVariantId === incomingVariantId &&
           prevAddonIds.join(',') === incomingAddonIds.join(',')
         ) {
-          sanitizedLines.push({
-            ...prev,
-            id: prevMenuId,
-            menuItemId: prevMenuId,
-            lineId,
-            quantity: qty,
-            notes: typeof l.notes === 'string' ? l.notes.slice(0, 300) : (prev.notes || ''),
-            image: '',
-          });
-          continue;
+          // B1-R4-1: Keep original quantity (up to prevQty) at stored price; any increase is priced at current menu price as a new line
+          const keptQty = Math.min(qty, prevQty);
+          if (keptQty > 0) {
+            sanitizedLines.push({
+              ...prev,
+              id: prevMenuId,
+              menuItemId: prevMenuId,
+              lineId,
+              quantity: keptQty,
+              notes: typeof l.notes === 'string' ? l.notes.slice(0, 300) : (prev.notes || ''),
+              image: '',
+            });
+          }
+          remainingNewQty = qty - keptQty;
+          if (remainingNewQty <= 0) {
+            continue;
+          }
+          lineId = `${lineId}:add:${crypto.randomUUID().slice(0, 8)}`;
+          usedLineIds.add(lineId);
         }
       }
 
@@ -154,7 +165,7 @@ async function sanitizeAndPriceTab(tx, incomingTab, existingLineMap) {
         categoryId: menuRow.category_id || '',
         available: Boolean(menuRow.available),
         image: '',
-        quantity: qty,
+        quantity: remainingNewQty,
         ...(selectedVariant ? { selectedVariant } : {}),
         selectedAddons,
         notes: typeof l.notes === 'string' ? l.notes.slice(0, 300) : '',
@@ -213,8 +224,9 @@ router.put('/:id', async (req, res, next) => {
       );
       // Only a client that knows about open bills sends this key, so an older one can never wipe a bill.
       if ('tab' in req.body) {
-        const { rows: openRows } = await tx.query('SELECT id, tab FROM tables WHERE tab IS NOT NULL');
-        const existingLineMap = collectExistingTabLines([...existingRows, ...openRows]);
+        // B1-R4-1: Only lines already stored on THIS table may keep their stored price;
+        // copying a lineId from another table cannot inherit its old price.
+        const existingLineMap = collectExistingTabLines(existingRows);
         const pricedTab = await sanitizeAndPriceTab(tx, req.body.tab, existingLineMap);
         await tx.query(
           'UPDATE tables SET tab=$2, updated_at=NOW() WHERE id=$1',
@@ -225,6 +237,47 @@ router.put('/:id', async (req, res, next) => {
       return rows[0] ? toClient(rows[0]) : { ...req.body, id: req.params.id };
     });
     res.json(saved);
+  } catch (e) { next(e); }
+});
+
+router.post('/transfer', async (req, res, next) => {
+  try {
+    const { fromId, toId, mode = 'transfer' } = req.body || {};
+    if (!fromId || !toId || fromId === toId) {
+      throw new HttpError(422, 'VALIDATION', 'يجب اختيار طاولتين مختلفتين');
+    }
+    if (mode !== 'transfer' && mode !== 'merge') {
+      throw new HttpError(422, 'VALIDATION', 'نوع العملية غير صالح');
+    }
+    const result = await withTransaction(async tx => {
+      const sortedIds = [String(fromId), String(toId)].sort();
+      const locked = new Map();
+      for (const tid of sortedIds) {
+        const { rows } = await tx.query('SELECT * FROM tables WHERE id=$1 FOR UPDATE', [tid]);
+        if (!rows[0]) throw new HttpError(422, 'VALIDATION', 'الطاولة غير موجودة');
+        locked.set(tid, toClient(rows[0]));
+      }
+      const from = locked.get(String(fromId));
+      const to = locked.get(String(toId));
+      const fromHasTab = Boolean(from.tab?.batches?.some(b => (b.lines || []).length > 0));
+      const toHasTab = Boolean(to.tab?.batches?.some(b => (b.lines || []).length > 0));
+      if (!fromHasTab) throw new HttpError(409, 'NO_TAB', 'لا يوجد حساب مفتوح على الطاولة المصدر');
+      if (mode === 'transfer' && (to.status === 'occupied' || toHasTab)) {
+        throw new HttpError(409, 'TARGET_BUSY', 'الطاولة المختارة مشغولة');
+      }
+      const nextToTab = mode === 'merge' && toHasTab
+        ? {
+            openedAt: (to.tab.openedAt <= from.tab.openedAt) ? to.tab.openedAt : from.tab.openedAt,
+            batches: [...(to.tab.batches || []), ...(from.tab.batches || [])],
+          }
+        : from.tab;
+      await tx.query("UPDATE tables SET status='available', tab=NULL, updated_at=NOW() WHERE id=$1", [from.id]);
+      await tx.query("UPDATE tables SET status='occupied', tab=$2, updated_at=NOW() WHERE id=$1", [to.id, JSON.stringify(nextToTab)]);
+      const { rows: fRows } = await tx.query('SELECT * FROM tables WHERE id=$1', [from.id]);
+      const { rows: tRows } = await tx.query('SELECT * FROM tables WHERE id=$1', [to.id]);
+      return { from: toClient(fRows[0]), to: toClient(tRows[0]) };
+    });
+    res.json(result);
   } catch (e) { next(e); }
 });
 

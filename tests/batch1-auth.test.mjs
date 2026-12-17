@@ -122,6 +122,7 @@ const CASHIER_ALLOWED_ROUTES = new Set([
   'GET /api/inventory',
   'POST /api/tables',
   'PUT /api/tables/:id',
+  'POST /api/tables/transfer',
 ]);
 
 function materializePath(p) {

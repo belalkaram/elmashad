@@ -21,3 +21,6 @@ export function calcGamingSessionCharge(
   endTime: string | Date | undefined,
   hourlyRate: number
 ): { durationMinutes: number; totalAmount: number };
+export function getPendingSyncTableIds(queuedItems?: any[]): Set<string>;
+export function canPayTable(tableId: string | undefined | null, pendingSyncTableIds?: Set<string> | null): boolean;
+export function shouldShowLoadingScreen(hasLoadedOnce: boolean): boolean;

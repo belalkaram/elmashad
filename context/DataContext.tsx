@@ -12,7 +12,13 @@ import {
   idbPut, idbDelete, idbGetAll, idbClear
 } from '../services/offlineDB';
 import { tabSignature } from '../features/pos/tableTabs';
-import { buildSalePayloadFromOrder, mergeServerAndQueuedOrders, filterOrdersForRole } from '../core/salePayload.mjs';
+import {
+  buildSalePayloadFromOrder,
+  mergeServerAndQueuedOrders,
+  filterOrdersForRole,
+  getPendingSyncTableIds,
+  shouldShowLoadingScreen,
+} from '../core/salePayload.mjs';
 import {
   getSyncStatus, queueOperation, processSyncQueue, initSyncService, onSyncStatusChange, SyncStatus,
   hasPendingOrReviewForRecord, getSyncQueueItems, reassignOrderNumberAndRetry, dismissQueueItem, dismissQueuedTreasuryForOrder
@@ -154,6 +160,7 @@ interface DataContextType {
 
   syncStatus: SyncStatus;
   unsyncedOrdersMap: Record<string, 'pending' | 'needs_review'>;
+  pendingSyncTableIds: Set<string>;
   retryOrderWithNewNumber: (queueItemId: string) => Promise<void>;
   dismissFailedOrder: (queueItemId: string, orderId: string) => Promise<void>;
   isLoading: boolean;
@@ -273,6 +280,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     online: navigator.onLine, syncing: false, pendingCount: 0, needsReviewCount: 0, lastSyncAt: null, error: null
   });
   const [unsyncedOrdersMap, setUnsyncedOrdersMap] = useState<Record<string, 'pending' | 'needs_review'>>({});
+  const [pendingSyncTableIds, setPendingSyncTableIds] = useState<Set<string>>(() => new Set());
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
@@ -330,6 +338,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           }
         }
         setUnsyncedOrdersMap(nextMap);
+        setPendingSyncTableIds(getPendingSyncTableIds(items));
       });
     });
     return unsub;
@@ -382,6 +391,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             idbGetAll<Order>('orders').catch(() => [] as Order[]),
           ]);
           const mergedOrders = mergeServerAndQueuedOrders(ords, queuedItems, localIdbOrders, menu);
+          setPendingSyncTableIds(getPendingSyncTableIds(queuedItems));
           const queuedOrders = mergedOrders.filter(o => !ords.some(so => so.id === o.id));
 
           const openShiftData = shfts.find(s => s.status === 'open' && (!userId || s.userId === userId)) || null;
@@ -983,7 +993,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       notifications, addNotification, markAsRead, clearNotifications,
       activeShift, shiftHistory, openShift, closeShift, recordCashExpense,
       gamingDevices, setGamingDevices, gamingSessions, setGamingSessions,
-      syncStatus, unsyncedOrdersMap, retryOrderWithNewNumber, dismissFailedOrder,
+      syncStatus, unsyncedOrdersMap, pendingSyncTableIds, retryOrderWithNewNumber, dismissFailedOrder,
       isLoading, loadError, isUsingOfflineData, refreshData,
       restoreData,
     }}>

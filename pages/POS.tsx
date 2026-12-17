@@ -34,7 +34,7 @@ import {
 } from '../features/pos/tableTabs';
 import { SplitBillModal, TablePickModal } from '../features/pos/TableBillModals';
 import { ORDER_TYPES } from '../utils/orderType';
-import { requiresShiftToSell } from '../core/salePayload.mjs';
+import { requiresShiftToSell, canPayTable } from '../core/salePayload.mjs';
 
 const NEW_ORDER_BEEP_KEY = 'elmashad-last-qr-order-beep';
 
@@ -51,7 +51,7 @@ const CATEGORY_COLORS = [
 ];
 
 const POS: React.FC = () => {
-  const { menuItems, addOrder, categories, settings, nextOrderPreview, customers, addCustomer, activeShift, openShift, closeShift, customerOrders, refreshCustomerOrders, tables, updateTable, saveTableNow, applyTableLocally, refreshTables, refreshData } = useData();
+  const { menuItems, addOrder, categories, settings, nextOrderPreview, customers, addCustomer, activeShift, openShift, closeShift, customerOrders, refreshCustomerOrders, tables, pendingSyncTableIds, updateTable, saveTableNow, applyTableLocally, refreshTables, refreshData } = useData();
   const { t, language, setLanguage } = useLanguage();
   const ar = language === 'ar';
   const { user, userRole, logout } = useAuth();
@@ -86,6 +86,7 @@ const POS: React.FC = () => {
   const [selectedTableId, setSelectedTableId] = useState('');
   const [tableModal, setTableModal] = useState<'split' | 'merge' | 'transfer' | null>(null);
   const selectedTable = orderType === 'dine-in' ? tables.find(tb => tb.id === selectedTableId) : undefined;
+  const isTablePendingSync = Boolean(selectedTable && !canPayTable(selectedTable.id, pendingSyncTableIds));
   const onTable = useMemo(() => tabLines(selectedTable), [selectedTable]);
   // The bill being paid: what is already on the table plus what is still in the cart.
   const billLines = useMemo(() => (onTable.length ? mergeLines([...onTable, ...cart]) : cart), [onTable, cart]);
@@ -478,6 +479,10 @@ const POS: React.FC = () => {
   /** Pay the picked part of the table's bill as its own invoice; the rest stays on the table. */
   const paySplit = async (method: Order['paymentMethod'], taken: CartItem[]) => {
     if (checkoutLockRef.current) return;
+    if (isTablePendingSync) {
+      addToast(ar ? 'هذه الطاولة مستنية مزامنة بيعة سابقة، لا يمكن دفعها الآن' : 'This table has a sale pending sync and cannot be paid yet', 'error');
+      return;
+    }
     if (requiresShiftToSell(activeShift)) { setTableModal(null); setShowShiftModal(true); return; }
     checkoutLockRef.current = true;
     setIsSubmittingOrder(true);
@@ -536,6 +541,7 @@ const POS: React.FC = () => {
     if (requiresShiftToSell(activeShift)) { setShowShiftModal(true); return; }
     if (billLines.length === 0) return;
     if (orderType === 'dine-in' && !selectedTable) { addToast(ar ? 'اختر الطاولة أولاً' : 'Select a table first', 'error'); return; }
+    if (isTablePendingSync) { addToast(ar ? 'هذه الطاولة مستنية مزامنة بيعة سابقة، لا يمكن دفعها الآن' : 'This table has a sale pending sync and cannot be paid yet', 'error'); return; }
     if (orderType === 'customer' && !selectedCustomerName) { addToast('يرجى اختيار أو إدخال اسم العميل', 'error'); return; }
     if (method === 'credit' && !selectedCustomerId) { addToast(ar ? 'اختر العميل أولاً للبيع الآجل' : 'Select a customer first for credit sale', 'error'); return; }
     if (method === 'cash' && tender.shortfall > 0) { addToast(ar ? `المبلغ المستلم ناقص ${tender.shortfall.toFixed(2)}` : `Received amount is short by ${tender.shortfall.toFixed(2)}`, 'error'); return; }
@@ -971,10 +977,16 @@ const POS: React.FC = () => {
           </>
         )}
 
+        {isTablePendingSync && (
+          <div className="mb-2 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-400 text-xs font-black text-center">
+            {ar ? 'مستنية مزامنة — الدفع مقفول لحين وصول البيعة السابقة' : 'Pending sync — payment locked until previous sale syncs'}
+          </div>
+        )}
+
         <div className="pos-row">
-          {canCash && <button className="pos-pay cash" disabled={isSubmittingOrder || billLines.length === 0 || tender.shortfall > 0} onClick={() => void finalizeOrder('cash')}><Coins size={20} /> {ar ? 'نقدي F1' : 'Cash F1'}</button>}
-          {canInstapay && <button className="pos-pay instapay" disabled={isSubmittingOrder || billLines.length === 0} onClick={() => void finalizeOrder('instapay')}><Smartphone size={18} /> InstaPay</button>}
-          {canCredit && <button className="pos-pay credit" disabled={isSubmittingOrder || billLines.length === 0 || !selectedCustomerId} onClick={() => void finalizeOrder('credit')}><Banknote size={18} /> {ar ? 'آجل' : 'Credit'}</button>}
+          {canCash && <button className="pos-pay cash" disabled={isSubmittingOrder || isTablePendingSync || billLines.length === 0 || tender.shortfall > 0} onClick={() => void finalizeOrder('cash')}><Coins size={20} /> {ar ? 'نقدي F1' : 'Cash F1'}</button>}
+          {canInstapay && <button className="pos-pay instapay" disabled={isSubmittingOrder || isTablePendingSync || billLines.length === 0} onClick={() => void finalizeOrder('instapay')}><Smartphone size={18} /> InstaPay</button>}
+          {canCredit && <button className="pos-pay credit" disabled={isSubmittingOrder || isTablePendingSync || billLines.length === 0 || !selectedCustomerId} onClick={() => void finalizeOrder('credit')}><Banknote size={18} /> {ar ? 'آجل' : 'Credit'}</button>}
         </div>
       </aside>
 

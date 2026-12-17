@@ -300,6 +300,7 @@ export async function processQueueItems(items, executor, store, authCtx = null) 
       liveItem.ownerUserId &&
       authCtx?.userId &&
       authCtx?.role !== 'admin' &&
+      authCtx?.role !== 'manager' &&
       liveItem.ownerUserId !== authCtx.userId
     ) {
       blockedKeys.add(key);
