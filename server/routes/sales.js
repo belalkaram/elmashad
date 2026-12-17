@@ -12,6 +12,7 @@ const { lockInventoryItems, applyStockDelta, roundQty4 } = require('../lib/stock
 const { hasTab, tabSignature, tabLines, removeBilledLinesFromTab } = require('../../core/tableTabs.mjs');
 const { calcGamingSessionCharge } = require('../../core/salePayload.mjs');
 const { businessDate } = require('../../core/businessDate.mjs');
+const { computeDiscountAmount, exceedsCashierDiscountLimit } = require('../../core/discounts.mjs');
 
 const parseJson = (v, fallback) => {
   if (v == null) return fallback;
@@ -119,10 +120,13 @@ router.post('/', async (req, res, next) => {
         if (!Number.isFinite(rawDiscount) || rawDiscount < 0) {
           throw new HttpError(422, 'VALIDATION', 'الخصم غير صالح', { discount: 'غير صالح' });
         }
-        let discount = roundMoney(rawDiscount);
-        if (discount > 0 && req.user.role === 'cashier') {
-          throw new HttpError(403, 'FORBIDDEN', 'الخصم غير مسموح للكاشير');
+        const discountType = d.discountType === 'percent' ? 'percent' : 'fixed';
+        const rawDiscountValue = d.discountValue !== undefined && d.discountValue !== null ? Number(d.discountValue) : null;
+        if (rawDiscountValue !== null && (!Number.isFinite(rawDiscountValue) || rawDiscountValue < 0)) {
+          throw new HttpError(422, 'VALIDATION', 'قيمة الخصم غير صالحة', { discountValue: 'غير صالحة' });
         }
+        const discountReason = optionalString(d.discountReason, 'discountReason', { max: 300 }) || null;
+        let discount = roundMoney(rawDiscount);
         let tax = 0;
         let serviceCharge = 0;
         let total = 0;
@@ -182,18 +186,68 @@ router.post('/', async (req, res, next) => {
           const endTime = d.endTime ? new Date(d.endTime) : new Date(createdAt);
           const hourlyRate = parseFloat(gs.hourly_rate || 0);
           const { durationMinutes, totalAmount } = calcGamingSessionCharge(gs.start_time, endTime, hourlyRate);
-          total = totalAmount;
-          subtotal = total;
+          let gsSubtotalPiasters = toPiasters(totalAmount);
           orderItems = [{
             id: gamingSessionId,
             nameAr: gs.device_name || 'جلسة ألعاب',
             nameEn: gs.device_name || 'Gaming Session',
             quantity: 1,
-            unitPrice: total,
-            totalItemPrice: total,
-            lineTotal: total,
+            unitPrice: totalAmount,
+            totalItemPrice: totalAmount,
+            lineTotal: totalAmount,
             durationMinutes,
           }];
+
+          // 2.2-7: Include cafe items attached to this gaming session in the same single invoice
+          const gsTab = parseJson(gs.tab, []);
+          if (Array.isArray(gsTab) && gsTab.length > 0) {
+            const { rows: menuRows } = await tx.query('SELECT * FROM menu_items');
+            const menuMap = new Map(menuRows.map(m => [m.id, m]));
+            for (const tl of gsTab) {
+              const qty = Number(tl.quantity || 0);
+              if (qty <= 0) continue;
+              const unitPrice = roundMoney(Number(tl.totalItemPrice || 0));
+              const lineP = toPiasters(mulMoney(unitPrice, qty));
+              gsSubtotalPiasters += lineP;
+              const mRow = menuMap.get(tl.menuItemId || tl.id);
+              if (mRow) {
+                const recipe = parseJson(mRow.recipe, []);
+                const mult = Number(tl.selectedVariant?.recipeMultiplier ?? 1);
+                for (const r of recipe) {
+                  const invId = r?.inventoryItemId;
+                  const rQty = Number(r?.quantity || 0);
+                  if (!invId || rQty <= 0) continue;
+                  const needed = roundQty4(rQty * qty * mult);
+                  recipeTotals.set(invId, roundQty4((recipeTotals.get(invId) || 0) + needed));
+                }
+              }
+              orderItems.push({
+                id: tl.lineId || tl.id,
+                menuItemId: tl.menuItemId || tl.id,
+                nameAr: tl.nameAr || mRow?.name_ar || 'صنف',
+                nameEn: tl.nameEn || mRow?.name_en || 'Item',
+                quantity: qty,
+                unitPrice,
+                selectedVariant: tl.selectedVariant,
+                selectedAddons: tl.selectedAddons || [],
+                notes: tl.notes || '',
+                totalItemPrice: unitPrice,
+                lineTotal: fromPiasters(lineP),
+              });
+            }
+          }
+
+          subtotal = fromPiasters(gsSubtotalPiasters);
+          if (rawDiscountValue !== null) {
+            discount = computeDiscountAmount(subtotal, discountType, rawDiscountValue);
+          }
+          if (discount > subtotal) {
+            throw new HttpError(422, 'VALIDATION', 'الخصم لا يمكن أن يتجاوز الإجمالي', { discount: 'أكبر من الإجمالي' });
+          }
+          if (req.user.role === 'cashier' && exceedsCashierDiscountLimit(subtotal, discount)) {
+            throw new HttpError(403, 'DISCOUNT_LIMIT_EXCEEDED', 'الخصم يتجاوز حد الكاشير المسموح (10%)');
+          }
+          total = Math.max(0, subMoney(subtotal, discount));
 
           await tx.query(
             `UPDATE gaming_sessions
@@ -347,8 +401,27 @@ router.post('/', async (req, res, next) => {
           }
 
           subtotal = fromPiasters(subtotalPiasters);
+          if (rawDiscountValue !== null) {
+            discount = computeDiscountAmount(subtotal, discountType, rawDiscountValue);
+          }
+          // Include any line-level discounts
+          let lineDiscountsPiasters = 0;
+          for (let i = 0; i < lines.length; i++) {
+            const line = lines[i] || {};
+            if (line.discountValue !== undefined && line.discountValue !== null && Number(line.discountValue) > 0) {
+              const lType = line.discountType === 'percent' ? 'percent' : 'fixed';
+              const lDisc = computeDiscountAmount(orderItems[i].lineTotal, lType, Number(line.discountValue));
+              lineDiscountsPiasters += toPiasters(lDisc);
+              orderItems[i].discount = lDisc;
+            }
+          }
+          discount = roundMoney(addMoney(discount, fromPiasters(lineDiscountsPiasters)));
           if (discount > subtotal) {
             throw new HttpError(422, 'VALIDATION', 'الخصم لا يمكن أن يتجاوز الإجمالي', { discount: 'أكبر من الإجمالي' });
+          }
+          // Q7: Cashier manual discount capped at 10% of subtotal; higher requires admin/manager.
+          if (req.user.role === 'cashier' && exceedsCashierDiscountLimit(subtotal, discount)) {
+            throw new HttpError(403, 'DISCOUNT_LIMIT_EXCEEDED', 'الخصم يتجاوز حد الكاشير المسموح (10%)');
           }
           const sRes = await tx.query('SELECT data FROM app_settings WHERE id=1');
           const settings = parseJson(sRes.rows[0]?.data, {});
@@ -423,21 +496,28 @@ router.post('/', async (req, res, next) => {
           ? Math.max(0, roundMoney(subMoney(amountReceived, total)))
           : 0;
 
+        // 2.2-8: Daily short call number (resets each Cairo business_date)
+        const cnRes = await tx.query(
+          'SELECT COALESCE(MAX(call_number), 0) AS max_cn FROM orders WHERE business_date=$1',
+          [dateStr]
+        );
+        const callNumber = Number(cnRes.rows[0]?.max_cn || 0) + 1;
+
         try {
           await tx.query(
             `INSERT INTO orders (
                id, order_number, items, subtotal, discount, tax, service_charge, total,
                payment_method, amount_received, change_amount, customer_id, customer_name,
                type, status, table_id, table_name, created_at, completed_at, shift_id,
-               performed_by, cost_total, business_date, source, updated_at
+               performed_by, cost_total, business_date, source, kitchen_status, call_number, discount_reason, updated_at
              ) VALUES (
-               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'completed',$15,$16,$17,$18,$19,$20,$21,$22,$23,NOW()
+               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'completed',$15,$16,$17,$18,$19,$20,$21,$22,$23,'pending',$24,$25,NOW()
              )`,
             [
               id, orderNumber, JSON.stringify(orderItems), subtotal, discount, tax, serviceCharge, total,
               paymentMethod, amountReceived, changeAmount, customerId || null, customerRow?.name || d.customerName || null,
               orderType, tableId, tableName, createdAt, createdAt, shiftId,
-              JSON.stringify(performedBy), costTotal, dateStr, source,
+              JSON.stringify(performedBy), costTotal, dateStr, source, callNumber, discountReason,
             ]
           );
         } catch (err) {
@@ -523,6 +603,9 @@ router.post('/', async (req, res, next) => {
           type: orderType,
           source,
           status: 'completed',
+          kitchenStatus: 'pending',
+          callNumber,
+          discountReason,
           shiftId,
           businessDate: dateStr,
           createdAt,

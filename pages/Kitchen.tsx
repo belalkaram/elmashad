@@ -10,6 +10,7 @@ import {
 import { Order } from '../types';
 import { orderTypeLabel } from '../utils/orderType';
 import { setBatchStatus } from '../features/pos/tableTabs';
+import { api } from '../services/api';
 import { EmptyState } from '../components/ui/Atoms';
 import { getOrderDisplayNumber } from '../services/deviceIdentity';
 
@@ -118,8 +119,11 @@ const Kitchen: React.FC = () => {
         const rounds = tables.flatMap(table => (table.tab?.batches ?? []).map(b => ({
             id: b.id, tableBatch: true, items: b.lines, status: b.status, createdAt: b.sentAt, type: 'dine-in', tableId: table.id, tableName: table.name,
         })));
-        return [...orders, ...rounds]
-            .filter(o => o.status !== 'completed' && o.status !== 'cancelled')
+        const kitchenOrders = orders
+            .filter(o => o.status !== 'voided' && o.status !== 'cancelled' && (o.kitchenStatus || 'pending') !== 'served')
+            .map(o => ({ ...o, tableBatch: false, status: o.kitchenStatus || 'pending' }));
+        return [...kitchenOrders, ...rounds]
+            .filter(o => o.status !== 'completed' && o.status !== 'cancelled' && o.status !== 'served')
             .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
     }, [orders, tables]);
 
@@ -128,10 +132,18 @@ const Kitchen: React.FC = () => {
         return () => clearInterval(interval);
     }, [refreshTables]);
 
-    const handleStatus = async (id, status) => {
-        if (!activeOrders.find(o => o.id === id)?.tableBatch) return;
-        const table = (await refreshTables()).find(t => t.tab?.batches.some(b => b.id === id));
-        if (table) updateTable(setBatchStatus(table, id, status));
+    const handleStatus = async (id: string, status: string) => {
+        const target = activeOrders.find(o => o.id === id);
+        if (!target) return;
+        if (target.tableBatch) {
+            const table = (await refreshTables()).find(t => t.tab?.batches.some(b => b.id === id));
+            if (table) updateTable(setBatchStatus(table, id, status as any));
+            return;
+        }
+        const mapped = status === 'completed' ? 'served' : status;
+        if (mapped === 'pending' || mapped === 'preparing' || mapped === 'ready' || mapped === 'served') {
+            await api.orders.updateKitchenStatus(id, mapped).catch(() => {});
+        }
     };
 
     useEffect(() => {

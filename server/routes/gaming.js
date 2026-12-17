@@ -1,5 +1,19 @@
+const crypto = require('crypto');
 const router = require('express').Router();
 const { query, withTransaction } = require('../db');
+const { ensureD3Schema } = require('../lib/d3Schema');
+const { HttpError } = require('../lib/authCore');
+const { roundMoney } = require('../lib/money');
+
+router.use((_req, _res, next) => { ensureD3Schema().then(() => next(), next); });
+
+const parseJson = (v, fallback) => {
+  if (v == null) return fallback;
+  if (typeof v === 'string') {
+    try { return JSON.parse(v); } catch { return fallback; }
+  }
+  return v;
+};
 
 const toDevice = r => ({
   id: r.id, name: r.name, type: r.type,
@@ -13,7 +27,8 @@ const toSession = r => ({
   durationMinutes: r.duration_minutes,
   totalAmount: r.total_amount ? parseFloat(r.total_amount) : undefined,
   status: r.status, customerId: r.customer_id, customerName: r.customer_name,
-  paymentMethod: r.payment_method === 'card' ? 'instapay' : r.payment_method, notes: r.notes
+  paymentMethod: r.payment_method === 'card' ? 'instapay' : r.payment_method, notes: r.notes,
+  tab: parseJson(r.tab, []),
 });
 
 router.get('/devices', async (_req, res, next) => {
@@ -99,6 +114,70 @@ router.put('/sessions/:id', async (req, res, next) => {
       }
     });
     res.json({ ...d, id: req.params.id });
+  } catch (e) { next(e); }
+});
+
+router.put('/sessions/:id/tab', async (req, res, next) => {
+  try {
+    const incomingLines = Array.isArray(req.body?.lines) ? req.body.lines : null;
+    if (!incomingLines) {
+      throw new HttpError(422, 'VALIDATION', 'قائمة الأصناف مطلوبة', { lines: 'مطلوبة' });
+    }
+    const updated = await withTransaction(async tx => {
+      const { rows: gsRows } = await tx.query('SELECT * FROM gaming_sessions WHERE id=$1 FOR UPDATE', [req.params.id]);
+      const gs = gsRows[0];
+      if (!gs) throw new HttpError(404, 'NOT_FOUND', 'جلسة اللعب غير موجودة');
+      if (gs.status !== 'active') throw new HttpError(409, 'SESSION_CLOSED', 'تم إنهاء هذه الجلسة بالفعل');
+
+      const { rows: menuRows } = await tx.query('SELECT * FROM menu_items');
+      const menuMap = new Map(menuRows.map(m => [m.id, m]));
+      const pricedLines = [];
+      for (let i = 0; i < incomingLines.length; i++) {
+        const l = incomingLines[i] || {};
+        const menuItemId = String(l.menuItemId || l.id || '').trim();
+        if (!menuItemId) throw new HttpError(422, 'VALIDATION', 'معرّف الصنف مطلوب');
+        const qty = Number(l.quantity ?? 0);
+        if (!Number.isFinite(qty) || qty <= 0) throw new HttpError(422, 'VALIDATION', 'كمية الصنف غير صالحة');
+        const m = menuMap.get(menuItemId);
+        if (!m) throw new HttpError(422, 'VALIDATION', `الصنف غير موجود: ${menuItemId}`);
+        const variants = parseJson(m.variants, []);
+        const addons = parseJson(m.addons, []);
+        let unitPrice = parseFloat(m.base_price || 0);
+        let selectedVariant;
+        const vId = l.variantId || l.selectedVariant?.id;
+        if (vId) {
+          const fv = variants.find(v => String(v.id) === String(vId));
+          if (!fv) throw new HttpError(422, 'VALIDATION', 'الحجم غير صالح');
+          unitPrice = parseFloat(fv.price ?? unitPrice);
+          selectedVariant = fv;
+        }
+        const aIds = Array.isArray(l.addonIds) ? l.addonIds : (Array.isArray(l.selectedAddons) ? l.selectedAddons.map(a => a?.id || a) : []);
+        const selectedAddons = [];
+        for (const aId of aIds) {
+          const fa = addons.find(a => String(a.id) === String(aId));
+          if (!fa) throw new HttpError(422, 'VALIDATION', 'الإضافة غير صالحة');
+          unitPrice = roundMoney(unitPrice + parseFloat(fa.price || 0));
+          selectedAddons.push(fa);
+        }
+        unitPrice = roundMoney(unitPrice);
+        pricedLines.push({
+          lineId: (typeof l.lineId === 'string' && l.lineId.trim()) ? l.lineId.trim() : `gs-${crypto.randomUUID().slice(0, 8)}-${i}`,
+          id: menuItemId,
+          menuItemId,
+          nameAr: m.name_ar,
+          nameEn: m.name_en,
+          quantity: qty,
+          ...(selectedVariant ? { selectedVariant } : {}),
+          selectedAddons,
+          notes: typeof l.notes === 'string' ? l.notes.slice(0, 300) : '',
+          totalItemPrice: unitPrice,
+        });
+      }
+      await tx.query('UPDATE gaming_sessions SET tab=$2, updated_at=NOW() WHERE id=$1', [req.params.id, JSON.stringify(pricedLines)]);
+      const { rows: afterRows } = await tx.query('SELECT * FROM gaming_sessions WHERE id=$1', [req.params.id]);
+      return toSession(afterRows[0]);
+    });
+    res.json(updated);
   } catch (e) { next(e); }
 });
 

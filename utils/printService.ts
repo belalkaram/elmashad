@@ -803,6 +803,7 @@ export function printTaxInvoiceA4(options: {
       </div>
       
       <div class="invoice-footer">
+        ${order.callNumber ? `<p style="font-size: 16px; font-weight: 900; margin-bottom: 6px;">رقم النداء: #${order.callNumber}</p>` : ''}
         ${order.tax > 0 ? `<p style="font-size: 10px; color: #666;">* جميع الأسعار تشمل ضريبة القيمة المضافة</p>` : ''}
         <div class="invoice-thanks">شكراً لزيارتكم ✨</div>
         <div class="invoice-powered">M4D CAFE POS System © ${new Date().getFullYear()}</div>
@@ -1113,4 +1114,66 @@ function numberToArabicWords(num: number): string {
   if (num < 10000) return ones[Math.floor(num / 1000)] + ' آلاف' + (num % 1000 ? ' و' + numberToArabicWords(num % 1000) : '');
 
   return num.toLocaleString('ar-EG');
+}
+
+/** 2.2-5: Print kitchen preparation ticket (no prices, large item names & quantities). */
+export function printKitchenTicket(
+  title: string,
+  items: Array<{ nameAr: string; quantity: number; selectedVariant?: { nameAr: string }; notes?: string; voided?: boolean }>,
+  settings: AppSettings,
+  callNumber?: number
+): void {
+  const rows = items.map(it => `
+    <tr>
+      <td style="font-size: 16px; font-weight: 900; ${it.voided ? 'text-decoration: line-through; color: #b91c1c;' : ''}">
+        ${it.voided ? '[اتلغى] ' : ''}${it.nameAr}${it.selectedVariant ? ` (${it.selectedVariant.nameAr})` : ''}
+        ${it.notes ? `<div style="font-size: 12px; color: #555;">ملاحظة: ${it.notes}</div>` : ''}
+      </td>
+      <td style="font-size: 18px; font-weight: 900; text-align: center;">× ${it.quantity}</td>
+    </tr>
+  `).join('');
+  printDocument({
+    title: callNumber ? `بون مطبخ #${callNumber}` : 'بون مطبخ',
+    subtitle: title,
+    settings,
+    content: `
+      <table style="width: 100%; border-collapse: collapse;">
+        <thead><tr><th style="text-align: right;">الصنف</th><th style="text-align: center;">الكمية</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    `,
+    showSignature: false,
+  });
+}
+
+/** 2.2-5: Print pre-bill check before payment for open tables. */
+export function printPreBill(
+  tableName: string,
+  items: Array<{ nameAr: string; quantity: number; totalItemPrice: number; selectedVariant?: { nameAr: string } }>,
+  settings: AppSettings
+): void {
+  const currency = settings.currencyAr || 'ج.م';
+  const total = items.reduce((s, it) => s + Math.round(it.totalItemPrice * it.quantity * 100), 0) / 100;
+  const rows = items.map(it => `
+    <tr>
+      <td>${it.nameAr}${it.selectedVariant ? ` (${it.selectedVariant.nameAr})` : ''}</td>
+      <td style="text-align: center;">${it.quantity}</td>
+      <td style="text-align: left;">${(it.totalItemPrice * it.quantity).toFixed(2)} ${currency}</td>
+    </tr>
+  `).join('');
+  printDocument({
+    title: `شيك مبدئي — ${tableName}`,
+    subtitle: 'قبل الدفع (ليس فاتورة نهائية)',
+    settings,
+    content: `
+      <table style="width: 100%; border-collapse: collapse;">
+        <thead><tr><th style="text-align: right;">الصنف</th><th style="text-align: center;">الكمية</th><th style="text-align: left;">الإجمالي</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <div style="margin-top: 16px; font-size: 20px; font-weight: 900; text-align: left;">
+        المطلوب: ${total.toFixed(2)} ${currency}
+      </div>
+    `,
+    showSignature: false,
+  });
 }

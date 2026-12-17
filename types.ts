@@ -45,6 +45,7 @@ export interface MenuItem {
   cost: number;
   categoryId: string;
   image: string;
+  barcode?: string;
   available: boolean;
   variants: ProductVariant[];
   addons: ProductAddon[];
@@ -80,6 +81,9 @@ export interface Order {
   tableId?: string;
   tableName?: string;
   status: 'pending' | 'preparing' | 'ready' | 'completed' | 'cancelled' | 'voided';
+  kitchenStatus?: 'pending' | 'preparing' | 'ready' | 'served';
+  callNumber?: number;
+  discountReason?: string;
   voidReason?: string;
   voidedAt?: string;
   voidedBy?: string;

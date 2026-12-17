@@ -43,12 +43,12 @@ export const mergeLines = lines => {
 export const linesTotal = lines =>
   lines.reduce((n, l) => n + Math.round(l.totalItemPrice * l.quantity * 100), 0) / 100;
 
-export const hasTab = t => !!t?.tab?.batches?.some(b => (b.lines ?? []).length > 0);
+export const hasTab = t => !!t?.tab?.batches?.some(b => (b.lines ?? []).some(l => !l.voided && l.quantity > 0));
 
-export const tabLines = t => mergeLines((t?.tab?.batches ?? []).flatMap(b => b.lines ?? []));
+export const tabLines = t => mergeLines((t?.tab?.batches ?? []).flatMap(b => (b.lines ?? []).filter(l => !l.voided)));
 
 export const tabSignature = t =>
-  (t?.tab?.batches ?? []).map(b => `${b.id}:${(b.lines ?? []).map(l => `${lineKey(l)}x${l.quantity}`).join(';')}`).join('/');
+  (t?.tab?.batches ?? []).map(b => `${b.id}:${(b.lines ?? []).filter(l => !l.voided).map(l => `${lineKey(l)}x${l.quantity}`).join(';')}`).join('/');
 
 export const sendToTable = (t, lines, now, batchId) => {
   const clean = mergeLines(lines).map((l, idx) => {

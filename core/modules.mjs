@@ -43,6 +43,9 @@ export const MODULES = [
       { id: 'pos.takeaway', pageId: 'pos', labelAr: 'طلبات تيك أواي', labelEn: 'Takeaway orders' },
       { id: 'pos.customer', pageId: 'pos', labelAr: 'طلبات باسم عميل', labelEn: 'Customer orders' },
       { id: 'pos.hold', pageId: 'pos', labelAr: 'تعليق الطلبات', labelEn: 'Hold orders' },
+      { id: 'pos.discount', pageId: 'pos', labelAr: 'الخصم اليدوي', labelEn: 'Manual discount' },
+      { id: 'pos.barcode', pageId: 'pos', labelAr: 'مسح الباركود', labelEn: 'Barcode scanning' },
+      { id: 'pos.call_number', pageId: 'pos', labelAr: 'رقم النداء اليومي', labelEn: 'Daily call number' },
       { id: 'shifts.expense', pageId: 'shifts', labelAr: 'مصروف من الدرج', labelEn: 'Drawer expense' },
     ],
   },
@@ -57,6 +60,7 @@ export const MODULES = [
       { id: 'tables.tab', pageId: 'tables', labelAr: 'حسابات مفتوحة على الطاولات', labelEn: 'Open table bills' },
       { id: 'tables.split', pageId: 'tables', labelAr: 'تقسيم الشيك', labelEn: 'Split the bill' },
       { id: 'tables.move', pageId: 'tables', labelAr: 'دمج ونقل الطاولات', labelEn: 'Merge and transfer tables' },
+      { id: 'tables.void_line', pageId: 'tables', labelAr: 'إلغاء صنف من طاولة', labelEn: 'Void table item' },
     ],
   },
   {
@@ -145,6 +149,9 @@ export const MODULES = [
     id: 'playstation', labelAr: 'البلايستيشن', labelEn: 'PlayStation', icon: 'Gamepad2',
     descAr: 'أجهزة وجلسات البلايستيشن', descEn: 'PlayStation devices and sessions',
     pages: [{ id: 'playstation', path: '/gaming/playstation', group: 'gaming-group', labelAr: 'البلايستيشن', labelEn: 'PlayStation', icon: 'Gamepad2', cashier: true }],
+    caps: [
+      { id: 'gaming.cafe_orders', pageId: 'playstation', labelAr: 'طلبات الكافيه على جلسات اللعب', labelEn: 'Cafe orders on gaming sessions' },
+    ],
   },
   {
     id: 'billiard', labelAr: 'البينج', labelEn: 'Billiard', icon: 'CircleDot',
@@ -507,6 +514,14 @@ export function isWriteAllowed(features, method, path, body) {
   if (/^\/sales\/[^/]+\/payment-method$/.test(cleanPath)) return features.has('cap:sales.payment_change');
   if (cleanPath === '/stock/transfer') return features.has('cap:inventory.transfer');
   if (cleanPath === '/stock/count') return features.has('cap:inventory.count');
+  if (/^\/tables\/[^/]+\/void-line$/.test(cleanPath)) return features.has('cap:tables.void_line');
+  if (/^\/orders\/[^/]+\/kitchen-status$/.test(cleanPath)) return features.has('page:kitchen');
+  if (/^\/gaming\/sessions\/[^/]+\/tab$/.test(cleanPath)) return features.has('cap:gaming.cafe_orders');
+  if (cleanPath === '/sales' && method === 'POST') {
+    const hasManualDisc = Number(body?.discount || 0) > 0 || Number(body?.discountValue || 0) > 0
+      || (Array.isArray(body?.lines) && body.lines.some(l => Number(l?.discountValue || 0) > 0));
+    if (hasManualDisc && !features.has('cap:pos.discount')) return false;
+  }
 
   const [resource] = cleanPath.replace(/^\/+/, '').split('/');
   const anyOn = ids => ids.some(id => features.has(`page:${id}`));

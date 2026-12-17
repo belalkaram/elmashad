@@ -123,7 +123,16 @@ async function ensureD3Schema() {
         cost_total: 'DECIMAL(12,2) DEFAULT 0',
         business_date: 'VARCHAR(20)',
         source: "VARCHAR(30) DEFAULT 'pos'",
+        kitchen_status: "VARCHAR(20) DEFAULT 'pending'",
+        call_number: 'INTEGER',
+        discount_reason: 'TEXT',
         updated_at: 'TIMESTAMPTZ',
+      });
+      await ensureColumns('menu_items', {
+        barcode: 'VARCHAR(100)',
+      });
+      await ensureColumns('gaming_sessions', {
+        tab: 'JSONB',
       });
       await ensureColumns('treasury_transactions', {
         account: "VARCHAR(20) DEFAULT 'cash'",

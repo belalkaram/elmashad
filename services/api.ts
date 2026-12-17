@@ -100,6 +100,9 @@ export interface SaleRequestPayload {
   customerId?: string;
   orderType?: 'takeaway' | 'dine-in' | 'dine_in' | 'delivery' | 'gaming';
   discount?: number;
+  discountType?: 'fixed' | 'percent';
+  discountValue?: number;
+  discountReason?: string;
   table?: { id: string; name?: string; signature?: string; split?: boolean };
   gamingSessionId?: string;
   endTime?: string;
@@ -179,6 +182,8 @@ export const api = {
 
   orders: {
     list: () => get<Order[]>('/orders'),
+    updateKitchenStatus: (id: string, kitchenStatus: 'pending' | 'preparing' | 'ready' | 'served') =>
+      put<Order>(`/orders/${id}/kitchen-status`, { kitchenStatus }),
   },
 
   sales: {
@@ -309,6 +314,8 @@ export const api = {
     list: () => get<Table[]>('/tables'),
     create: (d: Table) => post<Table>('/tables', d),
     update: (d: Table) => put<Table>(`/tables/${d.id}`, d),
+    voidLine: (tableId: string, lineId: string, reason: string) => post<Table>(`/tables/${tableId}/void-line`, { lineId, reason }),
+    transfer: (fromId: string, toId: string, mode: 'transfer' | 'merge' = 'transfer') => post<{ from: Table; to: Table }>('/tables/transfer', { fromId, toId, mode }),
     remove: (id: string) => del<void>(`/tables/${id}`),
   },
 
@@ -320,6 +327,7 @@ export const api = {
     listSessions: () => get<GamingSession[]>('/gaming/sessions'),
     createSession: (d: GamingSession) => post<GamingSession>('/gaming/sessions', d),
     updateSession: (d: GamingSession) => put<GamingSession>(`/gaming/sessions/${d.id}`, d),
+    updateSessionTab: (id: string, lines: any[]) => put<GamingSession>(`/gaming/sessions/${id}/tab`, { lines }),
   },
 
   devices: {

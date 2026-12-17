@@ -113,6 +113,8 @@ const CASHIER_ALLOWED_ROUTES = new Set([
   'GET /api/gaming/sessions',
   'POST /api/gaming/sessions',
   'PUT /api/gaming/sessions/:id',
+  'PUT /api/gaming/sessions/:id/tab',
+  'PUT /api/orders/:id/kitchen-status',
   'POST /api/devices/register',
   'GET /api/devices',
   'GET /api/notifications',

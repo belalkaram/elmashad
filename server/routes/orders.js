@@ -1,6 +1,8 @@
 const router = require('express').Router();
 const { query } = require('../db');
 const { ensureD3Schema } = require('../lib/d3Schema');
+const { HttpError } = require('../lib/authCore');
+const { requireEnum } = require('../lib/validate');
 
 const ensureOrdersSchema = () => ensureD3Schema();
 
@@ -22,6 +24,9 @@ const toClient = (r, isCashier = false) => {
     type: r.type === 'dine_in' ? 'dine-in' : r.type,
     source: r.source || 'pos',
     status: r.status,
+    kitchenStatus: r.kitchen_status || 'pending',
+    callNumber: r.call_number !== null && r.call_number !== undefined ? Number(r.call_number) : undefined,
+    discountReason: r.discount_reason || undefined,
     voidReason: r.void_reason || undefined,
     voidedAt: r.voided_at || undefined,
     voidedBy: r.voided_by || undefined,
@@ -52,6 +57,20 @@ router.get('/', async (req, res, next) => {
     }
     const { rows } = await query('SELECT * FROM orders ORDER BY created_at DESC');
     res.json(rows.map(r => toClient(r, false)));
+  } catch (e) { next(e); }
+});
+
+router.put('/:id/kitchen-status', async (req, res, next) => {
+  try {
+    await ensureD3Schema();
+    const kitchenStatus = requireEnum(req.body?.kitchenStatus, 'kitchenStatus', ['pending', 'preparing', 'ready', 'served']);
+    const { rows } = await query('SELECT * FROM orders WHERE id=$1', [req.params.id]);
+    if (!rows[0]) {
+      throw new HttpError(404, 'NOT_FOUND', 'الفاتورة غير موجودة');
+    }
+    await query('UPDATE orders SET kitchen_status=$2, updated_at=NOW() WHERE id=$1', [req.params.id, kitchenStatus]);
+    const { rows: updated } = await query('SELECT * FROM orders WHERE id=$1', [req.params.id]);
+    res.json(toClient(updated[0], req.user?.role === 'cashier'));
   } catch (e) { next(e); }
 });
 

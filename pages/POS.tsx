@@ -35,6 +35,7 @@ import {
 import { SplitBillModal, TablePickModal } from '../features/pos/TableBillModals';
 import { ORDER_TYPES } from '../utils/orderType';
 import { requiresShiftToSell, canPayTable } from '../core/salePayload.mjs';
+import { createBarcodeScannerHandler, findMenuItemByBarcode } from '../core/barcode.mjs';
 
 const NEW_ORDER_BEEP_KEY = 'elmashad-last-qr-order-beep';
 
@@ -731,11 +732,27 @@ const POS: React.FC = () => {
     else if (e.key === 'F3' && canCredit) void finalizeOrder('credit');
     else if (e.key === 'F4' && holdOn) handleHold();
   };
+  const barcodeOn = isOn('cap:pos.barcode');
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => shortcuts.current(e);
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  useEffect(() => {
+    if (!barcodeOn) return;
+    const onScan = createBarcodeScannerHandler({
+      onScan: code => {
+        const found = findMenuItemByBarcode(menuItems, code);
+        if (found && found.available) {
+          handleProductClick(found);
+          addToast(ar ? `تمت إضافة: ${found.nameAr}` : `Added: ${found.nameEn}`, 'success');
+        }
+      },
+    });
+    window.addEventListener('keydown', onScan);
+    return () => window.removeEventListener('keydown', onScan);
+  }, [barcodeOn, menuItems, ar]);
 
   const itemsCount = billLines.reduce((n, i) => n + i.quantity, 0);
   const narrowHidden = (view: 'items' | 'cart') => (mobileView === view ? '' : 'pos-hide-narrow');

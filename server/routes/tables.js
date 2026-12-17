@@ -5,6 +5,7 @@ const { ensureColumns } = require('../columns');
 const { HttpError } = require('../lib/authCore');
 const { roundMoney } = require('../lib/money');
 const { ensureD3Schema } = require('../lib/d3Schema');
+const { writeAudit } = require('../lib/userAuth');
 
 router.use((_req, _res, next) => {
   ensureColumns('tables', { tab: 'JSONB' })
@@ -278,6 +279,61 @@ router.post('/transfer', async (req, res, next) => {
       return { from: toClient(fRows[0]), to: toClient(tRows[0]) };
     });
     res.json(result);
+  } catch (e) { next(e); }
+});
+
+router.post('/:id/void-line', async (req, res, next) => {
+  try {
+    const { lineId, reason } = req.body || {};
+    if (!lineId || typeof lineId !== 'string' || !lineId.trim()) {
+      throw new HttpError(422, 'VALIDATION', 'معرّف السطر مطلوب', { lineId: 'مطلوب' });
+    }
+    if (!reason || typeof reason !== 'string' || !reason.trim()) {
+      throw new HttpError(422, 'VALIDATION', 'سبب الإلغاء إجباري', { reason: 'مطلوب' });
+    }
+    const cleanReason = reason.trim().slice(0, 300);
+    const updated = await withTransaction(async tx => {
+      const { rows } = await tx.query('SELECT * FROM tables WHERE id=$1 FOR UPDATE', [req.params.id]);
+      if (!rows[0]) throw new HttpError(404, 'NOT_FOUND', 'الطاولة غير موجودة');
+      const tab = parseJson(rows[0].tab, null);
+      if (!tab || !Array.isArray(tab.batches)) {
+        throw new HttpError(409, 'NO_TAB', 'لا يوجد حساب مفتوح على الطاولة');
+      }
+      let foundLine = null;
+      const now = new Date().toISOString();
+      for (const b of tab.batches) {
+        for (const l of b.lines || []) {
+          if (l.lineId === lineId.trim() && !l.voided) {
+            l.voided = true;
+            l.voidReason = cleanReason;
+            l.voidedAt = now;
+            l.voidedBy = req.user.name || req.user.username || req.user.id;
+            foundLine = l;
+            break;
+          }
+        }
+        if (foundLine) break;
+      }
+      if (!foundLine) {
+        throw new HttpError(404, 'LINE_NOT_FOUND', 'السطر غير موجود أو ملغي بالفعل');
+      }
+      const hasActive = tab.batches.some(b => (b.lines || []).some(l => !l.voided && l.quantity > 0));
+      const nextStatus = hasActive ? 'occupied' : 'available';
+      await tx.query(
+        'UPDATE tables SET status=$2, tab=$3, updated_at=NOW() WHERE id=$1',
+        [req.params.id, nextStatus, JSON.stringify(tab)]
+      );
+      await writeAudit(tx, req.user, 'table.void_line', 'table', req.params.id, {
+        lineId: lineId.trim(),
+        menuItemId: foundLine.menuItemId || foundLine.id,
+        quantity: foundLine.quantity,
+        unitPrice: foundLine.totalItemPrice,
+        reason: cleanReason,
+      });
+      const { rows: afterRows } = await tx.query('SELECT * FROM tables WHERE id=$1', [req.params.id]);
+      return toClient(afterRows[0]);
+    });
+    res.json(updated);
   } catch (e) { next(e); }
 });
 

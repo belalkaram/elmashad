@@ -43,12 +43,14 @@ const CASHIER_ALLOWLIST = [
   { methods: ['POST'], pattern: /^\/devices\/register$/ },
   { methods: ['POST', 'PUT'], pattern: /^\/customer-orders(\/|$)/ },
   { methods: ['POST', 'PUT'], pattern: /^\/notifications(\/|$)/ },
+  { methods: ['PUT'], pattern: /^\/orders\/[^/]+\/kitchen-status$/ },
 ];
 
 // Admin-only routes even if prefix overlaps with cashier allowlist
 const CASHIER_DENYLIST = [
   /^\/sales\/[^/]+\/void$/,
   /^\/sales\/[^/]+\/payment-method$/,
+  /^\/tables\/[^/]+\/void-line$/,
   /^\/audit-logs(\/|$)/,
 ];
 
