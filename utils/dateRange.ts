@@ -1,5 +1,7 @@
 
-// Local-calendar date helpers for filters. Keys are 'YYYY-MM-DD' in the user's local time zone.
+import { businessDate, addBusinessDays } from '../core/businessDate.mjs';
+
+// Cairo business-day date helpers (Q5: Africa/Cairo, day starts at 06:00).
 // An empty from/to means "no limit" (all time).
 
 export interface DateRange {
@@ -11,21 +13,16 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
 const localKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-export const todayKey = () => localKey(new Date());
+export const todayKey = () => businessDate(new Date());
 
-export const addDaysToKey = (key: string, days: number) => {
-  const [y, m, d] = key.split('-').map(Number);
-  return localKey(new Date(y, m - 1, d + days));
-};
+export const addDaysToKey = (key: string, days: number) => addBusinessDays(key, days);
 
-/** Converts an ISO timestamp, a Date, or a 'YYYY-MM-DD' string into a local 'YYYY-MM-DD' key. */
+/** Converts an ISO timestamp, a Date, or a 'YYYY-MM-DD' string into a Cairo business-day 'YYYY-MM-DD' key. */
 export const toDateKey = (value?: string | Date | null): string => {
   if (!value) return '';
-  if (value instanceof Date) return isNaN(value.getTime()) ? '' : localKey(value);
-  const s = String(value);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  const d = new Date(s);
-  return isNaN(d.getTime()) ? s.slice(0, 10) : localKey(d);
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) return value.trim();
+  const d = value instanceof Date ? value : new Date(String(value));
+  return isNaN(d.getTime()) ? String(value).slice(0, 10) : businessDate(d);
 };
 
 export const isInRange = (value: string | Date | null | undefined, range: DateRange): boolean => {

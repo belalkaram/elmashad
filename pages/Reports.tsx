@@ -1,8 +1,10 @@
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { orderTypeLabel } from '../utils/orderType';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
+import { api } from '../services/api';
+import { computeSalesMetrics } from '../core/metrics.mjs';
 import {
   FileText, TrendingDown, DollarSign, Truck, Landmark,
   Users, ArrowRightLeft, Wallet, Package,
@@ -28,6 +30,30 @@ const Reports: React.FC = () => {
 
   const [selectedReport, setSelectedReport] = useState<string | null>(null);
   const [isViewOpen, setIsViewOpen] = useState(false);
+  const [serverData, setServerData] = useState<{
+    profit?: any;
+    items?: any[];
+    hours?: any[];
+    cashiers?: any[];
+    shifts?: any[];
+  }>({});
+
+  useEffect(() => {
+    let active = true;
+    const from = dateRange.start || '';
+    const to = dateRange.end || '';
+    if (!from || !to) return;
+    Promise.all([
+      api.reports.profit(from, to).catch(() => null),
+      api.reports.items(from, to).catch(() => []),
+      api.reports.hours(from, to).catch(() => []),
+      api.reports.cashiers(from, to).catch(() => []),
+      api.reports.shifts(from, to).catch(() => []),
+    ]).then(([profit, items, hours, cashiers, shifts]) => {
+      if (active) setServerData({ profit, items, hours, cashiers, shifts });
+    });
+    return () => { active = false; };
+  }, [dateRange.start, dateRange.end]);
 
   const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
 
@@ -37,9 +63,13 @@ const Reports: React.FC = () => {
 
   const reportTypes = [
     { id: 'sales', name: t('totalSales'), icon: FileText, color: 'text-primary', bg: 'bg-primary/10', desc: 'تقرير مفصل لعمليات البيع والتحصيل.' },
+    { id: 'profit_loss', name: t('profitAndLoss'), icon: DollarSign, color: 'text-purple-500', bg: 'bg-purple-500/10', desc: 'صافي المبيعات − تكلفة المباع − المصروفات (بدون المشتريات).' },
+    { id: 'top_items', name: language === 'ar' ? 'الأصناف الأكثر ربحاً' : 'Most Profitable Items', icon: TrendingUp, color: 'text-emerald-500', bg: 'bg-emerald-500/10', desc: 'مبيعات وتكلفة وصافي ربح كل صنف.' },
+    { id: 'hourly', name: language === 'ar' ? 'المبيعات بالساعة' : 'Hourly Sales', icon: BarChart3, color: 'text-amber-500', bg: 'bg-amber-500/10', desc: 'توزيع المبيعات والطلبات حسب ساعات اليوم بتوقيت القاهرة.' },
+    { id: 'cashiers', name: language === 'ar' ? 'أداء الكاشير' : 'Cashier Performance', icon: Users, color: 'text-sky-500', bg: 'bg-sky-500/10', desc: 'مبيعات وخصومات وإلغاءات كل كاشير.' },
+    { id: 'shifts_report', name: language === 'ar' ? 'فروقات الورديات' : 'Shift Variances', icon: Wallet, color: 'text-indigo-500', bg: 'bg-indigo-500/10', desc: 'المتوقع والفعلي والفرق لكل وردية.' },
     { id: 'purchases', name: t('purchasesReport'), icon: Truck, color: 'text-accentBlue', bg: 'bg-accentBlue/10', desc: 'تتبع المشتريات من الموردين وتكاليف التوريد.' },
     { id: 'treasury', name: t('treasuryReport'), icon: Landmark, color: 'text-accentGreen', bg: 'bg-accentGreen/10', desc: 'سجل حركات الخزينة الواردة والصادرة.' },
-    { id: 'profit_loss', name: t('profitAndLoss'), icon: DollarSign, color: 'text-purple-500', bg: 'bg-purple-500/10', desc: 'تحليل الأداء المالي وصافي الأرباح.' },
     { id: 'inventory', name: t('inventory'), icon: Package, color: 'text-orange-400', bg: 'bg-orange-400/10', desc: 'جرد المخزون الحالي وقيمته المالية.' },
     { id: 'expenses', name: t('expensesReport'), icon: TrendingDown, color: 'text-red-500', bg: 'bg-red-500/10', desc: 'تحليل المصروفات الإدارية والتشغيلية.' },
   ];
@@ -170,18 +200,15 @@ const Reports: React.FC = () => {
         ]
       });
     } else if (selectedReport === 'profit_loss') {
-      const sales = filteredOrders.reduce((s: number, o: Order) => s + o.total, 0);
-      const purchasesVal = filteredPurchases.reduce((s: number, p: Purchase) => s + p.totalAmount, 0);
-      const otherExpenses = filteredTreasury.filter((t: TreasuryTransaction) => t.type === 'expense' && t.category !== 'purchases').reduce((s: number, t: TreasuryTransaction) => s + t.amount, 0);
-
+      const m = serverData.profit || computeSalesMetrics(filteredOrders, filteredTreasury);
       printFinancialReport({
         title: reportName,
         dateFrom: dateRange.start,
         dateTo: dateRange.end,
-        income: [{ label: 'إجمالي المبيعات', value: sales }],
+        income: [{ label: 'صافي المبيعات', value: m.netSales }],
         expenses: [
-          { label: 'تكلفة المشتريات', value: purchasesVal },
-          { label: 'المصروفات التشغيلية', value: otherExpenses }
+          { label: 'تكلفة البضاعة المباعة (COGS)', value: m.cogs },
+          { label: 'المصروفات التشغيلية', value: m.expenses }
         ],
         currency,
         settings
@@ -285,6 +312,7 @@ const Reports: React.FC = () => {
                 filterByDate={filterByDate}
                 currency={currency}
                 language={language}
+                serverData={serverData}
               />
             </div>
           </div>
@@ -308,6 +336,7 @@ const Reports: React.FC = () => {
             filterByDate={filterByDate}
             currency={currency}
             language={language}
+            serverData={serverData}
             isPrint={true}
           />
         )}
@@ -317,8 +346,10 @@ const Reports: React.FC = () => {
 };
 
 // مكون عرض محتوى التقرير
-const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByDate, currency, language, isPrint = false }: any) => {
-  const filteredOrders = filterByDate(orders.filter(isCountedSale), 'createdAt');
+const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByDate, currency, language, serverData = {}, isPrint = false }: any) => {
+  const filteredOrders = filterByDate(orders.filter(isCountedSale), 'businessDate').length > 0
+    ? filterByDate(orders.filter(isCountedSale), 'businessDate')
+    : filterByDate(orders.filter(isCountedSale), 'createdAt');
   const filteredPurchases = filterByDate(purchases, 'date');
   const filteredTreasury = filterByDate(treasury, 'date');
 
@@ -438,29 +469,30 @@ const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByD
   }
 
   if (type === 'profit_loss') {
-    const sales = filteredOrders.reduce((s: number, o: any) => s + o.total, 0);
-    const purchasesVal = filteredPurchases.reduce((s: number, p: any) => s + p.totalAmount, 0);
-    const generalExpenses = filteredTreasury.filter((t: any) => t.type === 'expense' && t.category !== 'purchases').reduce((s: number, t: any) => s + t.amount, 0);
-    const netProfit = sales - (purchasesVal + generalExpenses);
+    const m = serverData.profit || computeSalesMetrics(filteredOrders, filteredTreasury);
+    const sales = Number(m.netSales || 0);
+    const cogs = Number(m.cogs || 0);
+    const generalExpenses = Number(m.expenses || 0);
+    const netProfit = Number(m.profit ?? (sales - cogs - generalExpenses));
 
     return (
       <div className="space-y-16">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
-          <div className={`p-10 rounded-[40px] border ${isPrint ? 'border-black' : 'bg-background/40 border-white/5'}`}>
-            <h4 className="text-xs font-black text-secondary uppercase tracking-[0.2em] mb-10 border-b border-white/5 pb-4">الإيرادات (Incomes)</h4>
+          <div className={`p-10 rounded-[40px] border ${isPrint ? 'border-black' : 'bg-background/40 border-cardAccent'}`}>
+            <h4 className="text-xs font-black text-secondary uppercase tracking-[0.2em] mb-10 border-b border-cardAccent pb-4">الإيرادات (Incomes)</h4>
             <div className="flex justify-between items-center mb-6">
-              <span className="font-bold text-white/80">إجمالي المبيعات (+)</span>
+              <span className="font-bold text-textPrimary">صافي المبيعات (+)</span>
               <span className="text-2xl font-black text-accentGreen">{sales.toLocaleString()} <span className="text-xs">{currency}</span></span>
             </div>
           </div>
-          <div className={`p-10 rounded-[40px] border ${isPrint ? 'border-black' : 'bg-background/40 border-white/5'}`}>
-            <h4 className="text-xs font-black text-secondary uppercase tracking-[0.2em] mb-10 border-b border-white/5 pb-4">المصروفات (Expenses)</h4>
+          <div className={`p-10 rounded-[40px] border ${isPrint ? 'border-black' : 'bg-background/40 border-cardAccent'}`}>
+            <h4 className="text-xs font-black text-secondary uppercase tracking-[0.2em] mb-10 border-b border-cardAccent pb-4">التكاليف والمصروفات</h4>
             <div className="flex justify-between items-center mb-6">
-              <span className="font-bold text-white/80">تكلفة المشتريات (-)</span>
-              <span className="text-2xl font-black text-red-400">{purchasesVal.toLocaleString()} <span className="text-xs">{currency}</span></span>
+              <span className="font-bold text-textPrimary">تكلفة البضاعة المباعة (COGS) (-)</span>
+              <span className="text-2xl font-black text-red-400">{cogs.toLocaleString()} <span className="text-xs">{currency}</span></span>
             </div>
             <div className="flex justify-between items-center mb-6">
-              <span className="font-bold text-white/80">المصاريف التشغيلية (-)</span>
+              <span className="font-bold text-textPrimary">المصاريف التشغيلية (-)</span>
               <span className="text-2xl font-black text-red-400">{generalExpenses.toLocaleString()} <span className="text-xs">{currency}</span></span>
             </div>
           </div>
@@ -470,12 +502,125 @@ const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByD
           <div className={`text-7xl font-black relative z-10 ${netProfit >= 0 ? 'text-accentGreen' : 'text-red-500'} ${netProfit >= 0 ? 'glow-primary' : ''}`}>
             {netProfit.toLocaleString()} <span className="text-3xl font-bold">{currency}</span>
           </div>
-          {netProfit >= 0 ? (
-            <TrendingUp size={120} className="absolute -bottom-4 -left-4 text-accentGreen opacity-[0.05] -rotate-12" />
-          ) : (
-            <TrendingDown size={120} className="absolute -bottom-4 -left-4 text-red-500 opacity-[0.05] -rotate-12" />
-          )}
         </div>
+      </div>
+    );
+  }
+
+  if (type === 'top_items') {
+    const rows = Array.isArray(serverData.items) ? serverData.items : [];
+    return (
+      <div className="rounded-[32px] overflow-hidden border border-cardAccent bg-surface/20">
+        <table className="w-full text-sm text-right">
+          <thead className="bg-background/50 border-b border-cardAccent">
+            <tr>
+              <th className="px-6 py-4">الصنف</th>
+              <th className="px-6 py-4 text-center">الكمية</th>
+              <th className="px-6 py-4 text-center">المبيعات</th>
+              <th className="px-6 py-4 text-center">التكلفة</th>
+              <th className="px-6 py-4 text-left">الربح</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-cardAccent">
+            {rows.map((r: any) => (
+              <tr key={r.menuItemId}>
+                <td className="px-6 py-4 font-bold text-textPrimary">{language === 'ar' ? r.nameAr : r.nameEn}</td>
+                <td className="px-6 py-4 text-center font-black">{r.quantity}</td>
+                <td className="px-6 py-4 text-center">{Number(r.revenue || 0).toLocaleString()} {currency}</td>
+                <td className="px-6 py-4 text-center text-secondary">{Number(r.cost || 0).toLocaleString()} {currency}</td>
+                <td className="px-6 py-4 text-left font-black text-accentGreen">{Number(r.profit || 0).toLocaleString()} {currency}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  if (type === 'hourly') {
+    const rows = (Array.isArray(serverData.hours) ? serverData.hours : []).filter((h: any) => h.orderCount > 0 || h.netSales > 0);
+    return (
+      <div className="rounded-[32px] overflow-hidden border border-cardAccent bg-surface/20">
+        <table className="w-full text-sm text-right">
+          <thead className="bg-background/50 border-b border-cardAccent">
+            <tr>
+              <th className="px-6 py-4">الساعة (توقيت القاهرة)</th>
+              <th className="px-6 py-4 text-center">عدد الطلبات</th>
+              <th className="px-6 py-4 text-left">صافي المبيعات</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-cardAccent">
+            {rows.map((h: any) => (
+              <tr key={h.hour}>
+                <td className="px-6 py-4 font-black text-textPrimary">{String(h.hour).padStart(2, '0')}:00</td>
+                <td className="px-6 py-4 text-center font-bold">{h.orderCount}</td>
+                <td className="px-6 py-4 text-left font-black text-primary">{Number(h.netSales || 0).toLocaleString()} {currency}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  if (type === 'cashiers') {
+    const rows = Array.isArray(serverData.cashiers) ? serverData.cashiers : [];
+    return (
+      <div className="rounded-[32px] overflow-hidden border border-cardAccent bg-surface/20">
+        <table className="w-full text-sm text-right">
+          <thead className="bg-background/50 border-b border-cardAccent">
+            <tr>
+              <th className="px-6 py-4">الكاشير</th>
+              <th className="px-6 py-4 text-center">الفواتير</th>
+              <th className="px-6 py-4 text-center">الخصومات</th>
+              <th className="px-6 py-4 text-center">الإلغاءات</th>
+              <th className="px-6 py-4 text-left">صافي المبيعات</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-cardAccent">
+            {rows.map((c: any) => (
+              <tr key={c.userId}>
+                <td className="px-6 py-4 font-bold text-textPrimary">{c.name}</td>
+                <td className="px-6 py-4 text-center font-black">{c.orderCount}</td>
+                <td className="px-6 py-4 text-center text-amber-500">{Number(c.discounts || 0).toLocaleString()} {currency}</td>
+                <td className="px-6 py-4 text-center text-red-500">{c.voidCount} ({Number(c.voidAmount || 0).toLocaleString()})</td>
+                <td className="px-6 py-4 text-left font-black text-accentGreen">{Number(c.netSales || 0).toLocaleString()} {currency}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  if (type === 'shifts_report') {
+    const rows = Array.isArray(serverData.shifts) ? serverData.shifts : [];
+    return (
+      <div className="rounded-[32px] overflow-hidden border border-cardAccent bg-surface/20">
+        <table className="w-full text-sm text-right">
+          <thead className="bg-background/50 border-b border-cardAccent">
+            <tr>
+              <th className="px-6 py-4">المستخدم</th>
+              <th className="px-6 py-4 text-center">الحالة</th>
+              <th className="px-6 py-4 text-center">صافي المبيعات</th>
+              <th className="px-6 py-4 text-center">المتوقع / الفعلي</th>
+              <th className="px-6 py-4 text-left">الفرق</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-cardAccent">
+            {rows.map((sh: any) => (
+              <tr key={sh.id}>
+                <td className="px-6 py-4 font-bold text-textPrimary">{sh.userName}</td>
+                <td className="px-6 py-4 text-center">{sh.status === 'open' ? 'مفتوحة' : 'مغلقة'}</td>
+                <td className="px-6 py-4 text-center font-black text-primary">{Number(sh.netSales || 0).toLocaleString()} {currency}</td>
+                <td className="px-6 py-4 text-center">{sh.expectedBalance ?? '-'} / {sh.endBalance ?? '-'}</td>
+                <td className={`px-6 py-4 text-left font-black ${(sh.variance || 0) < 0 ? 'text-red-500' : 'text-accentGreen'}`}>
+                  {sh.variance !== null && sh.variance !== undefined ? `${Number(sh.variance).toLocaleString()} ${currency}` : '-'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     );
   }

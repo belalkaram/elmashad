@@ -1,67 +1,96 @@
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
+import { api } from '../services/api';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Order } from '../types';
 import { getOrderDisplayNumber } from '../services/deviceIdentity';
 import {
   TrendingUp, ShoppingBag, AlertTriangle, DollarSign,
   PieChart as PieIcon, Zap, Package, CheckCircle2,
-  Trophy, ArrowUpRight, BarChart3, CreditCard
+  Trophy, ArrowUpRight, BarChart3, CreditCard, Users, Clock, Utensils
 } from 'lucide-react';
 import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
 import { SelectField } from '../components/ui/filters/SelectField';
 import { FilterBar } from '../components/ui/filters/FilterBar';
 import { DATE_PRESETS, DateRange, addDaysToKey, isInRange, toDateKey, todayKey } from '../utils/dateRange';
 import { isCountedSale } from '../core/salePayload.mjs';
+import { computeSalesMetrics } from '../core/metrics.mjs';
+import { hasTab } from '../features/pos/tableTabs';
 
 // Palette mapping for consistent visualization
 const CHART_COLORS = ['#FF9F43', '#374151', '#28C76F', '#EA5455', '#7367F0', '#F1C40F'];
 
-const StatCard = ({ title, value, icon: Icon, colorClass, subtitle }: any) => (
-  <div className="bg-surface p-6 rounded-[32px] border border-cardAccent relative overflow-hidden group shadow-sm hover:shadow-md transition-all duration-300">
+const StatCard = ({ title, value, icon: Icon, colorClass, subtitle, onClick }: any) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`w-full text-right bg-surface p-6 rounded-[32px] border border-cardAccent relative overflow-hidden group shadow-sm hover:shadow-md hover:border-primary/40 transition-all duration-300 ${onClick ? 'cursor-pointer' : 'cursor-default'}`}
+  >
     <div className="flex justify-between items-start relative z-10">
       <div className="space-y-2">
-        <p className="text-secondary text-[10px] font-black uppercase tracking-widest">{title}</p>
+        <p className="text-secondary text-xs font-black uppercase tracking-wider">{title}</p>
         <h3 className={`text-2xl font-black ${colorClass}`}>{value}</h3>
-        {subtitle && <p className="text-[10px] text-secondary font-bold">{subtitle}</p>}
+        {subtitle && <p className="text-xs text-secondary font-bold">{subtitle}</p>}
       </div>
       <div className={`p-4 rounded-2xl bg-background border border-cardAccent ${colorClass.replace('text-', 'text-opacity-20 ')} group-hover:scale-110 transition-transform`}>
         <Icon size={24} />
       </div>
     </div>
     <div className={`absolute -bottom-4 -left-4 w-20 h-20 rounded-full blur-2xl opacity-[0.05] ${colorClass.replace('text-', 'bg-')}`} />
-  </div>
+  </button>
 );
 
 const PAYMENT_KEYS = ['cash', 'instapay', 'credit'] as const;
 
 const Dashboard: React.FC = () => {
-  const { orders: allOrders, inventory, settings, categories } = useData();
+  const { orders: allOrders, inventory, settings, categories, tables, customers, activeShift, treasury } = useData();
   const { t, language } = useLanguage();
+  const navigate = useNavigate();
   const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
 
-  const [range, setRange] = useState<DateRange>(() => DATE_PRESETS.find((p) => p.id === 'month')!.range());
+  const [range, setRange] = useState<DateRange>(() => DATE_PRESETS.find((p) => p.id === 'today')!.range());
   const [payment, setPayment] = useState('');
+  const [serverSummary, setServerSummary] = useState<any>(null);
+
+  useEffect(() => {
+    let active = true;
+    const from = range.from || todayKey();
+    const to = range.to || todayKey();
+    api.reports.summary(from, to)
+      .then(data => { if (active) setServerSummary(data); })
+      .catch(() => { if (active) setServerSummary(null); });
+    return () => { active = false; };
+  }, [range.from, range.to]);
 
   // Every stat, chart and list below works on `orders`, which is already filtered.
   const orders = useMemo(
-    () => allOrders.filter((o) => isCountedSale(o) && isInRange(o.createdAt, range) && (!payment || o.paymentMethod === payment)),
+    () => allOrders.filter((o) => isCountedSale(o) && isInRange(o.businessDate || o.createdAt, range) && (!payment || o.paymentMethod === payment)),
     [allOrders, range, payment]
   );
 
-  const defaultRange = DATE_PRESETS.find((p) => p.id === 'month')!.range();
+  const defaultRange = DATE_PRESETS.find((p) => p.id === 'today')!.range();
   const filtersDirty = !!payment || range.from !== defaultRange.from || range.to !== defaultRange.to;
   const resetFilters = () => { setRange(defaultRange); setPayment(''); };
 
-  const totalSales = useMemo(() => orders.reduce((sum: number, o: Order) => sum + o.total, 0), [orders]);
-  const ordersCount = orders.length;
-  
-  const lowStockItems = useMemo(() => inventory.filter(i => {
-    const totalQty = Object.values(i.warehouseQuantities).reduce((a: number, b: number) => a + b, 0);
-    return totalQty <= i.minLevel;
-  }).length, [inventory]);
+  const localMetrics = useMemo(() => computeSalesMetrics(orders, treasury), [orders, treasury]);
+  const totalSales = (!payment && serverSummary) ? Number(serverSummary.netSales || 0) : localMetrics.netSales;
+  const ordersCount = (!payment && serverSummary) ? Number(serverSummary.orderCount || 0) : localMetrics.orderCount;
+  const paymentBreakdown = (!payment && serverSummary?.paymentBreakdown) ? serverSummary.paymentBreakdown : localMetrics.paymentBreakdown;
+  const prevWeekSales = serverSummary?.comparison?.netSales ?? 0;
+  const openShiftsCount = serverSummary?.openShiftsCount ?? (activeShift ? 1 : 0);
+  const openTablesCount = serverSummary?.openTablesCount ?? tables.filter(hasTab).length;
+  const creditReceivables = serverSummary?.creditReceivables ?? customers.reduce((s, c) => s + Math.max(0, Number(c.balance || 0)), 0);
+
+  const lowStockItems = useMemo(() => {
+    if (serverSummary && typeof serverSummary.lowStockCount === 'number') return serverSummary.lowStockCount;
+    return inventory.filter(i => {
+      const totalQty = Object.values(i.warehouseQuantities).reduce((a: number, b: number) => a + b, 0);
+      return totalQty <= i.minLevel;
+    }).length;
+  }, [inventory, serverSummary]);
 
   // Days shown in the sales chart: the selected range (max 62 days), or the last 7 days when all time.
   const chartDays = useMemo(() => {
@@ -175,10 +204,38 @@ const Dashboard: React.FC = () => {
       </FilterBar>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <StatCard title={t('totalSales')} value={`${totalSales.toLocaleString()} ${currency}`} icon={DollarSign} colorClass="text-accentGreen" subtitle="إجمالي الدخل" />
-        <StatCard title={t('totalOrders')} value={ordersCount} icon={ShoppingBag} colorClass="text-primary" subtitle="عدد الفواتير" />
-        <StatCard title={t('lowStock')} value={lowStockItems} icon={AlertTriangle} colorClass="text-red-500" subtitle="أصناف النواقص" />
-        <StatCard title="متوسط الفاتورة" value={ordersCount > 0 ? (totalSales / ordersCount).toFixed(1) : 0} icon={TrendingUp} colorClass="text-accentBlue" subtitle="معدل صرف العميل" />
+        <StatCard
+          title={t('totalSales')}
+          value={`${totalSales.toLocaleString()} ${currency}`}
+          icon={DollarSign}
+          colorClass="text-accentGreen"
+          subtitle={`${language === 'ar' ? 'الأسبوع الماضي:' : 'Last week:'} ${Number(prevWeekSales).toLocaleString()} ${currency}`}
+          onClick={() => navigate('/invoices/sales')}
+        />
+        <StatCard
+          title={t('totalOrders')}
+          value={ordersCount}
+          icon={ShoppingBag}
+          colorClass="text-primary"
+          subtitle={`${language === 'ar' ? 'نقدي' : 'Cash'}: ${paymentBreakdown.cash.toLocaleString()} · InstaPay: ${paymentBreakdown.instapay.toLocaleString()}`}
+          onClick={() => navigate('/invoices/sales')}
+        />
+        <StatCard
+          title={language === 'ar' ? 'الورديات والطاولات المفتوحة' : 'Open Shifts & Tables'}
+          value={`${openShiftsCount} / ${openTablesCount}`}
+          icon={Clock}
+          colorClass="text-accentBlue"
+          subtitle={language === 'ar' ? 'ورديات مفتوحة / طاولات مشغولة' : 'Open shifts / Busy tables'}
+          onClick={() => navigate('/pos/shifts')}
+        />
+        <StatCard
+          title={language === 'ar' ? 'الآجل والنواقص' : 'Credit & Low Stock'}
+          value={`${Number(creditReceivables).toLocaleString()} ${currency}`}
+          icon={AlertTriangle}
+          colorClass="text-red-500"
+          subtitle={`${language === 'ar' ? 'أصناف نواقص:' : 'Low stock:'} ${lowStockItems}`}
+          onClick={() => navigate(lowStockItems > 0 ? '/inventory/list' : '/customers')}
+        />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

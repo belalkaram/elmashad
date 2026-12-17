@@ -7,6 +7,7 @@ const { requireString, requirePositiveNumber } = require('../lib/validate');
 const { withIdempotency } = require('../lib/idempotency');
 const { writeAudit } = require('../lib/userAuth');
 const { ensureD3Schema } = require('../lib/d3Schema');
+const { businessDate } = require('../../core/businessDate.mjs');
 
 router.post('/expense', async (req, res, next) => {
   try {
@@ -28,7 +29,7 @@ router.post('/expense', async (req, res, next) => {
           throw new HttpError(403, 'FORBIDDEN', 'لا يمكنك الصرف من وردية مستخدم آخر');
         }
 
-        const dateStr = new Date().toISOString().slice(0, 10);
+        const dateStr = businessDate(d.date || new Date());
         const perf = JSON.stringify({ id: req.user.id, name: req.user.name, role: req.user.role });
 
         await tx.query(

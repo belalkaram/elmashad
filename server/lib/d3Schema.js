@@ -1,6 +1,7 @@
 const { query, withTransaction } = require('../db');
 const { ensureColumns } = require('../columns');
 const { ensureRequestLog } = require('./idempotency');
+const { businessDate } = require('../../core/businessDate.mjs');
 
 let readyPromise = null;
 
@@ -92,6 +93,25 @@ async function migrateTableTabLineIds() {
   });
 }
 
+async function migrateBusinessDateCairo() {
+  await withTransaction(async tx => {
+    const done = await tx.query("SELECT 1 FROM schema_migrations WHERE key='business_date_cairo'");
+    if (done.rows.length > 0) return;
+    const { rows } = await tx.query('SELECT id, created_at, business_date FROM orders');
+    for (const row of rows) {
+      if (!row.created_at) continue;
+      const bd = businessDate(row.created_at);
+      if (row.business_date !== bd) {
+        await tx.query('UPDATE orders SET business_date=$2 WHERE id=$1', [row.id, bd]);
+      }
+    }
+    await tx.query(
+      "INSERT INTO schema_migrations (key, applied_at, meta) VALUES ('business_date_cairo', $1, '{}') ON CONFLICT (key) DO NOTHING",
+      [new Date().toISOString()]
+    );
+  });
+}
+
 async function ensureD3Schema() {
   if (!readyPromise) {
     readyPromise = (async () => {
@@ -165,6 +185,7 @@ async function ensureD3Schema() {
       await migrateDineInOrderType();
       await migrateLegacyOpenShifts();
       await migrateTableTabLineIds();
+      await migrateBusinessDateCairo();
       await ensureRequestLog();
     })().catch(err => {
       readyPromise = null;

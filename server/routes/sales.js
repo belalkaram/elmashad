@@ -11,6 +11,7 @@ const { ensureD4Schema } = require('../lib/d4Schema');
 const { lockInventoryItems, applyStockDelta, roundQty4 } = require('../lib/stock');
 const { hasTab, tabSignature, tabLines, removeBilledLinesFromTab } = require('../../core/tableTabs.mjs');
 const { calcGamingSessionCharge } = require('../../core/salePayload.mjs');
+const { businessDate } = require('../../core/businessDate.mjs');
 
 const parseJson = (v, fallback) => {
   if (v == null) return fallback;
@@ -359,7 +360,7 @@ router.post('/', async (req, res, next) => {
           total = taxableBase;
         }
 
-        const dateStr = createdAt.slice(0, 10);
+        const dateStr = businessDate(createdAt);
 
         if (recipeTotals.size > 0) {
           if (!salesWarehouseId) {
@@ -523,6 +524,7 @@ router.post('/', async (req, res, next) => {
           source,
           status: 'completed',
           shiftId,
+          businessDate: dateStr,
           createdAt,
           performedBy,
         };
@@ -571,7 +573,7 @@ router.post('/:id/void', async (req, res, next) => {
       const idempKey = `void:${orderId}`;
       return withIdempotency(tx, { id: idempKey, kind: 'sales.void', payload: { orderId } }, async () => {
         const now = new Date().toISOString();
-        const dateStr = now.slice(0, 10);
+        const dateStr = businessDate(now);
         const total = parseFloat(order.total || 0);
         const pm = String(order.payment_method || 'cash').toLowerCase();
 
@@ -722,7 +724,7 @@ router.post('/:id/payment-method', async (req, res, next) => {
       }
 
       const total = parseFloat(order.total || 0);
-      const dateStr = new Date().toISOString().slice(0, 10);
+      const dateStr = businessDate(new Date());
       const uid = crypto.randomUUID().slice(0, 8);
       const perf = JSON.stringify({ id: req.user.id, name: req.user.name, role: req.user.role });
 

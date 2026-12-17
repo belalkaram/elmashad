@@ -288,6 +288,16 @@ export const api = {
     update: (d: AppSettings) => post<AppSettings>('/settings', d),
   },
 
+  reports: {
+    summary: (from: string, to: string) => get<any>(`/reports/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+    sales: (from: string, to: string) => get<any>(`/reports/sales?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+    items: (from: string, to: string) => get<any[]>(`/reports/items?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+    hours: (from: string, to: string) => get<any[]>(`/reports/hours?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+    cashiers: (from: string, to: string) => get<any[]>(`/reports/cashiers?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+    shifts: (from: string, to: string) => get<any[]>(`/reports/shifts?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+    profit: (from: string, to: string) => get<any>(`/reports/profit?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+  },
+
   notifications: {
     list: () => get<Notification[]>('/notifications'),
     create: (d: Notification) => post<Notification>('/notifications', d),

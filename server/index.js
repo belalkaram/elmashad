@@ -60,6 +60,7 @@ app.use('/api/gaming', require('./routes/gaming'));
 app.use('/api/devices', require('./routes/devices'));
 app.use('/api/sync', require('./routes/syncRoute'));
 app.use('/api/customer-orders', require('./routes/customerOrders'));
+app.use('/api/reports', require('./routes/reports'));
 
 // ── Health ───────────────────────────────────────────────
 app.get('/api/health', async (_req, res) => {
