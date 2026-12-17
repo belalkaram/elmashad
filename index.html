@@ -9,37 +9,9 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="manifest" href="manifest.json" />
     <title>M4D CAFE</title>
-    <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <script>
-      tailwind.config = {
-        darkMode: 'class',
-        theme: {
-            extend: {
-            fontFamily: {
-              sans: ['Cairo', 'sans-serif'],
-              cairo: ['Cairo', 'sans-serif'],
-            },
-            colors: {
-              primary: '#FF9F43', 
-              background: 'var(--color-bg)',
-              surface: 'var(--color-surface)',
-              cardAccent: 'var(--color-card-accent)',
-              secondary: 'var(--color-secondary)',
-              textPrimary: 'var(--color-text-primary)',
-                accentBlue: 'var(--color-text-primary)',
-              accentGreen: '#28C76F'
-            },
-            borderRadius: {
-              '2xl': '20px',
-              'xl': '12px'
-            }
-          }
-        }
-      }
-    </script>
     <style>
       :root {
         --font-main: 'Cairo', sans-serif;
@@ -145,30 +117,7 @@
         box-shadow: 0 4px 24px 0 rgba(34, 41, 47, 0.1);
       }
     </style>
-  <script type="importmap">
-{
-  "imports": {
-    "react/": "https://esm.sh/react@^19.2.3/",
-    "react": "https://esm.sh/react@^19.2.3",
-    "react-dom/": "https://esm.sh/react-dom@^19.2.3/",
-    "lucide-react": "https://esm.sh/lucide-react@^0.562.0",
-    "recharts": "https://esm.sh/recharts@^3.6.0",
-    "react-router-dom": "https://esm.sh/react-router-dom@^7.11.0",
-    "@google/genai": "https://esm.sh/@google/genai@^0.21.0",
-    "zustand": "https://esm.sh/zustand@^5.0.3",
-    "zustand/middleware": "https://esm.sh/zustand@^5.0.3/middleware",
-    "@tanstack/react-query": "https://esm.sh/@tanstack/react-query@^5.66.0",
-    "react-hook-form": "https://esm.sh/react-hook-form@^7.54.2",
-    "zod": "https://esm.sh/zod@^3.24.1",
-    "@hookform/resolvers/zod": "https://esm.sh/@hookform/resolvers@^3.10.0/zod",
-    "qrcode.react": "https://esm.sh/qrcode.react@^4.0.1",
-    "xlsx": "https://esm.sh/xlsx@0.18.5",
-    "zustand/": "https://esm.sh/zustand@^5.0.9/"
-  }
-}
-</script>
-<link rel="stylesheet" href="/index.css">
-</head>
+  </head>
   <body class="bg-background text-textPrimary antialiased">
     <div id="root"></div>
   <script type="module" src="/index.tsx"></script>

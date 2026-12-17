@@ -28,5 +28,16 @@ export default defineConfig(({ mode }) => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('pages/CustomerOrder') || id.includes('pages\\CustomerOrder')) {
+              return 'CustomerOrder';
+            }
+          },
+        },
+      },
+    },
   };
 });

@@ -1,3 +1,7 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
 /* M4D CAFE POS - Main Styles */
 
 /* ===== CSS VARIABLES & BREAKPOINTS ===== */

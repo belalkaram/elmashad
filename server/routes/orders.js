@@ -54,15 +54,39 @@ router.get('/', async (req, res, next) => {
   try {
     await ensureD3Schema();
     const isCashier = req.user?.role === 'cashier';
+    const days = req.query.days ? Math.max(1, Math.min(3650, Number(req.query.days) || 0)) : 0;
+    const limit = req.query.limit ? Math.max(1, Math.min(5000, Number(req.query.limit) || 0)) : 0;
+    const offset = req.query.offset ? Math.max(0, Number(req.query.offset) || 0) : 0;
+
+    const where = [];
+    const params = [];
     if (isCashier) {
       const sh = await query("SELECT id FROM shifts WHERE user_id=$1 AND status='open' LIMIT 1", [req.user.id]);
       const openShiftId = sh.rows[0]?.id;
       if (!openShiftId) return res.json([]);
-      const { rows } = await query('SELECT * FROM orders WHERE shift_id=$1 ORDER BY created_at DESC', [openShiftId]);
-      return res.json(rows.map(r => toClient(r, true)));
+      params.push(openShiftId);
+      where.push(`shift_id=$${params.length}`);
     }
-    const { rows } = await query('SELECT * FROM orders ORDER BY created_at DESC');
-    res.json(rows.map(r => toClient(r, false)));
+    if (days > 0) {
+      const cutoff = new Date(Date.now() - days * 86400_000).toISOString();
+      params.push(cutoff);
+      where.push(`created_at >= $${params.length}`);
+    }
+
+    let sql = 'SELECT * FROM orders';
+    if (where.length > 0) sql += ' WHERE ' + where.join(' AND ');
+    sql += ' ORDER BY created_at DESC';
+    if (limit > 0) {
+      params.push(limit);
+      sql += ` LIMIT $${params.length}`;
+      if (offset > 0) {
+        params.push(offset);
+        sql += ` OFFSET $${params.length}`;
+      }
+    }
+
+    const { rows } = await query(sql, params);
+    res.json(rows.map(r => toClient(r, isCashier)));
   } catch (e) { next(e); }
 });
 

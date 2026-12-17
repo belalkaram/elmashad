@@ -154,6 +154,11 @@ async function ensureD3Schema() {
       `);
 
       await query(`
+        CREATE INDEX IF NOT EXISTS idx_orders_created_at
+        ON orders (created_at DESC)
+      `);
+
+      await query(`
         CREATE TABLE IF NOT EXISTS cash_movements (
           id VARCHAR(100) PRIMARY KEY,
           shift_id VARCHAR(100) NOT NULL,
