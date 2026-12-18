@@ -393,6 +393,10 @@ export const api = {
     list: () => get<Array<{ deviceKey: string; code: string; label: string }>>('/devices'),
   },
 
+  /** Several GET endpoints in one round trip (see server/routes/batch.js). */
+  batch: (paths: string[]) =>
+    post<{ results: Record<string, { status: number; body: unknown }> }>('/batch', { paths }).then(r => r.results),
+
   sync: {
     pull: (since: string) => get<Record<string, unknown[]>>(`/sync/pull?since=${encodeURIComponent(since)}`),
     push: (queue: SyncQueueItem[]) => post<{ processed: number }>('/sync/push', { queue }),

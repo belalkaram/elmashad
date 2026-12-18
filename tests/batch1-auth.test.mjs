@@ -86,6 +86,7 @@ const PUBLIC_API_ROUTES = new Set([
 ]);
 
 const CASHIER_ALLOWED_ROUTES = new Set([
+  'POST /api/batch', // fans out to GET endpoints, each authorised on its own (see tests/boot-batch.test.mjs)
   'GET /api/auth/me',
   'PUT /api/auth/password',
   'POST /api/auth/password',

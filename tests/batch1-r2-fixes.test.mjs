@@ -391,7 +391,8 @@ test('B1-R2-8 UI, R2-9 queue owner, R2-12 once-only migration & engines', () => 
   const d3Src = fs.readFileSync(path.resolve('server/lib/d3Schema.js'), 'utf8');
   assert.match(d3Src, /d3_legacy_open_shifts/);
   const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
-  assert.equal(pkg.engines?.node, '>=22.12.0');
+  // Pinned to 22.x so Vercel does not pick Node 26 (better-sqlite3 has no binary for it); must stay >= 22.12.
+  assert.match(pkg.engines?.node ?? '', /^(>=22\.12\.0|22\.x)$/);
 });
 
 test('B1-R2-9: queued sale waits for its ownerUserId when another cashier is logged in', async () => {

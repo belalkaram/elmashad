@@ -18,6 +18,8 @@ function isPublicApiRequest(req) {
 
 async function requireUser(req, res, next) {
   if (isPublicApiRequest(req)) return next();
+  // Sub-request made by /api/batch: the parent request already resolved the session.
+  if (req._batchUser) { req.user = req._batchUser; return next(); }
   try {
     const user = await resolveSessionUser(req, res);
     if (!user) {
@@ -189,6 +191,8 @@ function enforceRbac(req, _res, next) {
     return next(new HttpError(401, 'UNAUTHENTICATED', 'يجب تسجيل الدخول أولاً'));
   }
   if (user.role === 'admin' || user.permissions?.superuser) return next();
+  // /api/batch only fans out to GET endpoints; each of them is authorised on its own below.
+  if (req.method === 'POST' && req.path === '/batch') return next();
   if (user.role === 'cashier' && !user.isCustomizedRole) {
     if (isCashierAllowed(req.method, req.path || '')) return next();
     return next(new HttpError(403, 'FORBIDDEN', 'غير مسموح بهذه العملية للكاشير'));

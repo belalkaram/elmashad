@@ -32,6 +32,7 @@ app.use('/api', featureGuard);
 app.use('/api', enforceRbac);
 
 // ── Routes ──────────────────────────────────────────────
+app.use('/api/batch', require('./routes/batch'));
 app.use('/api/auth', authRoutes.router);
 app.use('/api/roles', require('./routes/roles'));
 app.use('/api/audit-logs', authRoutes.auditRouter);

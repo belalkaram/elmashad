@@ -43,7 +43,11 @@ function parseJsonField(val, fallback) {
 async function resolveRoleMeta(roleSlug) {
   const slug = normalizeRoleSlug(roleSlug);
   const { rows } = await query('SELECT * FROM app_roles WHERE slug=$1', [slug]);
-  const r = rows[0];
+  return buildRoleMeta(slug, rows[0]);
+}
+
+// Pure part of resolveRoleMeta: `r` is an app_roles row (or undefined -> built-in defaults).
+function buildRoleMeta(slug, r) {
   const fallback = SYSTEM_ROLES[slug] || SYSTEM_ROLES.cashier;
   const def = r ? {
     slug: r.slug,
@@ -392,31 +396,47 @@ async function logoutUser(req, res) {
   }
 }
 
+const LAST_SEEN_TOUCH_MS = 60 * 1000;
+
 async function resolveSessionUser(req, res) {
   await ensureUserAuthSchema();
   const token = readSessionCookie(req);
   if (!token) return null;
   const now = new Date();
   const hash = sha256(token);
+  // One round trip: session + user + role (was 3 sequential queries on every API request).
   const { rows } = await query(
-    `SELECT s.expires_at, u.id, u.username, u.name, u.role, u.employee_id, u.is_active
+    `SELECT s.expires_at, s.last_seen_at, u.id, u.username, u.name, u.role, u.employee_id, u.is_active,
+            r.slug AS r_slug, r.name_ar AS r_name_ar, r.name_en AS r_name_en, r.is_system AS r_is_system,
+            r.superuser AS r_superuser, r.home_path AS r_home_path, r.grants_json AS r_grants_json,
+            r.field_rules_json AS r_field_rules_json, r.is_customized AS r_is_customized
      FROM app_sessions s
      JOIN app_users u ON u.id = s.user_id
+     LEFT JOIN app_roles r ON r.slug = u.role
      WHERE s.token_hash=$1 AND s.expires_at > $2 AND u.is_active=$3`,
     [hash, now.toISOString(), true]
   );
-  if (!rows[0]) return null;
+  const row = rows[0];
+  if (!row) return null;
 
-  const expiresMs = new Date(rows[0].expires_at).getTime();
+  const expiresMs = new Date(row.expires_at).getTime();
   if (expiresMs - now.getTime() < SLIDING_REFRESH_MS) {
     const nextExpires = new Date(now.getTime() + SESSION_MS).toISOString();
     await query('UPDATE app_sessions SET expires_at=$2, last_seen_at=$3 WHERE token_hash=$1', [hash, nextExpires, now.toISOString()]);
     setSessionCookie(req, res, token, SESSION_DAYS * 24 * 3600);
-  } else {
+  } else if (!row.last_seen_at || now.getTime() - new Date(row.last_seen_at).getTime() > LAST_SEEN_TOUCH_MS) {
+    // last_seen is informational: write it at most once a minute instead of on every request.
     await query('UPDATE app_sessions SET last_seen_at=$2 WHERE token_hash=$1', [hash, now.toISOString()]);
   }
-  const roleMeta = await resolveRoleMeta(rows[0].role);
-  return toPublicUser(rows[0], roleMeta);
+  // Joined role row when the slug matches exactly; otherwise (aliases) do the normalising lookup.
+  const roleMeta = row.r_slug
+    ? buildRoleMeta(row.r_slug, {
+        slug: row.r_slug, name_ar: row.r_name_ar, name_en: row.r_name_en, is_system: row.r_is_system,
+        superuser: row.r_superuser, home_path: row.r_home_path, grants_json: row.r_grants_json,
+        field_rules_json: row.r_field_rules_json, is_customized: row.r_is_customized,
+      })
+    : await resolveRoleMeta(row.role);
+  return toPublicUser(row, roleMeta);
 }
 
 async function changeOwnPassword(req, res) {
@@ -523,6 +543,7 @@ module.exports = {
   SESSION_COOKIE,
   effectiveRole,
   resolveRoleMeta,
+  buildRoleMeta,
   ensureUserAuthSchema,
   resetUserAuthCache,
   loginUser,

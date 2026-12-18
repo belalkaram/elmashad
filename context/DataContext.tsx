@@ -276,6 +276,36 @@ async function writeAndSync<T extends { id: string }>(
 }
 
 // ── Provider ───────────────────────────────────────────────────────────────────
+type BootTuple = [
+  Category[], MenuItem[], Order[], Warehouse[], InventoryItem[], StockMovement[], Customer[], Supplier[],
+  Purchase[], TreasuryTransaction[], Employee[], AttendanceRecord[], Loan[], Shift[], Table[], Floor[],
+  Notification[], GamingDevice[], GamingSession[], AppSettings, CustomerOrder[]
+];
+
+async function loadBootDataBatched(isCashier: boolean): Promise<BootTuple> {
+  const staff = (p: string) => (isCashier ? null : p);
+  const paths = [
+    '/categories', '/menu', '/orders', staff('/warehouses'), '/inventory', staff('/stock-movements'),
+    '/customers', staff('/suppliers'), staff('/purchases'), staff('/treasury'), staff('/employees'),
+    staff('/attendance'), staff('/loans'), '/shifts', '/tables', '/tables/floors', '/notifications',
+    '/gaming/devices', '/gaming/sessions', '/settings', '/customer-orders',
+  ];
+  const results = await api.batch(paths.filter((p): p is string => p !== null));
+  const take = (p: string | null, optional = false): unknown => {
+    if (p === null) return [];
+    const r = results[p];
+    if (r && r.status >= 200 && r.status < 300) return r.body;
+    if (optional) return [];
+    throw new Error(`batch ${p} failed (${r?.status ?? 'no result'})`);
+  };
+  return [
+    take(paths[0]), take(paths[1]), take(paths[2]), take(paths[3]), take(paths[4]), take(paths[5]),
+    take(paths[6]), take(paths[7]), take(paths[8]), take(paths[9]), take(paths[10]), take(paths[11]),
+    take(paths[12]), take(paths[13]), take(paths[14]), take(paths[15], true), take(paths[16]),
+    take(paths[17]), take(paths[18]), take(paths[19]), take(paths[20]),
+  ] as BootTuple;
+}
+
 export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { userRole, userId } = useAuth();
   const isCashier = userRole === 'cashier';
@@ -367,11 +397,14 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       try {
         if (isOnline()) {
           // Load from API (source of truth)
+          // One request for everything (was ~21 parallel requests, each with its own auth + cold start).
+          // Falls back to the individual endpoints if the batch endpoint is unavailable.
+          const batched = await loadBootDataBatched(isCashier).catch(() => null);
           const [
             cats, menu, ords, whs, inv, smov, custs, sups, purs, treas,
             emps, att, lns, shfts, tbls, flrs, notifs, gDevices, gSessions,
             settingsData, custOrders
-          ] = await Promise.all([
+          ] = batched ?? await Promise.all([
             api.categories.list(),
             api.menu.list(),
             api.orders.list(),
