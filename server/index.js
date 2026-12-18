@@ -124,4 +124,7 @@ if (process.env.SKIP_LISTEN !== '1' && (process.env.NODE_ENV !== 'production' ||
   });
 }
 
+// Exposed so CLI scripts (npm run set-admin) can create the schema on a fresh database.
+app.initDB = initDB;
+
 module.exports = app;
