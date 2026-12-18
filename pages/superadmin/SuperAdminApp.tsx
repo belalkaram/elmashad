@@ -6,7 +6,7 @@ import { Modal } from '../../components/ui/Modal';
 import { useLanguage } from '../../context/LanguageContext';
 import { platformApi, PlatformError, type SuperAdmin } from '../../services/platformApi';
 import { useToastStore } from '../../store/toastStore';
-import { btn, errorFields, errorText, Field, FormError, inputCls, primaryBtn, useT } from './ui';
+import { btn, errorFields, errorText, Field, FormError, inputCls, PasswordInput, primaryBtn, useT } from './ui';
 import Overview from './Overview';
 import ModulesPage from './ModulesPage';
 import SidebarPage from './SidebarPage';
@@ -133,7 +133,7 @@ const SignIn: React.FC<{ onDone: (admin: SuperAdmin) => void }> = ({ onDone }) =
           <input id="sa-email" type="email" dir="ltr" required autoComplete="username" className={inputCls} value={email} onChange={e => setEmail(e.target.value)} />
         </Field>
         <Field id="sa-password" label={t('كلمة المرور', 'Password')}>
-          <input id="sa-password" type="password" dir="ltr" required autoComplete="current-password" className={inputCls} value={password} onChange={e => setPassword(e.target.value)} />
+          <PasswordInput id="sa-password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} />
         </Field>
         <button disabled={busy} className={`${primaryBtn} w-full`}>{busy ? t('جاري الدخول...', 'Signing in...') : t('دخول', 'Sign in')}</button>
         <Link to="/login" className="block text-center text-xs text-secondary font-bold">{t('دخول موظفين الكافيه', 'Cafe staff sign in')}</Link>
@@ -165,10 +165,10 @@ const PasswordDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         <form id="sa-pw" onSubmit={submit} className="space-y-4">
           <FormError errors={errors} />
           <Field id="pw-current" label={t('الحالية', 'Current')} error={errors.current}>
-            <input id="pw-current" type="password" dir="ltr" autoComplete="current-password" className={inputCls} value={current} onChange={e => setCurrent(e.target.value)} />
+            <PasswordInput id="pw-current" autoComplete="current-password" value={current} onChange={e => setCurrent(e.target.value)} />
           </Field>
           <Field id="pw-next" label={t('الجديدة', 'New')} error={errors.next} hint={t('8 أحرف على الأقل', 'At least 8 characters')}>
-            <input id="pw-next" type="password" dir="ltr" autoComplete="new-password" className={inputCls} value={next} onChange={e => setNext(e.target.value)} />
+            <PasswordInput id="pw-next" autoComplete="new-password" value={next} onChange={e => setNext(e.target.value)} />
           </Field>
         </form>
       </Modal.Body>

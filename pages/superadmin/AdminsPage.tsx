@@ -4,7 +4,7 @@ import { Plus } from 'lucide-react';
 import { Modal } from '../../components/ui/Modal';
 import { platformApi, type AdminRow } from '../../services/platformApi';
 import { useToastStore } from '../../store/toastStore';
-import { btn, card, errorFields, errorText, Field, FormError, formatDate, Heading, inputCls, LoadState, primaryBtn, useLoad, useT } from './ui';
+import { btn, card, errorFields, errorText, Field, FormError, formatDate, Heading, inputCls, LoadState, PasswordInput, primaryBtn, useLoad, useT } from './ui';
 
 const AdminsPage: React.FC<{ myEmail: string }> = ({ myEmail }) => {
   const { t, ar } = useT();
@@ -71,7 +71,7 @@ const AddDialog: React.FC<{ onClose: () => void; onSaved: () => void }> = ({ onC
           <FormError errors={errors} />
           <Field id="aa-name" label={t('الاسم', 'Name')} error={errors.name}><input id="aa-name" className={inputCls} value={f.name} onChange={set('name')} /></Field>
           <Field id="aa-email" label={t('البريد الإلكتروني', 'Email')} error={errors.email}><input id="aa-email" type="email" dir="ltr" className={inputCls} value={f.email} onChange={set('email')} /></Field>
-          <Field id="aa-pw" label={t('كلمة المرور', 'Password')} error={errors.password} hint={t('8 أحرف على الأقل', 'At least 8 characters')}><input id="aa-pw" type="password" dir="ltr" autoComplete="new-password" className={inputCls} value={f.password} onChange={set('password')} /></Field>
+          <Field id="aa-pw" label={t('كلمة المرور', 'Password')} error={errors.password} hint={t('8 أحرف على الأقل', 'At least 8 characters')}><PasswordInput id="aa-pw" autoComplete="new-password" value={f.password} onChange={set('password')} /></Field>
         </form>
       </Modal.Body>
       <Modal.Footer><button form="add-admin" disabled={busy} className={`${primaryBtn} w-full`}>{t('إضافة المشرف', 'Add super admin')}</button></Modal.Footer>

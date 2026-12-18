@@ -3,11 +3,12 @@ import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useNavigate } from 'react-router-dom';
-import { Lock, User } from 'lucide-react';
+import { Eye, EyeOff, Lock, User } from 'lucide-react';
 
 const Login: React.FC = () => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -74,12 +75,20 @@ const Login: React.FC = () => {
             <div className="relative">
               <Lock className="absolute right-4 top-1/2 -translate-y-1/2 text-secondary" size={20} />
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full pr-12 pl-4 py-4 bg-background border border-cardAccent rounded-2xl focus:outline-none focus:ring-1 focus:ring-primary/50 transition-all font-bold text-textPrimary placeholder:text-secondary/50"
+                className="w-full pr-12 pl-12 py-4 bg-background border border-cardAccent rounded-2xl focus:outline-none focus:ring-1 focus:ring-primary/50 transition-all font-bold text-textPrimary placeholder:text-secondary/50"
                 placeholder="••••••••"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword(prev => !prev)}
+                aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                className="absolute left-3 top-1/2 -translate-y-1/2 p-1.5 text-secondary hover:text-textPrimary transition-colors"
+              >
+                {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+              </button>
             </div>
           </div>
 

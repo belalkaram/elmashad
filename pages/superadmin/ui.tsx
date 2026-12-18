@@ -1,11 +1,34 @@
 // Small shared pieces for the super admin screens.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Eye, EyeOff, RefreshCw } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { PlatformError } from '../../services/platformApi';
 
 export const card = 'bg-surface border border-cardAccent rounded-2xl p-5';
 export const inputCls = 'w-full px-3 py-2.5 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold text-sm';
+
+export const PasswordInput: React.FC<Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'>> = ({ className, ...props }) => {
+  const [visible, setVisible] = useState(false);
+  const { t } = useT();
+  return (
+    <div className="relative" dir="ltr">
+      <input
+        {...props}
+        type={visible ? 'text' : 'password'}
+        dir="ltr"
+        className={`${className || inputCls} pr-10`}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible(v => !v)}
+        aria-label={visible ? t('إخفاء كلمة المرور', 'Hide password') : t('إظهار كلمة المرور', 'Show password')}
+        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-secondary hover:text-textPrimary transition-colors"
+      >
+        {visible ? <EyeOff size={17} /> : <Eye size={17} />}
+      </button>
+    </div>
+  );
+};
 export const btn = 'inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black border border-cardAccent text-secondary hover:text-textPrimary disabled:opacity-50';
 export const primaryBtn = 'inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-black bg-primary text-[#FFF8F0] disabled:opacity-50';
 

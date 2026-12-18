@@ -6,7 +6,7 @@ import { useFeatures } from '../../context/FeaturesContext';
 import type { StoreStatus } from '../../core/modules.mjs';
 import { platformApi, type Overview } from '../../services/platformApi';
 import { useToastStore } from '../../store/toastStore';
-import { btn, card, errorFields, Field, FormError, Heading, inputCls, LoadState, primaryBtn, useLoad, useT } from './ui';
+import { btn, card, errorFields, Field, FormError, Heading, inputCls, LoadState, PasswordInput, primaryBtn, useLoad, useT } from './ui';
 
 const StorePage: React.FC = () => {
   const { t } = useT();
@@ -121,7 +121,7 @@ const ProfileCard: React.FC<{ data: Overview; reload: () => Promise<void> }> = (
         <Field id="sp-br" label={t('الفرع', 'Branch')}><input id="sp-br" className={inputCls} value={f.branchNameAr} onChange={set('branchNameAr')} /></Field>
         <Field id="sp-ph" label={t('التليفون', 'Phone')}><input id="sp-ph" dir="ltr" className={inputCls} value={f.phone} onChange={set('phone')} /></Field>
         <Field id="sp-us" label={t('اسم مستخدم مدير المحل', 'Manager username')} error={errors.ownerUsername}><input id="sp-us" dir="ltr" autoComplete="off" className={inputCls} value={f.ownerUsername} onChange={set('ownerUsername')} /></Field>
-        <Field id="sp-pw" label={t('كلمة مرور جديدة للمدير', 'New manager password')} error={errors.ownerPassword} hint={t('سيبها فاضية لو مش عايز تغيّرها', 'Leave empty to keep the current one')}><input id="sp-pw" type="password" dir="ltr" autoComplete="new-password" className={inputCls} value={f.ownerPassword} onChange={set('ownerPassword')} /></Field>
+        <Field id="sp-pw" label={t('كلمة مرور جديدة للمدير', 'New manager password')} error={errors.ownerPassword} hint={t('سيبها فاضية لو مش عايز تغيّرها', 'Leave empty to keep the current one')}><PasswordInput id="sp-pw" autoComplete="new-password" value={f.ownerPassword} onChange={set('ownerPassword')} /></Field>
       </div>
       <button className={primaryBtn} disabled={busy}>{t('حفظ البيانات', 'Save details')}</button>
     </form>
