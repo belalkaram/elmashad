@@ -1,8 +1,10 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LogOut, Menu as MenuIcon, X, PanelLeftClose, PanelLeft, Search, Sun, Moon, KeyRound, ShieldCheck
+  LogOut, Menu as MenuIcon, X, PanelLeftClose, PanelLeft, Search, Sun, Moon, KeyRound, ShieldCheck,
+  ChevronLeft, ChevronRight, CornerDownLeft
 } from 'lucide-react';
 import { api } from '../services/api';
 import { notify } from '../store/toastStore';
@@ -42,61 +44,262 @@ interface MenuGroup {
 }
 
 // Command Menu
-const CommandMenu = ({ isOpen, onClose, menuStructure }: { isOpen: boolean; onClose: () => void; menuStructure: MenuItem[] }) => {
+const CommandMenu = ({ isOpen, onClose, menuGroups }: { isOpen: boolean; onClose: () => void; menuGroups: MenuGroup[] }) => {
   const { language } = useLanguage();
   const navigate = useNavigate();
+  const location = useLocation();
   const [search, setSearch] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const isAr = language === 'ar';
 
   const allRoutes = useMemo(() => {
-    const routes: { label: string; en: string; path: string; icon: any }[] = [];
-    menuStructure.forEach(menu => {
-      if (menu.subItems) {
-        menu.subItems.forEach(sub => routes.push({ label: sub.labelAr, en: sub.labelEn, path: sub.path, icon: sub.icon }));
-      } else if (menu.path) {
-        routes.push({ label: menu.labelAr, en: menu.labelEn, path: menu.path, icon: menu.icon });
-      }
+    const routes: {
+      label: string;
+      en: string;
+      path: string;
+      icon: any;
+      groupId: string;
+      groupAr: string;
+      groupEn: string;
+    }[] = [];
+
+    menuGroups.forEach(group => {
+      const groupAr = group.labelAr || 'الرئيسية';
+      const groupEn = group.labelEn || 'Main';
+      group.items.forEach(menu => {
+        if (menu.subItems) {
+          menu.subItems.forEach(sub =>
+            routes.push({
+              label: sub.labelAr,
+              en: sub.labelEn,
+              path: sub.path,
+              icon: sub.icon,
+              groupId: group.id,
+              groupAr,
+              groupEn,
+            })
+          );
+        } else if (menu.path) {
+          routes.push({
+            label: menu.labelAr,
+            en: menu.labelEn,
+            path: menu.path,
+            icon: menu.icon,
+            groupId: group.id,
+            groupAr,
+            groupEn,
+          });
+        }
+      });
     });
     return routes;
-  }, [menuStructure]);
+  }, [menuGroups]);
 
-  const filtered = allRoutes.filter(r =>
-    r.label.includes(search) || r.en.toLowerCase().includes(search.toLowerCase())
-  );
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return allRoutes;
+    return allRoutes.filter(r =>
+      r.label.toLowerCase().includes(q) ||
+      r.en.toLowerCase().includes(q) ||
+      r.groupAr.toLowerCase().includes(q) ||
+      r.groupEn.toLowerCase().includes(q) ||
+      r.path.toLowerCase().includes(q)
+    );
+  }, [allRoutes, search]);
+
+  const groupedResults = useMemo(() => {
+    const groups: { groupId: string; groupAr: string; groupEn: string; items: { route: (typeof allRoutes)[number]; flatIndex: number }[] }[] = [];
+    const byId = new Map<string, (typeof groups)[number]>();
+    filtered.forEach((route, flatIndex) => {
+      let bucket = byId.get(route.groupId);
+      if (!bucket) {
+        bucket = { groupId: route.groupId, groupAr: route.groupAr, groupEn: route.groupEn, items: [] };
+        byId.set(route.groupId, bucket);
+        groups.push(bucket);
+      }
+      bucket.items.push({ route, flatIndex });
+    });
+    return groups;
+  }, [filtered]);
 
   useEffect(() => {
-    if (isOpen) { setSearch(''); setTimeout(() => inputRef.current?.focus(), 100); }
+    if (isOpen) {
+      setSearch('');
+      setActiveIndex(0);
+      setTimeout(() => inputRef.current?.focus(), 60);
+    }
   }, [isOpen]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [search]);
+
+  useEffect(() => {
+    const el = itemRefs.current[activeIndex];
+    if (el) el.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex, filtered.length]);
 
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-[200] flex items-start justify-center pt-[15vh] p-4">
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="bg-surface w-full max-w-xl rounded-[32px] border border-cardAccent shadow-2xl relative z-10 overflow-hidden">
-        <div className="p-6 border-b border-cardAccent flex items-center gap-4 bg-background/20">
-          <Search className="text-secondary" size={20} />
-          <input ref={inputRef} className="bg-transparent border-none outline-none text-textPrimary w-full font-bold text-lg placeholder:text-secondary/30"
-            placeholder={language === 'ar' ? 'ابحث عن وظيفة...' : 'Search function...'}
-            value={search} onChange={e => setSearch(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter' && filtered.length > 0) { navigate(filtered[0].path); onClose(); } if (e.key === 'Escape') onClose(); }} />
-          <div className="px-2 py-1 bg-cardAccent rounded-lg text-[10px] text-secondary font-black border border-cardAccent uppercase">Esc</div>
-        </div>
-        <div className="p-2 max-h-[60vh] overflow-y-auto">
-          {filtered.slice(0, 10).map(r => (
-            <button key={r.path} onClick={() => { navigate(r.path); onClose(); }}
-              className="w-full flex items-center justify-between p-4 hover:bg-background rounded-2xl transition-all group">
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-background rounded-xl text-secondary group-hover:text-primary transition-colors border border-cardAccent">
-                  <r.icon size={20} />
-                </div>
-                <span className="font-black text-textPrimary">{language === 'ar' ? r.label : r.en}</span>
-              </div>
+  const selectRoute = (path: string) => {
+    navigate(path);
+    onClose();
+  };
+
+  return createPortal(
+    <div className="fixed inset-0 z-[200] flex items-start justify-center pt-[10vh] sm:pt-[12vh] p-4" role="dialog" aria-modal="true" aria-label={isAr ? 'البحث السريع' : 'Quick search'}>
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-md" onClick={onClose} />
+      <div className="bg-surface w-full max-w-xl rounded-2xl border border-cardAccent shadow-2xl relative z-10 overflow-hidden flex flex-col">
+        {/* Search Header */}
+        <div className="px-4 py-3.5 border-b border-cardAccent flex items-center gap-3 bg-surface">
+          <Search className="text-primary shrink-0" size={19} />
+          <input
+            ref={inputRef}
+            className="command-search-input bg-transparent border-none outline-none text-textPrimary w-full font-bold text-base placeholder:text-secondary/60"
+            placeholder={isAr ? 'ابحث عن صفحة أو قسم...' : 'Search pages or sections...'}
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (filtered.length > 0) setActiveIndex(i => (i + 1) % filtered.length);
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (filtered.length > 0) setActiveIndex(i => (i - 1 + filtered.length) % filtered.length);
+              } else if (e.key === 'Enter' && filtered.length > 0) {
+                e.preventDefault();
+                const target = filtered[activeIndex] || filtered[0];
+                if (target) selectRoute(target.path);
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                onClose();
+              }
+            }}
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => { setSearch(''); inputRef.current?.focus(); }}
+              aria-label={isAr ? 'مسح البحث' : 'Clear search'}
+              className="p-1.5 rounded-lg text-secondary hover:text-textPrimary hover:bg-background transition-colors shrink-0"
+            >
+              <X size={16} />
             </button>
-          ))}
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-2 py-1 bg-background hover:bg-cardAccent rounded-lg text-[10px] text-secondary font-black border border-cardAccent uppercase transition-colors shrink-0"
+          >
+            Esc
+          </button>
+        </div>
+
+        {/* Grouped Results */}
+        <div className="p-2.5 max-h-[58vh] overflow-y-auto custom-scrollbar space-y-3">
+          {groupedResults.length === 0 ? (
+            <div className="py-12 px-4 text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-background border border-cardAccent flex items-center justify-center mx-auto text-secondary">
+                <Search size={22} />
+              </div>
+              <div>
+                <p className="font-black text-sm text-textPrimary">
+                  {isAr ? 'لا توجد صفحات مطابقة' : 'No matching pages found'}
+                </p>
+                <p className="text-xs text-secondary font-bold mt-1">
+                  {isAr ? 'جرّب كتابة اسم صفحة أو قسم آخر' : 'Try searching for another page or section'}
+                </p>
+              </div>
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => { setSearch(''); inputRef.current?.focus(); }}
+                  className="px-4 py-2 rounded-xl bg-background border border-cardAccent text-xs font-black text-primary hover:border-primary/50 transition-colors"
+                >
+                  {isAr ? 'مسح البحث' : 'Clear search'}
+                </button>
+              )}
+            </div>
+          ) : (
+            groupedResults.map(group => (
+              <div key={group.groupId} className="space-y-1">
+                <div className="px-2.5 py-1 text-[11px] font-black text-secondary/80 uppercase tracking-wider">
+                  {isAr ? group.groupAr : group.groupEn}
+                </div>
+                <div className="space-y-1">
+                  {group.items.map(({ route: r, flatIndex }) => {
+                    const isActive = flatIndex === activeIndex;
+                    const isCurrent = location.pathname === r.path;
+                    return (
+                      <button
+                        key={r.path}
+                        ref={el => { itemRefs.current[flatIndex] = el; }}
+                        type="button"
+                        onMouseEnter={() => setActiveIndex(flatIndex)}
+                        onClick={() => selectRoute(r.path)}
+                        className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border transition-all text-start ${
+                          isActive
+                            ? 'bg-primary/10 border-primary/30 text-primary'
+                            : 'bg-transparent border-transparent hover:bg-background text-textPrimary'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border transition-colors ${
+                              isActive
+                                ? 'bg-primary text-white border-primary'
+                                : 'bg-background text-secondary border-cardAccent'
+                            }`}
+                          >
+                            <r.icon size={18} />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className={`text-sm font-black truncate ${isActive ? 'text-primary' : 'text-textPrimary'}`}>
+                                {isAr ? r.label : r.en}
+                              </span>
+                              {isCurrent && (
+                                <span className="px-2 py-0.5 rounded-md bg-primary/15 text-primary text-[10px] font-black shrink-0">
+                                  {isAr ? 'الحالية' : 'Current'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-secondary shrink-0">
+                          {isActive ? (
+                            <CornerDownLeft size={15} className="text-primary" />
+                          ) : isAr ? (
+                            <ChevronLeft size={16} className="opacity-50" />
+                          ) : (
+                            <ChevronRight size={16} className="opacity-50" />
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Footer Hints */}
+        <div className="px-4 py-2.5 border-t border-cardAccent bg-background/60 flex items-center justify-between text-[11px] font-bold text-secondary">
+          <div className="flex items-center gap-3">
+            <span>↑↓ {isAr ? 'للتنقل' : 'Navigate'}</span>
+            <span>Enter {isAr ? 'للفتح' : 'Open'}</span>
+            <span>Esc {isAr ? 'للإغلاق' : 'Close'}</span>
+          </div>
+          <span className="tabular-nums">
+            {filtered.length} {isAr ? 'صفحة' : 'pages'}
+          </span>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
@@ -289,7 +492,7 @@ const Layout: React.FC = () => {
 
   return (
     <div className="flex h-screen bg-background text-textPrimary font-cairo overflow-hidden relative">
-      <CommandMenu isOpen={isCommandOpen} onClose={() => setIsCommandOpen(false)} menuStructure={visibleMenuStructure} />
+      <CommandMenu isOpen={isCommandOpen} onClose={() => setIsCommandOpen(false)} menuGroups={visibleMenuGroups} />
 
       {isSidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden backdrop-blur-sm" onClick={() => setIsSidebarOpen(false)} />}
 
@@ -381,10 +584,29 @@ const Layout: React.FC = () => {
               {isCollapsed ? <PanelLeft size={20} /> : <PanelLeftClose size={20} />}
             </button>
             <h2 className="text-lg sm:text-xl font-black text-textPrimary truncate max-w-[160px] sm:max-w-[400px] md:max-w-none" aria-live="polite">{getPageTitle()}</h2>
-            <button onClick={() => setIsCommandOpen(true)}
-              className="hidden lg:flex h-10 items-center gap-2.5 px-3.5 bg-background border border-cardAccent rounded-xl text-secondary hover:text-textPrimary transition-all shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsCommandOpen(true)}
+              aria-label={language === 'ar' ? 'بحث سريع في الصفحات' : 'Quick search'}
+              className="hidden lg:flex h-10 w-56 xl:w-64 items-center justify-between gap-2 px-3.5 bg-background/90 hover:bg-background border border-cardAccent hover:border-primary/50 rounded-xl text-secondary hover:text-textPrimary transition-all shrink-0"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <Search size={16} className="shrink-0 text-secondary" />
+                <span className="text-xs font-bold truncate">
+                  {language === 'ar' ? 'بحث سريع في الصفحات...' : 'Quick search...'}
+                </span>
+              </span>
+              <kbd className="px-1.5 py-0.5 text-[10px] font-black bg-surface text-secondary border border-cardAccent rounded-md shrink-0">
+                Ctrl K
+              </kbd>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsCommandOpen(true)}
+              aria-label={language === 'ar' ? 'بحث سريع' : 'Quick search'}
+              className="lg:hidden h-10 w-10 flex items-center justify-center bg-background border border-cardAccent rounded-xl text-secondary hover:text-primary transition-colors shrink-0"
+            >
               <Search size={18} />
-              <span className="text-xs font-black uppercase">Ctrl+K</span>
             </button>
           </div>
 

@@ -151,14 +151,14 @@
         box-shadow: 0 4px 14px 0 rgba(47, 93, 58, 0.30);
       }
 
-      input, select, textarea {
+      input:not(.command-search-input), select, textarea {
         background-color: var(--color-bg) !important;
         border: 1px solid var(--color-card-accent) !important;
         color: var(--color-text-primary) !important;
         border-radius: 12px !important;
       }
       
-      input:focus {
+      input:not(.command-search-input):focus {
         border-color: var(--color-primary) !important;
         outline: none;
       }
