@@ -17,33 +17,67 @@ import { AlertTriangle, RefreshCw, WifiOff, ShieldAlert, Lock, PowerOff } from '
 
 import Login from './pages/Login';
 
-const Dashboard = lazy(() => import('./pages/Dashboard'));
-const POS = lazy(() => import('./pages/POS'));
-const Categories = lazy(() => import('./pages/Categories'));
-const Menu = lazy(() => import('./pages/Menu'));
-const Customers = lazy(() => import('./pages/Customers'));
-const Suppliers = lazy(() => import('./pages/Suppliers'));
-const Sales = lazy(() => import('./pages/Sales'));
-const Inventory = lazy(() => import('./pages/Inventory'));
-const StockMovement = lazy(() => import('./pages/Inventory/StockMovement'));
-const StockShortage = lazy(() => import('./pages/Inventory/StockShortage'));
-const Settings = lazy(() => import('./pages/Settings'));
-const SystemSettings = lazy(() => import('./pages/Settings/SystemSettings'));
-const UserManagement = lazy(() => import('./pages/Settings/UserManagement'));
-const Shifts = lazy(() => import('./pages/Shifts'));
-const Reports = lazy(() => import('./pages/Reports'));
-const PlayStation = lazy(() => import('./pages/Gaming/PlayStation'));
-const Billiard = lazy(() => import('./pages/Gaming/Billiard'));
-const AuditLogs = lazy(() => import('./pages/admin/AuditLogs'));
-const CustomerOrderPage = lazy(() => import('./pages/CustomerOrder').then(m => ({ default: m.CustomerOrderPage })));
-const Tables = lazy(() => import('./pages/Tables'));
-const Kitchen = lazy(() => import('./pages/Kitchen'));
-const Purchases = lazy(() => import('./pages/Purchases'));
-const Warehouses = lazy(() => import('./pages/Warehouses'));
-const Treasury = lazy(() => import('./pages/Treasury'));
-const Employees = lazy(() => import('./pages/Employees'));
-const SuperAdminApp = lazy(() => import('./pages/superadmin/SuperAdminApp'));
-const Loyalty = lazy(() => import('./pages/Loyalty'));
+function isChunkLoadError(err: unknown): boolean {
+  const msg = String((err as any)?.message || err || '').toLowerCase();
+  return (
+    msg.includes('failed to fetch dynamically imported module') ||
+    msg.includes('loading chunk') ||
+    msg.includes('importing a module script failed') ||
+    msg.includes('chunkloaderror') ||
+    msg.includes('error loading dynamically imported module')
+  );
+}
+
+function lazyWithRetry<T extends React.ComponentType<any>>(importer: () => Promise<{ default: T }>) {
+  return lazy(async () => {
+    try {
+      return await importer();
+    } catch (err) {
+      if (isChunkLoadError(err) && typeof window !== 'undefined' && navigator.onLine) {
+        try {
+          const last = Number(sessionStorage.getItem('terrea_chunk_reload') || 0);
+          if (Date.now() - last > 15000) {
+            sessionStorage.setItem('terrea_chunk_reload', String(Date.now()));
+            window.location.reload();
+            return await new Promise<{ default: T }>(() => {});
+          }
+        } catch { /* ignore storage errors */ }
+      }
+      if (isChunkLoadError(err) || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+        throw new Error('تعذر تحميل هذه الصفحة بسبب انقطاع الاتصال بالإنترنت أو وجود تحديث جديد للنظام. تأكد من الاتصال ثم اضغط إعادة المحاولة.');
+      }
+      throw err;
+    }
+  });
+}
+
+const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
+const POS = lazyWithRetry(() => import('./pages/POS'));
+const Categories = lazyWithRetry(() => import('./pages/Categories'));
+const Menu = lazyWithRetry(() => import('./pages/Menu'));
+const Customers = lazyWithRetry(() => import('./pages/Customers'));
+const Suppliers = lazyWithRetry(() => import('./pages/Suppliers'));
+const Sales = lazyWithRetry(() => import('./pages/Sales'));
+const Inventory = lazyWithRetry(() => import('./pages/Inventory'));
+const StockMovement = lazyWithRetry(() => import('./pages/Inventory/StockMovement'));
+const StockShortage = lazyWithRetry(() => import('./pages/Inventory/StockShortage'));
+const Settings = lazyWithRetry(() => import('./pages/Settings'));
+const SystemSettings = lazyWithRetry(() => import('./pages/Settings/SystemSettings'));
+const UserManagement = lazyWithRetry(() => import('./pages/Settings/UserManagement'));
+const Shifts = lazyWithRetry(() => import('./pages/Shifts'));
+const Reports = lazyWithRetry(() => import('./pages/Reports'));
+const PlayStation = lazyWithRetry(() => import('./pages/Gaming/PlayStation'));
+const Billiard = lazyWithRetry(() => import('./pages/Gaming/Billiard'));
+const AuditLogs = lazyWithRetry(() => import('./pages/admin/AuditLogs'));
+const CustomerOrderPage = lazyWithRetry(() => import('./pages/CustomerOrder').then(m => ({ default: m.CustomerOrderPage })));
+const Tables = lazyWithRetry(() => import('./pages/Tables'));
+const Kitchen = lazyWithRetry(() => import('./pages/Kitchen'));
+const Purchases = lazyWithRetry(() => import('./pages/Purchases'));
+const Warehouses = lazyWithRetry(() => import('./pages/Warehouses'));
+const Treasury = lazyWithRetry(() => import('./pages/Treasury'));
+const Employees = lazyWithRetry(() => import('./pages/Employees'));
+const SuperAdminApp = lazyWithRetry(() => import('./pages/superadmin/SuperAdminApp'));
+const Loyalty = lazyWithRetry(() => import('./pages/Loyalty'));
 
 // Screen for every sidebar page in core/modules.mjs; paths, names and access come from the registry.
 const SCREENS: Record<string, React.ComponentType> = {
@@ -124,6 +158,22 @@ const AppShell = () => {
   return pathname === '/pos' && canOpen('pos') ? <Outlet /> : <Layout />;
 };
 
+function friendlyErrorMessage(err: Error): string {
+  const msg = String(err?.message || '');
+  const lower = msg.toLowerCase();
+  if (
+    isChunkLoadError(err) ||
+    lower.includes('failed to fetch') ||
+    lower.includes('networkerror') ||
+    lower.includes('load failed')
+  ) {
+    return typeof navigator !== 'undefined' && !navigator.onLine
+      ? 'لا يوجد اتصال بالإنترنت حاليًا. أعد الاتصال ثم اضغط إعادة المحاولة.'
+      : 'تعذر تحميل هذه الصفحة بسبب تحديث جديد للنظام أو ضعف الاتصال. اضغط إعادة المحاولة أو إعادة تحميل الصفحة.';
+  }
+  return msg || 'حدث خطأ غير متوقع أثناء عرض الصفحة.';
+}
+
 class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
   static getDerivedStateFromError(error: Error) {
@@ -131,15 +181,35 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, { 
   }
   render() {
     if (!this.state.error) return this.props.children;
+    const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
     return (
-      <div className="min-h-screen bg-background text-textPrimary flex items-center justify-center p-6">
-        <div className="bg-surface border border-cardAccent rounded-2xl p-8 max-w-lg text-center">
-          <AlertTriangle className="mx-auto text-red-400 mb-4" size={36} />
-          <h1 className="text-2xl font-black mb-2">حدث خطأ غير متوقع</h1>
-          <p className="text-secondary text-sm mb-5">{this.state.error.message}</p>
-          <button onClick={() => window.location.reload()} className="bg-primary text-background px-5 py-3 rounded-xl font-black">
-            إعادة تحميل الصفحة
-          </button>
+      <div className="min-h-screen bg-background text-textPrimary flex items-center justify-center p-6 font-cairo">
+        <div className="bg-surface border border-cardAccent rounded-3xl p-8 max-w-lg text-center shadow-2xl">
+          {isOffline ? (
+            <WifiOff className="mx-auto text-amber-500 mb-4" size={40} />
+          ) : (
+            <AlertTriangle className="mx-auto text-red-500 mb-4" size={40} />
+          )}
+          <h1 className="text-2xl font-black mb-2">
+            {isOffline ? 'انقطع الاتصال بالإنترنت' : 'تعذر تحميل الصفحة'}
+          </h1>
+          <p className="text-secondary text-sm font-bold mb-6 leading-relaxed">
+            {friendlyErrorMessage(this.state.error)}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              onClick={() => this.setState({ error: null })}
+              className="bg-surface border border-cardAccent text-textPrimary px-5 py-3 rounded-xl font-black hover:border-primary transition-colors"
+            >
+              إعادة المحاولة
+            </button>
+            <button
+              onClick={() => window.location.reload()}
+              className="bg-primary text-white px-5 py-3 rounded-xl font-black shadow-lg"
+            >
+              إعادة تحميل الصفحة
+            </button>
+          </div>
         </div>
       </div>
     );

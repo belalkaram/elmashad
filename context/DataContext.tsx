@@ -6,6 +6,7 @@ import {
   CustomerOrder
 } from '../types';
 import { api, isOnline, ApiError, SaleRequestPayload, PartyLedgerEntry } from '../services/api';
+import { notify } from '../store/toastStore';
 import { useAuth } from './AuthContext';
 import {
   getAllOfflineData, saveAllToOfflineDB,
@@ -268,6 +269,10 @@ async function writeAndSync<T extends { id: string }>(
       if (err instanceof ApiError && err.status === 401 && typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('cafe:auth-required'));
       }
+      if (err instanceof ApiError && (err.status === 403 || err.status === 409 || err.status === 422)) {
+        notify.error(err.message || 'تعذر تنفيذ العملية بسبب قيود الصلاحيات أو البيانات');
+        return;
+      }
       await queueOperation(entity, operation, item, { skipImmediateSync: err instanceof ApiError && err.status === 401 });
     }
   } else {
@@ -407,25 +412,25 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           ] = batched ?? await Promise.all([
             api.categories.list(),
             api.menu.list(),
-            api.orders.list(),
-            isCashier ? Promise.resolve([]) : api.warehouses.list(),
-            api.inventory.list(),
-            isCashier ? Promise.resolve([]) : api.stockMovements.list(),
-            api.customers.list(),
-            isCashier ? Promise.resolve([]) : api.suppliers.list(),
-            isCashier ? Promise.resolve([]) : api.purchases.list(),
-            isCashier ? Promise.resolve([]) : api.treasury.list(),
-            isCashier ? Promise.resolve([]) : api.employees.list(),
-            isCashier ? Promise.resolve([]) : api.attendance.list(),
-            isCashier ? Promise.resolve([]) : api.loans.list(),
-            api.shifts.list(),
-            api.tables.list(),
+            api.orders.list().catch(() => [] as Order[]),
+            isCashier ? Promise.resolve([]) : api.warehouses.list().catch(() => [] as Warehouse[]),
+            api.inventory.list().catch(() => [] as InventoryItem[]),
+            isCashier ? Promise.resolve([]) : api.stockMovements.list().catch(() => [] as StockMovement[]),
+            api.customers.list().catch(() => [] as Customer[]),
+            isCashier ? Promise.resolve([]) : api.suppliers.list().catch(() => [] as Supplier[]),
+            isCashier ? Promise.resolve([]) : api.purchases.list().catch(() => [] as Purchase[]),
+            isCashier ? Promise.resolve([]) : api.treasury.list().catch(() => [] as TreasuryTransaction[]),
+            isCashier ? Promise.resolve([]) : api.employees.list().catch(() => [] as Employee[]),
+            isCashier ? Promise.resolve([]) : api.attendance.list().catch(() => [] as AttendanceRecord[]),
+            isCashier ? Promise.resolve([]) : api.loans.list().catch(() => [] as Loan[]),
+            api.shifts.list().catch(() => [] as Shift[]),
+            api.tables.list().catch(() => [] as Table[]),
             api.floors.list().catch(() => [] as Floor[]),
-            api.notifications.list(),
-            api.gaming.listDevices(),
-            api.gaming.listSessions(),
+            api.notifications.list().catch(() => [] as Notification[]),
+            api.gaming.listDevices().catch(() => [] as GamingDevice[]),
+            api.gaming.listSessions().catch(() => [] as GamingSession[]),
             api.settings.get(),
-            api.customerOrders.list(),
+            api.customerOrders.list().catch(() => [] as CustomerOrder[]),
           ]);
 
           const [queuedItems, localIdbOrders] = await Promise.all([
@@ -518,7 +523,12 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           data.menuItems as MenuItem[]
         );
         setIsUsingOfflineData(true);
-        setLoadError(error instanceof Error ? error.message : 'تعذر تحميل البيانات من قاعدة البيانات.');
+        const rawErrMsg = error instanceof Error ? error.message : '';
+        setLoadError(
+          !isOnline() || rawErrMsg === 'offline'
+            ? 'لا يوجد اتصال بالإنترنت — أنت تعمل على البيانات المحفوظة محليًا.'
+            : (rawErrMsg || 'تعذر الاتصال بالسيرفر — يتم عرض البيانات المحفوظة مؤقتًا.')
+        );
         setCategories(data.categories as Category[]);
         setMenuItems(data.menuItems as MenuItem[]);
         const shifts = data.shifts as Shift[];
@@ -555,6 +565,9 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   useEffect(() => {
     void refreshData();
+    const onSyncFlushed = () => { void refreshData(); };
+    window.addEventListener('cafe:sync-flushed', onSyncFlushed);
+    return () => window.removeEventListener('cafe:sync-flushed', onSyncFlushed);
   }, [refreshData]);
 
   // ── Categories ─────────────────────────────────────────────────────────────

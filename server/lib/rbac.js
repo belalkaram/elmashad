@@ -77,7 +77,7 @@ function isRouteAllowedForPermissions(perms, method, path) {
   if (/^\/sync\/pull$/.test(p) && m === 'GET') return true;
   if (/^\/devices\/register$/.test(p) && m === 'POST') return true;
   if (/^\/devices(\/|$)/.test(p) && m === 'GET') return true;
-  if (/^\/notifications(\/|$)/.test(p) && ['GET', 'POST', 'PUT'].includes(m)) return true;
+  if (/^\/notifications(\/|$)/.test(p) && ['GET', 'POST', 'PUT', 'DELETE'].includes(m)) return true;
   if (/^\/settings(\/|$)/.test(p) && m === 'GET') return true;
 
   if (/^\/roles(\/|$)/.test(p)) {
@@ -113,6 +113,7 @@ function isRouteAllowedForPermissions(perms, method, path) {
   if (/^\/tables(\/|$)/.test(p)) {
     if (m === 'GET') return can(perms, 'tables', 'view') || can(perms, 'pos', 'view');
     if (m === 'DELETE') return can(perms, 'tables', 'delete');
+    if (m === 'POST' && (/^\/tables$/.test(p) || /^\/tables\/floors$/.test(p))) return can(perms, 'tables', 'create');
     return can(perms, 'tables', 'update') || can(perms, 'tables', 'create');
   }
   if (/^\/customer-orders(\/|$)/.test(p)) {
@@ -141,6 +142,12 @@ function isRouteAllowedForPermissions(perms, method, path) {
   }
   if (/^\/loyalty\/(rules|settings)$/.test(p) && m === 'GET') return can(perms, 'loyalty', 'view') || can(perms, 'pos', 'view');
   if (/^\/loyalty\/quote$/.test(p) && m === 'POST') return can(perms, 'loyalty', 'view') || can(perms, 'pos', 'view');
+  if (/^\/loyalty\/rules(\/|$)/.test(p)) {
+    if (m === 'GET') return can(perms, 'loyalty', 'view');
+    if (m === 'POST') return can(perms, 'loyalty', 'create') || can(perms, 'loyalty', 'manage');
+    if (m === 'PUT' || m === 'PATCH') return can(perms, 'loyalty', 'update') || can(perms, 'loyalty', 'manage');
+    if (m === 'DELETE') return can(perms, 'loyalty', 'delete') || can(perms, 'loyalty', 'manage');
+  }
   if (/^\/loyalty(\/|$)/.test(p)) {
     if (m === 'GET') return can(perms, 'loyalty', 'view');
     return can(perms, 'loyalty', 'manage') || can(perms, 'loyalty', 'create') || can(perms, 'loyalty', 'update') || can(perms, 'loyalty', 'delete');

@@ -1,3 +1,4 @@
+import { DatePicker } from '../../components/ui/filters/DatePicker';
 // Store status (active / trial / suspended), profile, owner login and backup.
 import React, { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
@@ -79,7 +80,7 @@ const StatusCard: React.FC<{ data: Overview; onSaved: (d: Overview) => void; rel
       </div>
       {status === 'trial' && (
         <Field id="st-end" label={t('آخر يوم في التجربة', 'Last trial day')} error={errors.trialEndsAt}>
-          <input id="st-end" type="date" className={`${inputCls} sm:!w-60`} value={trialEnd} onChange={e => setTrialEnd(e.target.value)} />
+          <DatePicker value={trialEnd} onChange={(v: string) => setTrialEnd(v)} allowClear={false} className="w-full sm:w-60" />
         </Field>
       )}
       {status !== 'active' && (

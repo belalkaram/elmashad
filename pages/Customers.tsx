@@ -1,3 +1,4 @@
+import { SelectField } from '../components/ui/filters/SelectField';
 import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
 import { notify } from '../store/toastStore';
 
@@ -6,6 +7,7 @@ import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useFeatures } from '../context/FeaturesContext';
+import { usePermissions } from '../security/usePermissions';
 import { Plus, Trash2, Phone, DollarSign, MapPin, XCircle, UserPlus, Search, LayoutGrid, List, FileDown, FileText, Gift } from 'lucide-react';
 import { Customer } from '../types';
 import { api, PartyLedgerEntry } from '../services/api';
@@ -15,10 +17,11 @@ const Customers: React.FC = () => {
     const { customers, addCustomer, deleteCustomer, collectCustomerBalance, getCustomerStatement, refreshData, settings } = useData();
     const { t, language } = useLanguage();
     const { userRole } = useAuth();
+    const perms = usePermissions();
     const { isOn } = useFeatures();
     const ar = language === 'ar';
     const loyaltyOn = isOn('page:loyalty');
-    const canAdjustPoints = loyaltyOn && isOn('cap:loyalty.adjust') && userRole !== 'cashier';
+    const canAdjustPoints = loyaltyOn && isOn('cap:loyalty.adjust') && perms.can('loyalty', 'manage');
     const currency = ar ? settings.currencyAr : settings.currencyEn;
 
     const [showModal, setShowModal] = useState(false);
@@ -356,10 +359,10 @@ const Customers: React.FC = () => {
                                 <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">{t('amount')}</label>
                                 <input type="number" className="w-full p-5 bg-background border border-cardAccent rounded-2xl text-textPrimary font-black text-2xl" value={payAmount} onChange={e => setPayAmount(Number(e.target.value))} />
                             </div>
-                            <select className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold" value={payMethod} onChange={e => setPayMethod(e.target.value as 'cash' | 'instapay')}>
+                            <SelectField value={payMethod} onChange={(v: string) => setPayMethod(v as 'cash' | 'instapay')} className="w-full">
                                 <option value="cash">نقدي (درج + خزينة)</option>
                                 <option value="instapay">InstaPay</option>
-                            </select>
+                            </SelectField>
                             <button disabled={payBusy} onClick={handlePayDebt} className="w-full bg-accentGreen text-white py-5 rounded-2xl font-black text-lg shadow-xl active:scale-95 transition-all disabled:opacity-50">تأكيد التحصيل</button>
                             <button onClick={() => setPayModal({ show: false })} className="w-full text-secondary text-sm font-bold">إلغاء</button>
                         </div>
@@ -427,15 +430,10 @@ const Customers: React.FC = () => {
                                         onChange={e => setAdjPoints(e.target.value)}
                                         className="px-3 py-2 text-sm font-black text-center"
                                     />
-                                    <select
-                                        value={adjType}
-                                        disabled={adjBusy}
-                                        onChange={e => setAdjType(e.target.value as 'adjust' | 'opening')}
-                                        className="px-3 py-2 text-sm font-bold"
-                                    >
+                                    <SelectField value={adjType} onChange={(v: string) => setAdjType(v as 'adjust' | 'opening')}>
                                         <option value="adjust">{ar ? 'تعديل يدوي' : 'Adjustment'}</option>
                                         <option value="opening">{ar ? 'نقاط افتتاحية' : 'Opening points'}</option>
-                                    </select>
+                                    </SelectField>
                                     <input
                                         type="text"
                                         placeholder={ar ? 'السبب (إجباري)' : 'Reason (required)'}

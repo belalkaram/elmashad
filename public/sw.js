@@ -1,10 +1,11 @@
-// M4D CAFE Offline App Shell Service Worker (Batch 3.1 — D8-2)
+// Terrèa Offline App Shell Service Worker
 // Caches static HTML/JS/CSS assets for offline reload. NEVER caches /api/ responses.
 
-const CACHE_NAME = 'm4d-cafe-shell-v3';
+const CACHE_NAME = 'terrea-shell-v4';
 const SHELL_URLS = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', event => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL_URLS)).catch(() => {})
   );
@@ -50,7 +51,25 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Static assets (JS/CSS/fonts/icons): stale-while-revalidate.
+  // JS/CSS chunks under /assets/: network-first so new deployments never serve mismatched stale chunks,
+  // and never cache HTML 404/rewrite fallback responses as JS/CSS.
+  if (url.pathname.startsWith('/assets/') || req.destination === 'script' || req.destination === 'style') {
+    event.respondWith(
+      fetch(req)
+        .then(res => {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (res && res.ok && url.origin === self.location.origin && !ct.includes('text/html')) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then(c => c.put(req, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // Other static assets (fonts/icons/images): stale-while-revalidate.
   event.respondWith(
     caches.match(req).then(cached => {
       const networkFetch = fetch(req)

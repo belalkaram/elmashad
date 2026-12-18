@@ -87,6 +87,26 @@ test('Roles & Permissions: distinct employee roles, custom role CRUD, /api/auth/
   }
 });
 
+test('Roles & Permissions: catalog hides disabled tenant modules (e.g. gaming)', async () => {
+  const srv = await startTestServer({
+    env: {
+      TEST_ADMIN_PASSWORD: 'AdminPass!123',
+      TEST_PLATFORM_MODULES: JSON.stringify({ playstation: false, billiard: false, treasury: true }),
+    },
+  });
+  try {
+    const admin = srv.createClient();
+    await admin.loginAs('admin');
+    const rolesRes = await admin.request('/api/roles');
+    assert.equal(rolesRes.status, 200);
+    const ids = new Set(rolesRes.json.catalog.map(c => c.id));
+    assert.equal(ids.has('gaming'), false, 'disabled gaming modules must not appear in roles catalog');
+    assert.equal(ids.has('treasury'), true, 'enabled treasury module must appear in roles catalog');
+  } finally {
+    await srv.stop();
+  }
+});
+
 test('Roles catalog follows the sections this tenant has switched on', async () => {
   const ids = async (modules) => {
     const srv = await startTestServer({

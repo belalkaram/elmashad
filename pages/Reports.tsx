@@ -3,6 +3,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { orderTypeLabel } from '../utils/orderType';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
+import { usePermissions } from '../security/usePermissions';
 import { api } from '../services/api';
 import { computeSalesMetrics, isOperatingTreasuryExpense } from '../core/metrics.mjs';
 import {
@@ -21,6 +22,7 @@ import { isCountedSale } from '../core/salePayload.mjs';
 const Reports: React.FC = () => {
   const { orders, purchases, treasury, inventory, settings } = useData();
   const { t, language } = useLanguage();
+  const perms = usePermissions();
 
   // Default: from the 1st of this month to today, using local calendar dates.
   const [dateRange, setDateRange] = useState(() => {
@@ -287,16 +289,20 @@ const Reports: React.FC = () => {
                 </div>
               </div>
               <div className="flex items-center gap-4">
-                <button onClick={handlePrintReport} className="flex items-center gap-3 bg-surface text-textPrimary border border-cardAccent px-8 py-4 rounded-2xl font-black text-sm hover:bg-background/60 active:scale-95 transition-all"><Printer size={18} /> {t('print')}</button>
-                <button
-                  onClick={() => {
-                    const data = generateReportData(selectedReport, orders, purchases, treasury, inventory, filterByDate);
-                    exportToCSV(data, selectedReport);
-                  }}
-                  className="flex items-center gap-3 bg-primary text-background px-8 py-4 rounded-2xl font-black text-sm glow-primary active:scale-95 transition-all"
-                >
-                  <Download size={18} /> {t('export')} CSV
-                </button>
+                {perms.can('reports', 'print') && (
+                  <button onClick={handlePrintReport} className="flex items-center gap-3 bg-surface text-textPrimary border border-cardAccent px-8 py-4 rounded-2xl font-black text-sm hover:bg-background/60 active:scale-95 transition-all"><Printer size={18} /> {t('print')}</button>
+                )}
+                {perms.can('reports', 'export') && (
+                  <button
+                    onClick={() => {
+                      const data = generateReportData(selectedReport, orders, purchases, treasury, inventory, filterByDate);
+                      exportToCSV(data, selectedReport);
+                    }}
+                    className="flex items-center gap-3 bg-primary text-background px-8 py-4 rounded-2xl font-black text-sm glow-primary active:scale-95 transition-all"
+                  >
+                    <Download size={18} /> {t('export')} CSV
+                  </button>
+                )}
                 <button onClick={() => setIsViewOpen(false)} className="p-4 bg-red-500/10 text-red-500 rounded-2xl hover:bg-red-500 hover:text-white transition-all shadow-lg active:rotate-90"><XCircle size={24} /></button>
               </div>
             </div>

@@ -1,3 +1,4 @@
+import { SelectField } from '../components/ui/filters/SelectField';
 import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
 import { notify } from '../store/toastStore';
 
@@ -303,14 +304,10 @@ const Suppliers: React.FC = () => {
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                   <div className="space-y-2">
                       <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">المورد المستهدف</label>
-                      <select 
-                        className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold outline-none focus:border-primary/50 transition-all"
-                        value={selectedSupplierId}
-                        onChange={(e) => setSelectedSupplierId(e.target.value)}
-                      >
+                      <SelectField value={selectedSupplierId} onChange={(v: string) => setSelectedSupplierId(v)} className="w-full">
                           <option value="all">جميع الموردين</option>
                           {suppliers.map(s => <option key={s.id} value={s.id}>{s.name} ({s.companyName})</option>)}
-                      </select>
+                      </SelectField>
                   </div>
                   <div className="space-y-2">
                       <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">الفترة</label>
@@ -457,10 +454,10 @@ const Suppliers: React.FC = () => {
                     </div>
                     <div className="space-y-2">
                         <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">طريقة السداد</label>
-                        <select className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold" value={payMethod} onChange={e => setPayMethod(e.target.value as 'cash' | 'instapay')}>
+                        <SelectField value={payMethod} onChange={(v: string) => setPayMethod(v as 'cash' | 'instapay')} className="w-full">
                             <option value="cash">نقدي</option>
                             <option value="instapay">InstaPay</option>
-                        </select>
+                        </SelectField>
                     </div>
                     <button disabled={payBusy} onClick={handlePayDebt} className="w-full bg-accentGreen text-white py-6 rounded-2xl font-black text-xl shadow-lg active:scale-95 transition-all disabled:opacity-50">تأكيد السداد</button>
                     <button onClick={() => setPayModal({show: false})} className="w-full text-secondary text-sm font-bold py-2">إلغاء</button>

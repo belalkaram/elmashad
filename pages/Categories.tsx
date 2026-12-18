@@ -2,12 +2,14 @@
 import React, { useState } from 'react';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
+import { usePermissions } from '../security/usePermissions';
 import { Plus, Trash2, Edit3, XCircle, Grid } from 'lucide-react';
 import { Category } from '../types';
 
 const Categories: React.FC = () => {
   const { categories, addCategory, updateCategory, deleteCategory } = useData();
   const { t, language } = useLanguage();
+  const perms = usePermissions();
 
   const [showModal, setShowModal] = useState(false);
   const [isEdit, setIsEdit] = useState(false);
@@ -39,9 +41,11 @@ const Categories: React.FC = () => {
             <h2 className="text-3xl font-black text-textPrimary">{t('categories')}</h2>
             <p className="text-secondary text-xs mt-1 font-bold">إدارة الأقسام الرئيسية في قائمة الطعام</p>
         </div>
-        <button onClick={handleOpenAdd} className="flex items-center gap-2 bg-primary text-background px-8 py-3.5 rounded-2xl hover:scale-105 transition-all glow-primary font-black text-sm">
-            <Plus size={20} /> {t('add')}
-        </button>
+        {perms.can('categories', 'create') && (
+          <button onClick={handleOpenAdd} className="flex items-center gap-2 bg-primary text-background px-8 py-3.5 rounded-2xl hover:scale-105 transition-all glow-primary font-black text-sm">
+              <Plus size={20} /> {t('add')}
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6">
@@ -53,8 +57,12 @@ const Categories: React.FC = () => {
                 <h3 className="text-xl font-black text-textPrimary mb-1">{language === 'ar' ? cat.nameAr : cat.nameEn}</h3>
                 <p className="text-xs text-secondary font-bold uppercase tracking-widest mb-6">{cat.nameEn}</p>
                 <div className="flex gap-2 w-full">
-                    <button onClick={() => handleOpenEdit(cat)} className="flex-1 py-3 bg-background text-secondary hover:text-primary rounded-xl transition-all border border-cardAccent"><Edit3 size={16} className="mx-auto" /></button>
-                    <button onClick={() => deleteCategory(cat.id)} className="flex-1 py-3 bg-background text-secondary hover:text-red-500 rounded-xl transition-all border border-cardAccent"><Trash2 size={16} className="mx-auto" /></button>
+                    {perms.can('categories', 'update') && (
+                      <button onClick={() => handleOpenEdit(cat)} className="flex-1 py-3 bg-background text-secondary hover:text-primary rounded-xl transition-all border border-cardAccent"><Edit3 size={16} className="mx-auto" /></button>
+                    )}
+                    {perms.can('categories', 'delete') && (
+                      <button onClick={() => deleteCategory(cat.id)} className="flex-1 py-3 bg-background text-secondary hover:text-red-500 rounded-xl transition-all border border-cardAccent"><Trash2 size={16} className="mx-auto" /></button>
+                    )}
                 </div>
             </div>
         ))}

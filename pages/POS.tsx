@@ -1,3 +1,4 @@
+import { SelectField } from '../components/ui/filters/SelectField';
 import { confirmAsync } from '../store/confirmStore';
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
@@ -917,7 +918,7 @@ const POS: React.FC = () => {
 
         {orderType === 'dine-in' && (
           <div className="pos-row flex items-center gap-2">
-            <select aria-label={ar ? 'الطاولة' : 'Table'} className="pos-field flex-1 min-w-0" value={selectedTable?.id ?? ''} onChange={e => setSelectedTableId(e.target.value)}>
+            <SelectField value={selectedTable?.id ?? ''} onChange={(v: string) => setSelectedTableId(v)}>
               <option value="">{tables.length === 0 ? (ar ? 'مفيش طاولات، ضيفها من إدارة الطاولات' : 'No tables yet. Add them in Tables Management') : (ar ? 'اختر الطاولة' : 'Select a table')}</option>
               {tables.filter(tb => tabsOn || hasTab(tb)).map(tb => {
                 const fl = floors.find(f => f.id === tb.floorId);
@@ -929,7 +930,7 @@ const POS: React.FC = () => {
                   </option>
                 );
               })}
-            </select>
+            </SelectField>
             <button
               type="button"
               className="pos-pill shrink-0"

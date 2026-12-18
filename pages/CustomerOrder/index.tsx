@@ -1,3 +1,4 @@
+import { SelectField } from '../../components/ui/filters/SelectField';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { Button, Input, Badge, EmptyState } from '../../components/ui/Atoms';
@@ -421,19 +422,14 @@ export const CustomerOrderPage: React.FC = () => {
                   <span>{language === 'ar' ? 'اختر الطاولة التي تجلس عليها' : 'Select Your Table'}</span>
                 </label>
                 <div className="relative">
-                  <select
-                    value={tableNumber}
-                    onChange={e => setTableNumber(e.target.value)}
-                    required
-                    className="w-full h-12 px-4 pr-10 bg-background border-2 border-cardAccent rounded-xl text-sm font-bold text-textPrimary outline-none focus:border-primary appearance-none cursor-pointer"
-                  >
+                  <SelectField value={tableNumber} onChange={(v: string) => setTableNumber(v)} className="w-full">
                     <option value="">{language === 'ar' ? '-- اختر الطاولة --' : '-- Select Table --'}</option>
                     {tables.map(table => (
                       <option key={table.id} value={table.name}>
                         {table.name} {language === 'ar' ? `(${table.capacity} مقاعد)` : `(${table.capacity} seats)`}
                       </option>
                     ))}
-                  </select>
+                  </SelectField>
                   <ChevronDown size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-secondary pointer-events-none" />
                 </div>
               </div>

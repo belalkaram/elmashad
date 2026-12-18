@@ -1,3 +1,4 @@
+import { SelectField } from '../components/ui/filters/SelectField';
 import { confirmAsync } from '../store/confirmStore';
 
 import React, { useState, useEffect } from 'react';
@@ -250,10 +251,10 @@ const Settings: React.FC = () => {
                             <Printer className="text-primary" /> خيارات الطباعة
                         </h3>
                         <div className="space-y-4">
-                            <select name="printFormat" value={formData.printFormat} onChange={handleChange} className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold">
+                            <SelectField value={formData.printFormat} onChange={(v: string) => handleChange({ target: { name: 'printFormat', value: v } } as React.ChangeEvent<HTMLSelectElement>)} className="w-full">
                                 <option value="thermal">{t('thermal')}</option>
                                 <option value="a4">{t('a4')}</option>
-                            </select>
+                            </SelectField>
                         </div>
                     </div>
                 </div>

@@ -1,3 +1,4 @@
+import { SelectField } from '../components/ui/filters/SelectField';
 import { toDateKey } from '../utils/dateRange';
 import { DatePicker } from '../components/ui/filters/DatePicker';
 
@@ -207,16 +208,12 @@ const Shifts: React.FC = () => {
         {/* Status Filter */}
         <div className="relative">
           <Filter size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-secondary" />
-          <select
-            className="w-full h-11 pr-10 pl-3 bg-background border-2 border-cardAccent rounded-xl text-sm text-textPrimary font-bold outline-none focus:border-primary transition-all appearance-none"
-            value={statusFilter}
-            onChange={e => setStatusFilter(e.target.value as any)}
-          >
+          <SelectField value={statusFilter} onChange={(v: string) => setStatusFilter(v as any)} className="w-full">
             <option value="all">كل الحالات</option>
             <option value="matched">متطابقة</option>
             <option value="shortage">عجز</option>
             <option value="surplus">زيادة</option>
-          </select>
+          </SelectField>
         </div>
       </div>
 

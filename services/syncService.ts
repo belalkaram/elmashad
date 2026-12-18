@@ -234,6 +234,9 @@ const syncDrainRunner = createSyncDrainRunner({
 
       if (result.processed > 0) {
         consecutiveTransientFailures = 0;
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('cafe:sync-flushed', { detail: { processed: result.processed } }));
+        }
       }
       return result;
     } catch (err) {

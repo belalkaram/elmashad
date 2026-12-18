@@ -1,3 +1,4 @@
+import { SelectField } from '../components/ui/filters/SelectField';
 import { toDateKey } from '../utils/dateRange';
 import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
 import { confirmAsync } from '../store/confirmStore';
@@ -8,6 +9,7 @@ import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useFeatures } from '../context/FeaturesContext';
+import { usePermissions } from '../security/usePermissions';
 import {
   Calendar, Printer, FileDown, Eye, Search,
   Filter, RotateCcw, User, FileText, Edit3,
@@ -84,6 +86,7 @@ const Sales: React.FC = () => {
   const { orders, customers, settings, voidSale, changeSalePaymentMethod, unsyncedOrdersMap, activeShift } = useData();
   const { t, language } = useLanguage();
   const { userRole, user } = useAuth();
+  const perms = usePermissions();
   const { isOn } = useFeatures();
   const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
 
@@ -234,7 +237,7 @@ const Sales: React.FC = () => {
           >
             <Filter size={16} /> فلترة
           </button>
-          {userRole !== 'cashier' && (
+          {perms.can('sales_invoices', 'export') && (
             <button onClick={handleExportExcel} className="flex items-center gap-2 bg-surface text-secondary border border-cardAccent px-4 py-2.5 rounded-xl hover:text-accentGreen transition-all font-black text-sm">
               <FileDown size={16} className="text-accentGreen" /> تصدير
             </button>
@@ -287,7 +290,7 @@ const Sales: React.FC = () => {
       )}
 
       {/* Stats Cards */}
-      {userRole !== 'cashier' && (
+      {!perms.ownShiftOnly && (
         <div className="grid grid-cols-3 gap-4">
           <div className="bg-surface p-5 rounded-[20px] border border-cardAccent">
             <p className="text-secondary text-[10px] font-black uppercase mb-1">إجمالي المبيعات</p>
@@ -443,7 +446,7 @@ const Sales: React.FC = () => {
                         >
                           <Eye size={15} />
                         </button>
-                        {userRole !== 'cashier' && isOn('cap:sales.payment_change') && order.status === 'completed' && (
+                        {perms.can('sales_invoices', 'update') && isOn('cap:sales.payment_change') && order.status === 'completed' && (
                           <button
                             onClick={() => {
                               setPmTarget(order);
@@ -456,7 +459,7 @@ const Sales: React.FC = () => {
                             <CreditCard size={15} />
                           </button>
                         )}
-                        {userRole !== 'cashier' && (isOn('cap:sales.void') || isOn('cap:sales.delete')) && order.status !== 'voided' && (
+                        {perms.can('sales_invoices', 'void') && (isOn('cap:sales.void') || isOn('cap:sales.delete')) && order.status !== 'voided' && (
                           <button
                             onClick={() => handleDeleteOrder(order)}
                             title="إلغاء فاتورة"
@@ -465,13 +468,15 @@ const Sales: React.FC = () => {
                             <Trash2 size={15} />
                           </button>
                         )}
-                        <button
-                          onClick={() => handlePrint(order, 'thermal')}
-                          title="طباعة"
-                          className="p-2 bg-background border border-cardAccent text-secondary hover:text-accentGreen hover:border-accentGreen/30 rounded-xl transition-all"
-                        >
-                          <Printer size={15} />
-                        </button>
+                        {perms.can('sales_invoices', 'print') && (
+                          <button
+                            onClick={() => handlePrint(order, 'thermal')}
+                            title="طباعة"
+                            className="p-2 bg-background border border-cardAccent text-secondary hover:text-accentGreen hover:border-accentGreen/30 rounded-xl transition-all"
+                          >
+                            <Printer size={15} />
+                          </button>
+                        )}
                       </div>
                     </td>
 
@@ -623,24 +628,16 @@ const Sales: React.FC = () => {
           <Modal.Header title={`تغيير طريقة الدفع #${getOrderDisplayNumber(pmTarget)}`} />
           <Modal.Body>
             <div className="space-y-4">
-              <select
-                className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold text-sm"
-                value={pmNext}
-                onChange={e => setPmNext(e.target.value as 'cash' | 'instapay' | 'credit')}
-              >
+              <SelectField value={pmNext} onChange={(v: string) => setPmNext(v as 'cash' | 'instapay' | 'credit')} className="w-full">
                 <option value="cash">نقدي</option>
                 <option value="instapay">InstaPay</option>
                 <option value="credit">آجل</option>
-              </select>
+              </SelectField>
               {pmNext === 'credit' && (
-                <select
-                  className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold text-sm"
-                  value={pmCustomerId}
-                  onChange={e => setPmCustomerId(e.target.value)}
-                >
+                <SelectField value={pmCustomerId} onChange={(v: string) => setPmCustomerId(v)} className="w-full">
                   <option value="">اختر العميل</option>
                   {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                </SelectField>
               )}
             </div>
           </Modal.Body>

@@ -1,3 +1,4 @@
+import { SelectField } from '../components/ui/filters/SelectField';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -943,18 +944,12 @@ const Tables: React.FC = () => {
                       <label className="text-xs font-bold text-secondary block mb-1">
                         {ar ? 'المنطقة' : 'Area'}
                       </label>
-                      <select
-                        className="w-full px-2.5 py-2 bg-background border border-cardAccent rounded-xl text-textPrimary text-xs font-black outline-none focus:border-primary"
-                        value={selectedEditTable.areaType || 'indoor'}
-                        onChange={e =>
-                          handleDraftTableChange(selectedEditTable.id, {
-                            areaType: e.target.value as TableAreaType,
-                          })
-                        }
-                      >
+                      <SelectField value={selectedEditTable.areaType || 'indoor'} onChange={(v: string) => handleDraftTableChange(selectedEditTable.id, {
+                            areaType: v as TableAreaType,
+                          })} className="w-full">
                         <option value="indoor">{ar ? 'داخلي (Indoor)' : 'Indoor'}</option>
                         <option value="outdoor">{ar ? 'خارجي (Outdoor)' : 'Outdoor'}</option>
-                      </select>
+                      </SelectField>
                     </div>
                   </div>
 
@@ -963,19 +958,13 @@ const Tables: React.FC = () => {
                     <label className="text-xs font-bold text-secondary block mb-1">
                       {ar ? 'الدور' : 'Floor'}
                     </label>
-                    <select
-                      className="w-full px-3 py-2 bg-background border border-cardAccent rounded-xl text-textPrimary text-xs font-black outline-none focus:border-primary"
-                      value={selectedEditTable.floorId || activeFloor.id}
-                      onChange={e =>
-                        handleDraftTableChange(selectedEditTable.id, { floorId: e.target.value })
-                      }
-                    >
+                    <SelectField value={selectedEditTable.floorId || activeFloor.id} onChange={(v: string) => handleDraftTableChange(selectedEditTable.id, { floorId: v })} className="w-full">
                       {effectiveFloors.map(f => (
                         <option key={f.id} value={f.id}>
                           {ar ? f.nameAr : f.nameEn}
                         </option>
                       ))}
-                    </select>
+                    </SelectField>
                   </div>
 
                   {/* Shape */}
@@ -1193,21 +1182,15 @@ const Tables: React.FC = () => {
                     <label className="text-xs font-bold text-secondary block mb-1">
                       {ar ? 'النوع' : 'Kind'}
                     </label>
-                    <select
-                      className="w-full px-3 py-2 bg-background border border-cardAccent rounded-xl text-textPrimary text-xs font-black outline-none focus:border-primary"
-                      value={selectedEditZone.kind}
-                      onChange={e =>
-                        handleDraftZoneChange(selectedEditZone.id, {
-                          kind: e.target.value as FloorZoneKind,
-                        })
-                      }
-                    >
+                    <SelectField value={selectedEditZone.kind} onChange={(v: string) => handleDraftZoneChange(selectedEditZone.id, {
+                          kind: v as FloorZoneKind,
+                        })} className="w-full">
                       {(Object.keys(ZONE_META) as FloorZoneKind[]).map(k => (
                         <option key={k} value={k}>
                           {ar ? ZONE_META[k].labelAr : ZONE_META[k].labelEn}
                         </option>
                       ))}
-                    </select>
+                    </SelectField>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5">
@@ -1450,14 +1433,10 @@ const Tables: React.FC = () => {
                   <label className="text-xs font-bold text-secondary mb-1 block">
                     {ar ? 'المنطقة' : 'Area'}
                   </label>
-                  <select
-                    className="w-full p-3 bg-background border border-cardAccent rounded-2xl text-textPrimary text-sm font-black outline-none focus:border-primary"
-                    value={newTableArea}
-                    onChange={e => setNewTableArea(e.target.value as TableAreaType)}
-                  >
+                  <SelectField value={newTableArea} onChange={(v: string) => setNewTableArea(v as TableAreaType)} className="w-full">
                     <option value="indoor">{ar ? 'داخلي (Indoor)' : 'Indoor'}</option>
                     <option value="outdoor">{ar ? 'خارجي (Outdoor)' : 'Outdoor'}</option>
-                  </select>
+                  </SelectField>
                 </div>
               </div>
 

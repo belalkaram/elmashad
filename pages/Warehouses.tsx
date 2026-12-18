@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
+import { usePermissions } from '../security/usePermissions';
 import { Plus, Trash2, MapPin, Warehouse as WarehouseIcon, Edit3, XCircle } from 'lucide-react';
 import { Warehouse } from '../types';
 import { Button, Input } from '../components/ui/Atoms';
@@ -10,6 +11,7 @@ import { Modal } from '../components/ui/Modal';
 const Warehouses: React.FC = () => {
   const { warehouses, addWarehouse, updateWarehouse, deleteWarehouse } = useData();
   const { t, language } = useLanguage();
+  const perms = usePermissions();
 
   const [showModal, setShowModal] = useState(false);
   const [isEdit, setIsEdit] = useState(false);
@@ -44,9 +46,11 @@ const Warehouses: React.FC = () => {
           <h2 className="text-3xl font-black text-textPrimary">{t('warehouses')}</h2>
           <p className="text-secondary text-xs mt-1 font-bold">إدارة مواقع التخزين والتوزيع المكاني</p>
         </div>
-        <Button onClick={handleOpenAdd} className="gap-2">
-          <Plus size={20} /> إضافة مخزن
-        </Button>
+        {perms.can('warehouses', 'create') && (
+          <Button onClick={handleOpenAdd} className="gap-2">
+            <Plus size={20} /> إضافة مخزن
+          </Button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -65,10 +69,12 @@ const Warehouses: React.FC = () => {
             </div>
 
             <div className="flex gap-2 mt-4 pt-4 border-t border-cardAccent">
-              <button onClick={() => handleOpenEdit(w)} className="flex-1 py-3 bg-background border border-cardAccent text-accentBlue rounded-xl hover:bg-accentBlue hover:text-white transition-all shadow-sm font-bold text-xs flex items-center justify-center gap-2">
-                <Edit3 size={14} /> تعديل
-              </button>
-              {w.id !== '1' && (
+              {perms.can('warehouses', 'update') && (
+                <button onClick={() => handleOpenEdit(w)} className="flex-1 py-3 bg-background border border-cardAccent text-accentBlue rounded-xl hover:bg-accentBlue hover:text-white transition-all shadow-sm font-bold text-xs flex items-center justify-center gap-2">
+                  <Edit3 size={14} /> تعديل
+                </button>
+              )}
+              {perms.can('warehouses', 'delete') && w.id !== '1' && (
                 <button onClick={() => deleteWarehouse(w.id)} className="flex-1 py-3 bg-background border border-cardAccent text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all shadow-sm font-bold text-xs flex items-center justify-center gap-2">
                   <Trash2 size={14} /> حذف
                 </button>

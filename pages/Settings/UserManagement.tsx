@@ -1,3 +1,4 @@
+import { SelectField } from '../../components/ui/filters/SelectField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Edit3, KeyRound, LockOpen, Pencil, Plus, RotateCcw, Search, ShieldCheck, Trash2, UserCheck, UserX, Users,
@@ -409,17 +410,13 @@ const UserManagement: React.FC = () => {
             </div>
             <div>
               <label className="text-xs font-black text-secondary block mb-1.5">{ar ? 'الدور والصلاحية *' : 'Role *'}</label>
-              <select
-                value={formData.role}
-                onChange={e => setFormData({ ...formData, role: e.target.value })}
-                className="w-full p-3.5 bg-background border border-cardAccent rounded-2xl font-bold text-textPrimary"
-              >
+              <SelectField value={formData.role} onChange={(v: string) => setFormData({ ...formData, role: v })} className="w-full">
                 {assignableRoles.map(r => (
                   <option key={r.slug} value={r.slug}>
                     {ar ? r.nameAr : r.nameEn}
                   </option>
                 ))}
-              </select>
+              </SelectField>
             </div>
             <div>
               <label className="text-xs font-black text-secondary block mb-1.5">
@@ -719,15 +716,11 @@ const RoleEditor: React.FC<{
         </div>
         <div>
           <label className="text-xs font-black text-secondary block mb-1">{ar ? 'الشاشة الافتتاحية' : 'Home Screen'}</label>
-          <select
-            value={homePath}
-            onChange={e => setHomePath(e.target.value)}
-            className="w-full p-3 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold text-sm"
-          >
+          <SelectField value={homePath} onChange={(v: string) => setHomePath(v)} className="w-full">
             {homeChoices.map(hp => (
               <option key={hp.value} value={hp.value}>{ar ? hp.ar : hp.en}</option>
             ))}
-          </select>
+          </SelectField>
         </div>
       </div>
 
@@ -783,17 +776,13 @@ const RoleEditor: React.FC<{
                     </div>
 
                     {any && res.scoped && (
-                      <select
-                        value={getResourceScope(grants, res.id)}
-                        onChange={e => setGrants(setScope(grants, res.id, e.target.value as PermissionScope))}
-                        className="px-3 py-1.5 rounded-xl bg-background border border-cardAccent text-xs font-bold text-textPrimary"
-                      >
+                      <SelectField value={getResourceScope(grants, res.id)} onChange={(v: string) => setGrants(setScope(grants, res.id, v as PermissionScope))}>
                         {(['own', 'all'] as PermissionScope[]).map(s => (
                           <option key={s} value={s}>
                             {ar ? `النطاق: ${SCOPE_LABELS[s].ar}` : `Scope: ${SCOPE_LABELS[s].en}`}
                           </option>
                         ))}
-                      </select>
+                      </SelectField>
                     )}
                   </div>
 
@@ -805,17 +794,13 @@ const RoleEditor: React.FC<{
                           className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-background/60 border border-cardAccent text-xs font-bold text-textPrimary"
                         >
                           <span>{ar ? fd.labelAr : fd.labelEn}:</span>
-                          <select
-                            value={fieldRuleOf(rules, res.id, fd.name)}
-                            onChange={e => setRules(setFieldRule(rules, res.id, fd.name, e.target.value as FieldAccess))}
-                            className="px-2 py-0.5 rounded-lg bg-surface border border-cardAccent text-xs font-bold text-textPrimary"
-                          >
+                          <SelectField value={fieldRuleOf(rules, res.id, fd.name)} onChange={(v: string) => setRules(setFieldRule(rules, res.id, fd.name, v as FieldAccess))}>
                             {(['write', 'read', 'hidden'] as FieldAccess[]).map(fa => (
                               <option key={fa} value={fa}>
                                 {ar ? FIELD_ACCESS_LABELS[fa].ar : FIELD_ACCESS_LABELS[fa].en}
                               </option>
                             ))}
-                          </select>
+                          </SelectField>
                         </label>
                       ))}
                     </div>

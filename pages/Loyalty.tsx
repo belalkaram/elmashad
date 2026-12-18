@@ -1,3 +1,4 @@
+import { SelectField } from '../components/ui/filters/SelectField';
 import React, { useEffect, useState } from 'react';
 import { Gift, Plus, Settings2, Users, BarChart3, CheckCircle2, PauseCircle, Sparkles } from 'lucide-react';
 import { api } from '../services/api';
@@ -291,27 +292,27 @@ const Loyalty: React.FC = () => {
             <div className="space-y-3">
               <Input placeholder={ar ? 'اسم القاعدة' : 'Rule name'} value={ruleModal.name || ''} onChange={e => setRuleModal({ ...ruleModal, name: e.target.value })} />
               <div className="grid grid-cols-2 gap-2">
-                <select className="bg-background border border-cardAccent rounded-xl px-3 py-2 text-sm font-bold text-textPrimary" value={ruleModal.scopeType || 'all'} onChange={e => setRuleModal({ ...ruleModal, scopeType: e.target.value as any })}>
+                <SelectField value={ruleModal.scopeType || 'all'} onChange={(v: string) => setRuleModal({ ...ruleModal, scopeType: v as any })}>
                   <option value="all">{ar ? 'كل العملاء' : 'All customers'}</option>
                   <option value="customers">{ar ? 'عملاء محددين' : 'Specific customers'}</option>
                   <option value="groups">{ar ? 'مجموعة عملاء' : 'Customer group'}</option>
-                </select>
-                <select className="bg-background border border-cardAccent rounded-xl px-3 py-2 text-sm font-bold text-textPrimary" value={ruleModal.conditionType || 'none'} onChange={e => setRuleModal({ ...ruleModal, conditionType: e.target.value as any })}>
+                </SelectField>
+                <SelectField value={ruleModal.conditionType || 'none'} onChange={(v: string) => setRuleModal({ ...ruleModal, conditionType: v as any })}>
                   <option value="none">{ar ? 'بدون شرط' : 'No condition'}</option>
                   <option value="min_orders">{ar ? 'من الطلب رقم N' : 'Min orders'}</option>
                   <option value="every_nth">{ar ? 'كل طلب رقم N' : 'Every Nth order'}</option>
                   <option value="min_spent">{ar ? 'بعد إجمالي صرف' : 'Min total spent'}</option>
                   <option value="min_invoice">{ar ? 'فاتورة أكبر من' : 'Min invoice'}</option>
-                </select>
+                </SelectField>
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <Input type="number" placeholder={ar ? 'قيمة الشرط' : 'Cond value'} value={ruleModal.conditionValue ?? 0} onChange={e => setRuleModal({ ...ruleModal, conditionValue: Number(e.target.value) })} />
-                <select className="bg-background border border-cardAccent rounded-xl px-3 py-2 text-sm font-bold text-textPrimary" value={ruleModal.rewardType || 'percent'} onChange={e => setRuleModal({ ...ruleModal, rewardType: e.target.value as any })}>
+                <SelectField value={ruleModal.rewardType || 'percent'} onChange={(v: string) => setRuleModal({ ...ruleModal, rewardType: v as any })}>
                   <option value="percent">{ar ? 'خصم %' : 'Percent %'}</option>
                   <option value="fixed">{ar ? 'خصم ثابت' : 'Fixed EGP'}</option>
                   <option value="bonus_points">{ar ? 'نقاط إضافية' : 'Bonus pts'}</option>
                   <option value="multiplier">{ar ? 'مضاعف نقاط' : 'Multiplier'}</option>
-                </select>
+                </SelectField>
                 <Input type="number" placeholder={ar ? 'قيمة المكافأة' : 'Reward'} value={ruleModal.rewardValue ?? 5} onChange={e => setRuleModal({ ...ruleModal, rewardValue: Number(e.target.value) })} />
               </div>
               <p className="text-xs font-bold text-primary bg-primary/10 px-3 py-2 rounded-xl">

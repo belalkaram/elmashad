@@ -1,3 +1,4 @@
+import { SelectField } from '../components/ui/filters/SelectField';
 
 import React, { useState } from 'react';
 import { useData } from '../context/DataContext';
@@ -376,9 +377,9 @@ const Menu: React.FC = () => {
                                     </div>
                                     <div className="space-y-2">
                                         <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">{t('category')}</label>
-                                        <select className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold" value={formData.categoryId} onChange={e => setFormData({ ...formData, categoryId: e.target.value })}>
+                                        <SelectField value={formData.categoryId} onChange={(v: string) => setFormData({ ...formData, categoryId: v })} className="w-full">
                                             {categories.map(c => <option key={c.id} value={c.id}>{language === 'ar' ? c.nameAr : c.nameEn}</option>)}
-                                        </select>
+                                        </SelectField>
                                     </div>
                                 </div>
 
@@ -416,16 +417,12 @@ const Menu: React.FC = () => {
                                 <div className="space-y-3">
                                     {(formData.recipe || []).map((item, idx) => (
                                         <div key={idx} className="flex gap-3 items-center bg-surface p-3 rounded-xl border border-cardAccent">
-                                            <select
-                                                className="flex-1 p-3 bg-background border border-cardAccent rounded-xl text-xs font-bold text-textPrimary"
-                                                value={item.inventoryItemId}
-                                                onChange={(e) => updateRecipeItem(idx, 'inventoryItemId', e.target.value)}
-                                            >
+                                            <SelectField value={item.inventoryItemId} onChange={(v: string) => updateRecipeItem(idx, 'inventoryItemId', v)}>
                                                 <option value="">اختر المادة الخام</option>
                                                 {inventory.map(inv => (
                                                     <option key={inv.id} value={inv.id}>{inv.nameAr} ({inv.unit})</option>
                                                 ))}
-                                            </select>
+                                            </SelectField>
                                             <div className="flex items-center gap-2">
                                                 <input
                                                     type="number"

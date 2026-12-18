@@ -1,5 +1,9 @@
+import { DateRangeFilter } from '../../components/ui/filters/DateRangeFilter';
+import { FilterBar } from '../../components/ui/filters/FilterBar';
+import { DateRange, isInRange } from '../../utils/dateRange';
+import { SelectField } from '../../components/ui/filters/SelectField';
 import { confirmAsync } from '../../store/confirmStore';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useData } from '../../context/DataContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToastStore } from '../../store/toastStore';
@@ -320,6 +324,8 @@ const PlayStation: React.FC = () => {
   };
 
   const completedSessions = sessions.filter(s => s.status !== 'active').sort((a, b) => (b.endTime || '').localeCompare(a.endTime || ''));
+  const [historyRange, setHistoryRange] = useState<DateRange>({ from: '', to: '' });
+  const filteredCompleted = useMemo(() => completedSessions.filter(s => isInRange(s.endTime || s.startTime, historyRange)), [completedSessions, historyRange]);
   const totalRevenue = completedSessions.reduce((sum, s) => sum + (s.totalAmount || 0), 0);
 
   return (
@@ -410,6 +416,10 @@ const PlayStation: React.FC = () => {
           <h2 className="font-black text-textPrimary mb-4 flex items-center gap-2">
             <CheckCircle2 size={18} className="text-accentGreen" /> الجلسات المكتملة ({completedSessions.length})
           </h2>
+          <FilterBar resultCount={filteredCompleted.length} resultLabel="جلسة" onReset={() => setHistoryRange({ from: '', to: '' })} dirty={!!historyRange.from || !!historyRange.to}>
+            <DateRangeFilter label="تاريخ الجلسة" from={historyRange.from} to={historyRange.to} onChange={(from, to) => setHistoryRange({ from, to })} />
+          </FilterBar>
+
           <div className="overflow-x-auto">
             <table className="w-full text-right">
               <thead>
@@ -419,7 +429,7 @@ const PlayStation: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {completedSessions.slice(0, 20).map(s => (
+                {filteredCompleted.slice(0, 20).map(s => (
                   <tr key={s.id} className="border-b border-cardAccent/30 hover:bg-background/40 transition-colors">
                     <td className="py-2.5 pr-2 font-bold text-sm text-textPrimary">{s.deviceName}</td>
                     <td className="py-2.5 text-secondary text-sm">{s.customerName || '—'}</td>
@@ -471,11 +481,10 @@ const PlayStation: React.FC = () => {
           <div className="space-y-4">
             <div>
               <label className="text-xs font-black text-secondary uppercase block mb-1.5">العميل (اختياري)</label>
-              <select className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary"
-                value={startCustomerId} onChange={e => { setStartCustomerId(e.target.value); const c = customers.find(c => c.id === e.target.value); setStartCustomerName(c ? c.name : ''); }}>
+              <SelectField value={startCustomerId} onChange={(v: string) => { setStartCustomerId(v); const c = customers.find(c => c.id === v); setStartCustomerName(c ? c.name : ''); }} className="w-full">
                 <option value="">بدون عميل محدد</option>
                 {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              </SelectField>
             </div>
             <div>
               <label className="text-xs font-black text-secondary uppercase block mb-1.5">أو أدخل اسم العميل مباشرة</label>
@@ -518,14 +527,10 @@ const PlayStation: React.FC = () => {
                   </button>
                 </div>
                 {paymentMethod === 'credit' && (
-                  <select
-                    className="w-full mt-3 p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold text-sm"
-                    value={creditCustomerId}
-                    onChange={e => setCreditCustomerId(e.target.value)}
-                  >
+                  <SelectField value={creditCustomerId} onChange={(v: string) => setCreditCustomerId(v)} className="w-full">
                     <option value="">اختر العميل</option>
                     {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
+                  </SelectField>
                 )}
               </div>
             </div>

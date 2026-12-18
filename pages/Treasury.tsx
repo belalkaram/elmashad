@@ -1,8 +1,13 @@
+import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
+import { FilterBar } from '../components/ui/filters/FilterBar';
+import { DateRange, isInRange } from '../utils/dateRange';
+import { SelectField } from '../components/ui/filters/SelectField';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../security/usePermissions';
 import { useToastStore } from '../store/toastStore';
 import { TrendingUp, TrendingDown, Plus, XCircle, Receipt, HandCoins, Landmark, Calculator, CheckCircle2, Lock, Unlock, Banknote, User } from 'lucide-react';
 import { Button, Input } from '../components/ui/Atoms';
@@ -15,18 +20,27 @@ const Treasury: React.FC = () => {
     const { treasury, settings, addTransaction, activeShift, closeShift, getTreasurySummary } = useData();
     const { t, language } = useLanguage();
     const { user, userRole } = useAuth();
+    const perms = usePermissions();
+    const canViewTreasury = perms.can('treasury', 'view');
+    const canCreateTreasury = perms.can('treasury', 'create');
     const { addToast } = useToastStore();
     const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
+    // The balance cards use all transactions; the list below can be filtered by date.
+    const [range, setRange] = useState<DateRange>({ from: '', to: '' });
+    const visibleTreasury = useMemo(
+        () => treasury.filter((trx) => isInRange(trx.date, range)),
+        [treasury, range]
+    );
     const [summary, setSummary] = useState<{ cashBalance: number; instapayBalance: number }>({ cashBalance: 0, instapayBalance: 0 });
 
     useEffect(() => {
-        if (userRole === 'cashier') return;
+        if (!canViewTreasury) return;
         let active = true;
         getTreasurySummary()
             .then(s => { if (active) setSummary(s); })
             .catch(() => {});
         return () => { active = false; };
-    }, [treasury, userRole, getTreasurySummary]);
+    }, [treasury, canViewTreasury, getTreasurySummary]);
 
     const totalIncome = treasury.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
     const totalExpense = treasury.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
@@ -97,7 +111,7 @@ const Treasury: React.FC = () => {
             });
             setShowModal(false);
             addToast('تم تسجيل العملية بنجاح', 'success');
-            if (userRole !== 'cashier') {
+            if (canViewTreasury) {
                 getTreasurySummary().then(setSummary).catch(() => {});
             }
         } catch (err: any) {
@@ -120,7 +134,7 @@ const Treasury: React.FC = () => {
     };
 
     // واجهة الكاشير (إغلاق الوردية)
-    if (userRole === 'cashier') {
+    if (!canViewTreasury) {
         return (
             <div className="max-w-2xl mx-auto space-y-8 font-cairo animate-in fade-in duration-500 pb-20">
                 <div className="text-center">
@@ -215,10 +229,12 @@ const Treasury: React.FC = () => {
                     <h2 className="text-3xl font-black text-textPrimary">{t('treasury')}</h2>
                     <p className="text-secondary text-xs mt-1 font-bold">إدارة التدفقات النقدية والعهدة المالية</p>
                 </div>
-                <div className="flex gap-3">
-                    <button onClick={() => openAddModal('income')} className="flex items-center gap-2 bg-accentGreen text-white px-6 py-3.5 rounded-2xl hover:opacity-90 transition-all font-black text-sm shadow-lg shadow-emerald-900/20"><HandCoins size={20} /> {t('receiptVoucher')}</button>
-                    <button onClick={() => openAddModal('expense')} className="flex items-center gap-2 bg-red-600 text-white px-6 py-3.5 rounded-2xl hover:opacity-90 transition-all font-black text-sm shadow-lg shadow-red-900/20"><Receipt size={20} /> {t('paymentVoucher')}</button>
-                </div>
+                {canCreateTreasury && (
+                  <div className="flex gap-3">
+                      <button onClick={() => openAddModal('income')} className="flex items-center gap-2 bg-accentGreen text-white px-6 py-3.5 rounded-2xl hover:opacity-90 transition-all font-black text-sm shadow-lg shadow-emerald-900/20"><HandCoins size={20} /> {t('receiptVoucher')}</button>
+                      <button onClick={() => openAddModal('expense')} className="flex items-center gap-2 bg-red-600 text-white px-6 py-3.5 rounded-2xl hover:opacity-90 transition-all font-black text-sm shadow-lg shadow-red-900/20"><Receipt size={20} /> {t('paymentVoucher')}</button>
+                  </div>
+                )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -231,6 +247,10 @@ const Treasury: React.FC = () => {
                     <p className="text-3xl font-black text-accentBlue mt-1">{summary.instapayBalance.toLocaleString()} {currency}</p>
                 </div>
             </div>
+
+            <FilterBar resultCount={visibleTreasury.length} resultLabel="حركة" onReset={() => setRange({ from: '', to: '' })} dirty={!!range.from || !!range.to}>
+                <DateRangeFilter label="تاريخ الحركة" from={range.from} to={range.to} onChange={(from, to) => setRange({ from, to })} />
+            </FilterBar>
 
             <div className="bg-surface rounded-[32px] border border-cardAccent overflow-hidden shadow-2xl">
                 <div className="overflow-x-auto">
@@ -247,7 +267,7 @@ const Treasury: React.FC = () => {
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-cardAccent">
-                            {treasury.map(trx => (
+                            {visibleTreasury.map(trx => (
                                 <tr key={trx.id} className="hover:bg-background/40 transition-colors group">
                                     <td className="px-8 py-6 whitespace-nowrap text-secondary font-bold">
                                         {new Date(trx.date).toLocaleDateString()}
@@ -296,25 +316,17 @@ const Treasury: React.FC = () => {
 
                             <div className="space-y-2">
                                 <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-2">الحساب</label>
-                                <select
-                                    className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold appearance-none"
-                                    value={account}
-                                    onChange={e => setAccount(e.target.value as 'cash' | 'instapay')}
-                                >
+                                <SelectField value={account} onChange={(v: string) => setAccount(v as 'cash' | 'instapay')} className="w-full">
                                     <option value="cash">كاش</option>
                                     <option value="instapay">InstaPay</option>
-                                </select>
+                                </SelectField>
                             </div>
 
                             <div className="space-y-2">
                                 <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-2">التصنيف</label>
-                                <select
-                                    className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold appearance-none"
-                                    value={category}
-                                    onChange={e => setCategory(e.target.value)}
-                                >
+                                <SelectField value={category} onChange={(v: string) => setCategory(v)} className="w-full">
                                     {categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
-                                </select>
+                                </SelectField>
                             </div>
 
                             <div className="space-y-2">

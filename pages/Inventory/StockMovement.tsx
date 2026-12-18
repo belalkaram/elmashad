@@ -1,3 +1,7 @@
+import { DateRangeFilter } from '../../components/ui/filters/DateRangeFilter';
+import { FilterBar } from '../../components/ui/filters/FilterBar';
+import { DateRange, isInRange } from '../../utils/dateRange';
+import { SelectField } from '../../components/ui/filters/SelectField';
 // المخزون - حركة المخزن
 import React, { useState, useMemo } from 'react';
 import { useData } from '../../context/DataContext';
@@ -22,6 +26,7 @@ const StockMovement: React.FC = () => {
     const { language } = useLanguage();
 
     const [searchQuery, setSearchQuery] = useState('');
+    const [range, setRange] = useState<DateRange>({ from: '', to: '' });
     const [filterType, setFilterType] = useState<string>('all');
 
     const movements = useMemo(() => {
@@ -52,6 +57,7 @@ const StockMovement: React.FC = () => {
     }, [stockMovements, inventory, warehouses, language]);
 
     const filtered = movements.filter((m) => {
+        if (!isInRange(m.createdAt, range)) return false;
         const q = searchQuery.toLowerCase();
         const matchesSearch = !q
             || m.itemName.toLowerCase().includes(q)
@@ -74,13 +80,17 @@ const StockMovement: React.FC = () => {
                 <h2 className="text-3xl font-black text-textPrimary">{language === 'ar' ? 'حركة المخزن' : 'Stock Movement'}</h2>
                 <div className="flex gap-3">
                     <div className="relative"><Search className="absolute right-4 top-1/2 -translate-y-1/2 text-secondary" size={18} /><input type="text" placeholder={language === 'ar' ? 'بحث...' : 'Search...'} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="bg-surface border border-cardAccent rounded-2xl py-3 px-12 text-sm font-bold text-textPrimary w-48" /></div>
-                    <select className="bg-surface border border-cardAccent rounded-2xl py-3 px-4 font-bold text-textPrimary" value={filterType} onChange={e => setFilterType(e.target.value)}>
+                    <SelectField value={filterType} onChange={(v: string) => setFilterType(v)}>
                         <option value="all">{language === 'ar' ? 'الكل' : 'All'}</option>
                         <option value="in">{language === 'ar' ? 'وارد' : 'In'}</option>
                         <option value="out">{language === 'ar' ? 'صادر' : 'Out'}</option>
-                    </select>
+                    </SelectField>
                 </div>
             </div>
+
+            <FilterBar resultCount={filtered.length} resultLabel="حركة" onReset={() => setRange({ from: '', to: '' })} dirty={!!range.from || !!range.to}>
+                <DateRangeFilter label="تاريخ الحركة" from={range.from} to={range.to} onChange={(from, to) => setRange({ from, to })} />
+            </FilterBar>
 
             <div className="grid grid-cols-3 gap-6">
                 <div className="bg-surface p-6 rounded-3xl border border-cardAccent"><div className="flex items-center gap-4"><div className="w-14 h-14 bg-accentGreen/10 rounded-2xl flex items-center justify-center"><TrendingUp className="text-accentGreen" size={24} /></div><div><p className="text-secondary text-xs font-bold">{language === 'ar' ? 'إجمالي الوارد' : 'Total In'}</p><p className="text-2xl font-black text-accentGreen">{stats.totalIn}</p></div></div></div>

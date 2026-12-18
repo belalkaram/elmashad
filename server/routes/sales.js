@@ -22,6 +22,7 @@ const { hasTab, tabSignature, tabLines, removeBilledLinesFromTab } = require('..
 const { calcGamingSessionCharge } = require('../../core/salePayload.mjs');
 const { businessDate } = require('../../core/businessDate.mjs');
 const { computeDiscountAmount, exceedsCashierDiscountLimit } = require('../../core/discounts.mjs');
+const { can } = require('../../core/permissions.mjs');
 
 const parseJson = (v, fallback) => {
   if (v == null) return fallback;
@@ -483,6 +484,9 @@ router.post('/', async (req, res, next) => {
               throw new HttpError(422, 'VALIDATION', 'الخصم لا يمكن أن يتجاوز الإجمالي', { discount: 'أكبر من الإجمالي' });
             }
             // L-Q4: Q7 10% cashier limit applies to MANUAL discount only
+            if (discount > 0 && req.user.role !== 'admin' && !req.user.permissions?.superuser && !can(req.user.permissions, 'pos', 'discount')) {
+              throw new HttpError(403, 'FORBIDDEN', 'غير مصرح بإضافة خصم يدوي لصلاحيات حسابك');
+            }
             if (req.user.role === 'cashier' && exceedsCashierDiscountLimit(afterLoyalty, discount)) {
               throw new HttpError(403, 'DISCOUNT_LIMIT_EXCEEDED', 'الخصم يتجاوز حد الكاشير المسموح (10%)');
             }
@@ -496,6 +500,9 @@ router.post('/', async (req, res, next) => {
               throw new HttpError(422, 'VALIDATION', 'الخصم لا يمكن أن يتجاوز الإجمالي', { discount: 'أكبر من الإجمالي' });
             }
             // Q7: Cashier manual discount capped at 10% of subtotal; higher requires admin/manager.
+            if (discount > 0 && req.user.role !== 'admin' && !req.user.permissions?.superuser && !can(req.user.permissions, 'pos', 'discount')) {
+              throw new HttpError(403, 'FORBIDDEN', 'غير مصرح بإضافة خصم يدوي لصلاحيات حسابك');
+            }
             if (req.user.role === 'cashier' && exceedsCashierDiscountLimit(subtotal, discount)) {
               throw new HttpError(403, 'DISCOUNT_LIMIT_EXCEEDED', 'الخصم يتجاوز حد الكاشير المسموح (10%)');
             }

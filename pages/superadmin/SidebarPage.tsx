@@ -1,3 +1,4 @@
+import { SelectField } from '../../components/ui/filters/SelectField';
 // Rename, re-icon, regroup and reorder the cafe's sections, and choose which of them cashiers can open.
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
@@ -138,9 +139,9 @@ const PageDialog: React.FC<{ page: ResolvedPage; groups: ReturnType<typeof resol
           <Field id="pg-ar" label={t('الاسم بالعربي', 'Arabic name')}><input id="pg-ar" maxLength={40} className={inputCls} value={f.labelAr} onChange={e => setF({ ...f, labelAr: e.target.value })} /></Field>
           <Field id="pg-en" label={t('الاسم بالإنجليزي', 'English name')}><input id="pg-en" dir="ltr" maxLength={40} className={inputCls} value={f.labelEn} onChange={e => setF({ ...f, labelEn: e.target.value })} /></Field>
           <Field id="pg-group" label={t('المجموعة', 'Group')}>
-            <select id="pg-group" className={inputCls} value={f.group} onChange={e => setF({ ...f, group: e.target.value })}>
+            <SelectField value={f.group} onChange={(v: string) => setF({ ...f, group: v })}>
               {groups.map(g => <option key={g.id} value={g.id}>{name(g)}</option>)}
-            </select>
+            </SelectField>
           </Field>
           <fieldset>
             <legend className="text-xs font-black text-secondary mb-1.5">{t('الأيقونة', 'Icon')}</legend>

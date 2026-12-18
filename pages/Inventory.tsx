@@ -1,7 +1,9 @@
+import { SelectField } from '../components/ui/filters/SelectField';
 
 import React, { useState, useMemo } from 'react';
 import { useData } from '../context/DataContext';
 import { useFeatures } from '../context/FeaturesContext';
+import { usePermissions } from '../security/usePermissions';
 import { useLanguage } from '../context/LanguageContext';
 import { notify } from '../store/toastStore';
 import { Plus, XCircle, Trash2, Edit, Activity, Warehouse as WarehouseIcon, ArrowRightLeft, FileDown, Printer, Search, Filter, Archive, ClipboardCheck } from 'lucide-react';
@@ -12,6 +14,7 @@ import { Modal } from '../components/ui/Modal';
 const Inventory: React.FC = () => {
     const { inventory, addInventoryItem, editInventoryItem, deleteInventoryItem, settings, warehouses, transferStock, submitStockCount } = useData();
     const { isOn } = useFeatures();
+    const perms = usePermissions();
     const { t, language } = useLanguage();
 
     const [showModal, setShowModal] = useState(false);
@@ -74,7 +77,7 @@ const Inventory: React.FC = () => {
                     <p className="text-secondary text-xs mt-1 font-bold">إدارة المواد الخام والكميات المتوفرة</p>
                 </div>
                 <div className="flex flex-wrap gap-3">
-                    {isOn('cap:inventory.transfer') && (
+                    {isOn('cap:inventory.transfer') && perms.can('inventory', 'manage') && (
                         <Button variant="secondary" onClick={() => {
                             setTransferData({ itemId: '', fromId: '', toId: '', quantity: 0, notes: '' });
                             setShowTransferModal(true);
@@ -82,7 +85,7 @@ const Inventory: React.FC = () => {
                             <ArrowRightLeft size={18} className="text-accentBlue" /> نقل مخزون
                         </Button>
                     )}
-                    {isOn('cap:inventory.count') && (
+                    {isOn('cap:inventory.count') && perms.can('inventory', 'manage') && (
                         <Button variant="secondary" onClick={() => {
                             const wh = warehouses[0]?.id || '';
                             setCountWarehouseId(wh);
@@ -95,9 +98,11 @@ const Inventory: React.FC = () => {
                             <ClipboardCheck size={18} className="text-primary" /> جرد المخزون
                         </Button>
                     )}
-                    <Button onClick={handleOpenAdd} className="gap-3">
-                        <Plus size={20} /> إضافة مادة
-                    </Button>
+                    {perms.can('inventory', 'create') && (
+                        <Button onClick={handleOpenAdd} className="gap-3">
+                            <Plus size={20} /> إضافة مادة
+                        </Button>
+                    )}
                 </div>
             </div>
 
@@ -143,7 +148,7 @@ const Inventory: React.FC = () => {
                                     <th className="px-8 py-6 font-black">اسم المادة</th>
                                     <th className="px-8 py-6 font-black text-center">{warehouseFilter === 'all' ? 'الكمية الإجمالية' : 'الكمية في المخزن'}</th>
                                     <th className="px-8 py-6 font-black">حد التنبيه</th>
-                                    <th className="px-8 py-6 font-black">التكلفة</th>
+                                    {!perms.hideCosts && <th className="px-8 py-6 font-black">التكلفة</th>}
                                     <th className="px-8 py-6 font-black text-left">إجراء</th>
                                 </tr>
                             </thead>
@@ -171,11 +176,15 @@ const Inventory: React.FC = () => {
                                                 </span>
                                             </td>
                                             <td className="px-8 py-6 text-secondary font-bold">{item.minLevel} {item.unit}</td>
-                                            <td className="px-8 py-6 font-black text-textPrimary">{item.costPerUnit} {currency}</td>
+                                            {!perms.hideCosts && <td className="px-8 py-6 font-black text-textPrimary">{item.costPerUnit} {currency}</td>}
                                             <td className="px-8 py-6">
                                                 <div className="flex gap-2 justify-end">
-                                                    <button onClick={(e) => handleOpenEdit(e, item)} className="p-3 bg-surface border border-cardAccent text-accentBlue rounded-xl hover:bg-accentBlue hover:text-white transition-all"><Edit size={16} /></button>
-                                                    <button onClick={(e) => { e.stopPropagation(); deleteInventoryItem(item.id); }} className="p-3 bg-surface border border-cardAccent text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all"><Trash2 size={16} /></button>
+                                                    {perms.can('inventory', 'update') && (
+                                                        <button onClick={(e) => handleOpenEdit(e, item)} className="p-3 bg-surface border border-cardAccent text-accentBlue rounded-xl hover:bg-accentBlue hover:text-white transition-all"><Edit size={16} /></button>
+                                                    )}
+                                                    {perms.can('inventory', 'delete') && (
+                                                        <button onClick={(e) => { e.stopPropagation(); deleteInventoryItem(item.id); }} className="p-3 bg-surface border border-cardAccent text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all"><Trash2 size={16} /></button>
+                                                    )}
                                                 </div>
                                             </td>
                                         </tr>
@@ -206,11 +215,7 @@ const Inventory: React.FC = () => {
                             <div className="grid grid-cols-2 gap-4">
                                 <div className="space-y-2">
                                     <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-2">وحدة القياس</label>
-                                    <select
-                                        className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold appearance-none"
-                                        value={formItem.unit}
-                                        onChange={e => setFormItem({ ...formItem, unit: e.target.value })}
-                                    >
+                                    <SelectField value={formItem.unit} onChange={(v: string) => setFormItem({ ...formItem, unit: v })} className="w-full">
                                         <option value="kg">كيلوجرام (KG)</option>
                                         <option value="g">جرام (G)</option>
                                         <option value="l">لتر (L)</option>
@@ -218,7 +223,7 @@ const Inventory: React.FC = () => {
                                         <option value="piece">قطعة (Piece)</option>
                                         <option value="box">كرتونة (Box)</option>
                                         <option value="sack">شوال (Sack)</option>
-                                    </select>
+                                    </SelectField>
                                 </div>
                                 <div className="space-y-2">
                                     <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-2">حد التنبيه (Low Stock Alert)</label>
@@ -277,10 +282,10 @@ const Inventory: React.FC = () => {
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                 <div className="space-y-3">
                                     <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-3">المادة الخام</label>
-                                    <select className="w-full p-5 bg-background border border-cardAccent rounded-3xl text-textPrimary font-black outline-none focus:border-primary/50" value={transferData.itemId} onChange={e => setTransferData({ ...transferData, itemId: e.target.value })}>
+                                    <SelectField value={transferData.itemId} onChange={(v: string) => setTransferData({ ...transferData, itemId: v })} className="w-full">
                                         <option value="">اختر المادة...</option>
                                         {inventory.map(i => <option key={i.id} value={i.id}>{i.nameAr}</option>)}
-                                    </select>
+                                    </SelectField>
                                 </div>
                                 <div className="space-y-3">
                                     <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-3">الكمية</label>
@@ -291,17 +296,17 @@ const Inventory: React.FC = () => {
                             <div className="grid grid-cols-2 gap-6">
                                 <div className="space-y-3">
                                     <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-3">من موقع</label>
-                                    <select className="w-full p-5 bg-background border border-cardAccent rounded-3xl text-textPrimary font-black outline-none focus:border-primary/50" value={transferData.fromId} onChange={e => setTransferData({ ...transferData, fromId: e.target.value })}>
+                                    <SelectField value={transferData.fromId} onChange={(v: string) => setTransferData({ ...transferData, fromId: v })} className="w-full">
                                         <option value="">المصدر</option>
                                         {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-                                    </select>
+                                    </SelectField>
                                 </div>
                                 <div className="space-y-3">
                                     <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-3">إلى موقع</label>
-                                    <select className="w-full p-5 bg-background border border-cardAccent rounded-3xl text-textPrimary font-black outline-none focus:border-primary/50" value={transferData.toId} onChange={e => setTransferData({ ...transferData, toId: e.target.value })}>
+                                    <SelectField value={transferData.toId} onChange={(v: string) => setTransferData({ ...transferData, toId: v })} className="w-full">
                                         <option value="">الوجهة</option>
                                         {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-                                    </select>
+                                    </SelectField>
                                 </div>
                             </div>
 
@@ -332,19 +337,15 @@ const Inventory: React.FC = () => {
                             <button onClick={() => setShowCountModal(false)} className="text-secondary hover:text-textPrimary"><XCircle size={24} /></button>
                         </div>
                         <div className="grid grid-cols-2 gap-3">
-                            <select
-                                className="p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold"
-                                value={countWarehouseId}
-                                onChange={e => {
-                                    const wh = e.target.value;
+                            <SelectField value={countWarehouseId} onChange={(v: string) => {
+                                    const wh = v;
                                     setCountWarehouseId(wh);
                                     const init: Record<string, string> = {};
                                     inventory.forEach(it => { init[it.id] = String(it.warehouseQuantities?.[wh] ?? 0); });
                                     setCountValues(init);
-                                }}
-                            >
+                                }}>
                                 {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-                            </select>
+                            </SelectField>
                             <Input placeholder="سبب الجرد (إجباري)" value={countReason} onChange={e => setCountReason(e.target.value)} />
                         </div>
                         <div className="space-y-2 max-h-72 overflow-y-auto">
