@@ -55,7 +55,7 @@
 
       /* Dark mode: anything sitting on a beige card (bg-surface) uses the LIGHT palette,
          so text is dark-green on beige and the contrast stays high. */
-      .dark :is([class*="bg-surface"], [class*="--color-surface"]) {
+      .dark :is([class*="bg-surface"], [class*="--color-surface"], .pos-panel, .pos-tile, .pos-options) {
         color-scheme: light;
         --color-primary: #2F5D3A;
         --color-primary-rgb: 47 93 58;
@@ -74,20 +74,26 @@
       }
 
       .dark { color-scheme: dark; }
+      /* Cashier screen: its panels/tiles are painted with --color-surface (ivory in dark mode) from pos.css, not with a
+         bg-surface class, so they are listed above to get the light palette too. Status colours that are too pale on ivory: */
+      .dark :is(.pos-panel, .pos-tile, .pos-options) .pos-change { color: #14683A; }
+      .dark :is(.pos-panel, .pos-tile, .pos-options) .pos-change.is-short,
+      .dark :is(.pos-panel, .pos-tile, .pos-options) .pos-keys button.is-clear { color: #A31F14; }
+      .dark .pos-badge { background: #C0392B; }
       /* Buttons written as "bg-primary text-background" (dark text on green) -> white text in dark mode */
       .dark .bg-primary.text-background { color: #FFFFFF; }
 
       /* Dark mode: status colours sitting on beige cards need darker shades to stay readable (AA) */
-      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-red-400,
-      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-red-500,
-      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-red-600 { color: #A31F14; }
-      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-orange-400,
-      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-orange-500 { color: #A24A0A; }
-      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-amber-400,
-      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-amber-500 { color: #774E08; }
-      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-emerald-400,
-      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-emerald-500,
-      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-accentGreen { color: #175E36; }
+      .dark :is([class*="bg-surface"], [class*="--color-surface"], .pos-panel, .pos-tile, .pos-options):not(.dark-chrome) .text-red-400,
+      .dark :is([class*="bg-surface"], [class*="--color-surface"], .pos-panel, .pos-tile, .pos-options):not(.dark-chrome) .text-red-500,
+      .dark :is([class*="bg-surface"], [class*="--color-surface"], .pos-panel, .pos-tile, .pos-options):not(.dark-chrome) .text-red-600 { color: #A31F14; }
+      .dark :is([class*="bg-surface"], [class*="--color-surface"], .pos-panel, .pos-tile, .pos-options):not(.dark-chrome) .text-orange-400,
+      .dark :is([class*="bg-surface"], [class*="--color-surface"], .pos-panel, .pos-tile, .pos-options):not(.dark-chrome) .text-orange-500 { color: #A24A0A; }
+      .dark :is([class*="bg-surface"], [class*="--color-surface"], .pos-panel, .pos-tile, .pos-options):not(.dark-chrome) .text-amber-400,
+      .dark :is([class*="bg-surface"], [class*="--color-surface"], .pos-panel, .pos-tile, .pos-options):not(.dark-chrome) .text-amber-500 { color: #774E08; }
+      .dark :is([class*="bg-surface"], [class*="--color-surface"], .pos-panel, .pos-tile, .pos-options):not(.dark-chrome) .text-emerald-400,
+      .dark :is([class*="bg-surface"], [class*="--color-surface"], .pos-panel, .pos-tile, .pos-options):not(.dark-chrome) .text-emerald-500,
+      .dark :is([class*="bg-surface"], [class*="--color-surface"], .pos-panel, .pos-tile, .pos-options):not(.dark-chrome) .text-accentGreen { color: #175E36; }
 
       /* Dark mode: sidebar + header stay deep green (not beige) -> restore the dark palette inside them */
       .dark .dark-chrome {

@@ -21,7 +21,6 @@ const Menu: React.FC = () => {
     const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
 
     const [showModal, setShowModal] = useState(false);
-    const [showImportModal, setShowImportModal] = useState(false);
     const [isProcessing, setIsProcessing] = useState(false);
     const [isEdit, setIsEdit] = useState(false);
     const [activeTab, setActiveTab] = useState<'info' | 'recipe'>('info');
@@ -100,24 +99,27 @@ const Menu: React.FC = () => {
         }, 0);
     };
 
+    const TEMPLATE_HEADERS = ["الاسم بالعربي", "الاسم بالإنجليزي", "القسم بالعربي", "القسم بالإنجليزي", "السعر", "اسم الخيار (اختياري)"];
+
     const handleDownloadTemplate = () => {
-        const headers = ["الاسم بالعربي", "الاسم بالإنجليزي", "القسم بالعربي", "القسم بالإنجليزي", "السعر", "اسم الخيار (اختياري)"];
         const rows = [
             ["بيتزا مشكل", "Mixed Pizza", "بيتزا", "Pizza", "100", "صغير"],
             ["بيتزا مشكل", "Mixed Pizza", "بيتزا", "Pizza", "150", "كبير"],
             ["عصير مانجو", "Mango Juice", "مشروبات", "Drinks", "40", ""],
-            ["عصير مانجو", "Mango Juice", "مشروبات", "Drinks", "80", "لتر عائلي"]
         ];
-
-        const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+        const ws = XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS, ...rows]);
+        ws['!cols'] = [{ wch: 22 }, { wch: 22 }, { wch: 16 }, { wch: 16 }, { wch: 10 }, { wch: 22 }];
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, "Menu Template");
-        XLSX.writeFile(wb, "smart_menu_template.xlsx");
-        addToast('تم تحميل قالب الدمج التلقائي', 'success');
+        XLSX.writeFile(wb, "menu_template.xlsx");
+        addToast('تم تحميل قالب المنيو', 'success');
     };
 
+    // Imports a filled-in copy of the template. Rows sharing an item name become its sizes/options; an item
+    // that already exists (same Arabic name) is updated instead of being added twice.
     const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
+        const input = e.target;
+        const file = input.files?.[0];
         if (!file) return;
 
         setIsProcessing(true);
@@ -127,89 +129,83 @@ const Menu: React.FC = () => {
             try {
                 const data = new Uint8Array(event.target?.result as ArrayBuffer);
                 const workbook = XLSX.read(data, { type: 'array' });
-                const sheetName = workbook.SheetNames[0];
-                const worksheet = workbook.Sheets[sheetName];
+                const worksheet = workbook.Sheets[workbook.SheetNames[0]];
                 const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 }) as any[][];
 
+                const header = (jsonData[0] || []).map(h => String(h ?? '').trim());
+                if (TEMPLATE_HEADERS.slice(0, 5).some((h, i) => header[i] !== h)) {
+                    addToast('الملف ليس بقالب المنيو. حمّل القالب من زر "تحميل القالب" واملأه ثم ارفعه', 'error');
+                    return;
+                }
+
                 const rows = jsonData.slice(1);
-                const mergedItemsMap = new Map<string, MenuItem>();
-                const tempCategoriesMap = new Map<string, Category>();
+                const importedMap = new Map<string, MenuItem>();
+                const categoryMap = new Map<string, Category>();
+                const key = (v: string) => v.trim().toLowerCase();
 
                 categories.forEach(c => {
-                    tempCategoriesMap.set(c.nameAr.trim().toLowerCase(), c);
-                    tempCategoriesMap.set(c.nameEn.trim().toLowerCase(), c);
+                    categoryMap.set(key(c.nameAr), c);
+                    categoryMap.set(key(c.nameEn), c);
                 });
+                const existingByName = new Map(menuItems.map(m => [key(m.nameAr), m]));
 
+                let skipped = 0;
                 rows.forEach(columns => {
-                    if (columns.length >= 5) {
-                        const nameAr = String(columns[0] || '').trim();
-                        const nameEn = String(columns[1] || '').trim();
-                        const catAr = String(columns[2] || '').trim();
-                        const catEn = String(columns[3] || '').trim();
-                        const price = parseFloat(columns[4]) || 0;
-                        const optionName = String(columns[5] || "").trim();
+                    const nameAr = String(columns[0] ?? '').trim();
+                    const nameEn = String(columns[1] ?? '').trim();
+                    const catAr = String(columns[2] ?? '').trim();
+                    const catEn = String(columns[3] ?? '').trim();
+                    const price = parseFloat(String(columns[4] ?? '').replace(',', '.'));
+                    const optionName = String(columns[5] ?? '').trim();
 
-                        if (!nameAr || !catAr) return;
-                        const normalizedCatAr = catAr.trim().toLowerCase();
-                        const normalizedCatEn = catEn.trim().toLowerCase();
+                    if (!nameAr && !catAr && columns[4] === undefined) return; // blank line
+                    if (!nameAr || !catAr || !Number.isFinite(price) || price < 0) { skipped++; return; }
 
-                        let targetCat = tempCategoriesMap.get(normalizedCatAr) || tempCategoriesMap.get(normalizedCatEn);
-
-                        if (!targetCat) {
-                            targetCat = {
-                                id: `CAT-${Date.now()}-${Math.random()}`,
-                                nameAr: catAr.trim(),
-                                nameEn: (catEn || catAr).trim()
-                            };
-                            addCategory(targetCat);
-                            tempCategoriesMap.set(normalizedCatAr, targetCat);
-                            if (normalizedCatEn) tempCategoriesMap.set(normalizedCatEn, targetCat);
-                        }
-
-                        const existingItem = mergedItemsMap.get(nameAr);
-                        if (existingItem) {
-                            existingItem.variants.push({
-                                id: `VAR-${Date.now()}-${Math.random()}`,
-                                nameAr: optionName || `خيار ${existingItem.variants.length + 1}`,
-                                nameEn: optionName || `Option ${existingItem.variants.length + 1}`,
-                                price: price
-                            });
-                        } else {
-                            const newItem: MenuItem = {
-                                id: `PROD-${Date.now()}-${Math.random()}`,
-                                nameAr,
-                                nameEn: nameEn || nameAr,
-                                categoryId: targetCat.id,
-                                basePrice: price,
-                                cost: 0,
-                                available: true,
-                                image: '',
-                                variants: optionName ? [{
-                                    id: `VAR-${Date.now()}-${Math.random()}`,
-                                    nameAr: optionName,
-                                    nameEn: optionName,
-                                    price: price
-                                }] : [],
-                                addons: [],
-                                recipe: []
-                            };
-                            mergedItemsMap.set(nameAr, newItem);
-                        }
+                    let targetCat = categoryMap.get(key(catAr)) || (catEn ? categoryMap.get(key(catEn)) : undefined);
+                    if (!targetCat) {
+                        targetCat = { id: `CAT-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, nameAr: catAr, nameEn: catEn || catAr };
+                        addCategory(targetCat);
+                        categoryMap.set(key(catAr), targetCat);
+                        if (catEn) categoryMap.set(key(catEn), targetCat);
                     }
+
+                    const variant = optionName
+                        ? { id: `VAR-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, nameAr: optionName, nameEn: optionName, price }
+                        : null;
+                    const current = importedMap.get(key(nameAr));
+                    if (current) {
+                        if (variant) current.variants.push(variant);
+                        else if (!current.variants.length) current.basePrice = price;
+                        return;
+                    }
+                    const previous = existingByName.get(key(nameAr));
+                    importedMap.set(key(nameAr), {
+                        ...(previous ?? { id: `PROD-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, cost: 0, available: true, image: '', addons: [], recipe: [] }),
+                        nameAr,
+                        nameEn: nameEn || previous?.nameEn || nameAr,
+                        categoryId: targetCat.id,
+                        basePrice: price,
+                        variants: variant ? [variant] : [],
+                    } as MenuItem);
                 });
 
-                let importedCount = 0;
-                mergedItemsMap.forEach(item => {
-                    addMenuItem(item);
-                    importedCount++;
+                let added = 0;
+                let updated = 0;
+                importedMap.forEach((item, k) => {
+                    if (existingByName.has(k)) { updateMenuItem(item); updated++; }
+                    else { addMenuItem(item); added++; }
                 });
 
-                addToast(`تم دمج واستيراد ${importedCount} صنف بنجاح`, 'success');
-                setShowImportModal(false);
+                if (added + updated === 0) {
+                    addToast('لم يتم العثور على صفوف صالحة في القالب', 'error');
+                } else {
+                    addToast(`تم استيراد القالب: ${added} صنف جديد، ${updated} محدّث${skipped ? `، وتم تجاهل ${skipped} صف غير مكتمل` : ''}`, 'success');
+                }
             } catch (error) {
-                addToast("حدث خطأ، تأكد من سلامة ملف الإكسيل", "error");
+                addToast("حدث خطأ، تأكد من سلامة ملف القالب", "error");
             } finally {
                 setIsProcessing(false);
+                input.value = '';
             }
         };
         reader.readAsArrayBuffer(file);
@@ -240,9 +236,13 @@ const Menu: React.FC = () => {
                             <List size={18} />
                         </button>
                     </div>
-                    <button onClick={() => setShowImportModal(true)} className="flex items-center gap-2 bg-surface text-secondary border border-cardAccent px-6 py-3.5 rounded-2xl hover:text-textPrimary transition-all font-black text-sm">
-                        <FileSpreadsheet size={20} className="text-accentGreen" /> استيراد ودمج ذكي
+                    <button onClick={handleDownloadTemplate} className="flex items-center gap-2 bg-surface text-secondary border border-cardAccent px-5 py-3.5 rounded-2xl hover:text-textPrimary transition-all font-black text-sm">
+                        <Download size={20} className="text-primary" /> تحميل القالب
                     </button>
+                    <label className={`flex items-center gap-2 bg-surface text-secondary border border-cardAccent px-5 py-3.5 rounded-2xl hover:text-textPrimary transition-all font-black text-sm cursor-pointer ${isProcessing ? 'pointer-events-none opacity-50' : ''}`}>
+                        <FileSpreadsheet size={20} className="text-accentGreen" /> {isProcessing ? 'جاري الاستيراد...' : 'استيراد من القالب'}
+                        <input type="file" accept=".xlsx,.xls,.csv" onChange={handleImportFile} className="hidden" />
+                    </label>
                     <button onClick={handleOpenAdd} className="flex items-center gap-2 bg-primary text-background px-8 py-3.5 rounded-2xl hover:scale-105 transition-all glow-primary font-black text-sm shadow-xl">
                         <Plus size={20} /> {t('addItem')}
                     </button>
@@ -340,89 +340,6 @@ const Menu: React.FC = () => {
                             })}
                         </tbody>
                     </table>
-                </div>
-            )}
-
-            {/* Import Modal */}
-            {showImportModal && (
-                <div className="fixed inset-0 z-[150] flex items-center justify-center bg-background/80 backdrop-blur-md p-4 overflow-y-auto">
-                    <div className="bg-surface rounded-[40px] border border-cardAccent w-full max-w-5xl shadow-2xl p-6 md:p-10 my-8 animate-in zoom-in duration-300">
-                        <div className="flex justify-between items-center mb-8">
-                            <h3 className="text-2xl font-black text-textPrimary flex items-center gap-3"><UploadCloud className="text-primary" /> الاستيراد والدمج الذكي</h3>
-                            <button onClick={() => setShowImportModal(false)} className="text-secondary hover:text-textPrimary transition-colors" disabled={isProcessing}><XCircle size={32} /></button>
-                        </div>
-
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                            {/* Left Side: AI Converter Guide */}
-                            <div className="bg-primary/5 p-8 rounded-[40px] border border-primary/20 space-y-6">
-                                <div className="flex items-center gap-3 mb-2">
-                                    <Sparkles className="text-primary animate-pulse" size={28} />
-                                    <h4 className="text-xl font-black text-textPrimary">محول المنيو بالذكاء الاصطناعي</h4>
-                                </div>
-                                <p className="text-sm text-secondary font-bold leading-relaxed">حوّل صورة منيو مطعمك الورقية إلى ملف إكسيل جاهز للاستيراد في ثوانٍ معدودة باتباع هذه الخطوات:</p>
-
-                                <div className="space-y-4 pt-4">
-                                    <div className="flex gap-4">
-                                        <div className="w-8 h-8 rounded-full bg-primary text-background flex items-center justify-center font-black shrink-0">1</div>
-                                        <div>
-                                            <p className="font-black text-textPrimary text-sm">تحميل قالب الدمج</p>
-                                            <button onClick={handleDownloadTemplate} className="mt-2 flex items-center gap-2 text-primary hover:underline font-bold text-xs"><Download size={14} /> اضغط هنا لتحميل القالب الفارغ</button>
-                                        </div>
-                                    </div>
-                                    <div className="flex gap-4">
-                                        <div className="w-8 h-8 rounded-full bg-primary text-background flex items-center justify-center font-black shrink-0">2</div>
-                                        <div>
-                                            <p className="font-black text-textPrimary text-sm">رفع المنيو للقالب المثالي</p>
-                                            <p className="text-[10px] text-secondary mt-1">ادخل للرابط، ارفع (صورة المنيو) و (قالب الدمج) معاً</p>
-                                            <a href="https://ai.studio/apps/drive/1kJDFfJQCG0NuUFHyZ-k1d23KB9LjMm1m?fullscreenApplet=true" target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-2 bg-primary text-background px-4 py-2 rounded-xl font-black text-[10px] hover:opacity-90 transition-all shadow-lg glow-primary">
-                                                فتح محول الذكاء الاصطناعي <ExternalLink size={12} />
-                                            </a>
-                                        </div>
-                                    </div>
-                                    <div className="flex gap-4">
-                                        <div className="w-8 h-8 rounded-full bg-primary text-background flex items-center justify-center font-black shrink-0">3</div>
-                                        <div>
-                                            <p className="font-black text-textPrimary text-sm">توليد وتحميل الملف</p>
-                                            <p className="text-[10px] text-secondary mt-1">اضغط على زرار (توليد الملف) في الموقع الخارجي وحمّل النتيجة</p>
-                                        </div>
-                                    </div>
-                                    <div className="flex gap-4">
-                                        <div className="w-8 h-8 rounded-full bg-primary text-background flex items-center justify-center font-black shrink-0">4</div>
-                                        <div>
-                                            <p className="font-black text-textPrimary text-sm">الرفع النهائي هنا</p>
-                                            <p className="text-[10px] text-secondary mt-1">استخدم زر الرفع على اليسار لرفع الملف الذي تم توليده</p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* Right Side: File Upload Area */}
-                            <div className="flex flex-col justify-center space-y-6">
-                                <div className={`relative group ${isProcessing ? 'pointer-events-none opacity-50' : ''}`}>
-                                    <input
-                                        type="file"
-                                        accept=".xlsx, .xls, .csv"
-                                        onChange={handleImportFile}
-                                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                                    />
-                                    <div className="border-2 border-dashed border-cardAccent rounded-[40px] p-16 flex flex-col items-center justify-center group-hover:border-primary/50 transition-all bg-background/40">
-                                        {isProcessing ? (
-                                            <div className="w-16 h-16 border-4 border-primary border-t-transparent rounded-full animate-spin mb-6" />
-                                        ) : (
-                                            <FileSpreadsheet size={64} className="text-secondary opacity-30 mb-6 group-hover:scale-110 group-hover:text-primary transition-all" />
-                                        )}
-                                        <p className="font-black text-textPrimary text-lg">{isProcessing ? 'جاري التحليل والدمج...' : 'ارفع ملف الإكسيل المولد هنا'}</p>
-                                        <p className="text-xs text-secondary mt-3">سيتم دمج الأصناف والأقسام المتكررة آلياً</p>
-                                    </div>
-                                </div>
-
-                                <div className="flex items-center gap-3 p-5 bg-accentGreen/5 rounded-[24px] border border-accentGreen/20">
-                                    <CheckCircle2 size={24} className="text-accentGreen shrink-0" />
-                                    <p className="text-xs text-accentGreen font-bold leading-relaxed">نظام الدمج الذكي يقوم بتوحيد الأقسام المتكررة وتحويل الأسعار المختلفة لنفس المنتج إلى (أحجام/خيارات) تلقائياً.</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
                 </div>
             )}
 

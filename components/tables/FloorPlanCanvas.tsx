@@ -241,25 +241,61 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
   onCanvasClick,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
+  const [availW, setAvailW] = useState(0);
+  // null = fit the whole floor to the screen; a number = the user's own zoom.
+  const [zoom, setZoom] = useState<number | null>(null);
 
   const canvasW = floor.width || 1000;
   const canvasH = floor.height || 640;
 
+  // Tables placed outside the floor's own size (old data, resized floor) used to be cut off. The visible area grows to include them.
+  const extent = useMemo(() => {
+    let w = canvasW;
+    let h = canvasH;
+    tables.forEach((t, idx) => {
+      const auto = getAutoPosition(idx, canvasW);
+      const shape = t.shape || 'rect';
+      const tw = t.width || (shape === 'round' || shape === 'square' ? 110 : 130);
+      const th = t.height || (shape === 'round' || shape === 'square' ? 110 : 96);
+      w = Math.max(w, (t.x != null ? t.x : auto.x) + tw + 24);
+      h = Math.max(h, (t.y != null ? t.y : auto.y) + th + 24);
+    });
+    return { w, h };
+  }, [tables, canvasW, canvasH]);
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const update = () => {
-      const availW = el.clientWidth;
-      if (availW > 0) {
-        setScale(Math.min(1.15, Math.max(0.45, availW / canvasW)));
-      }
-    };
+    const update = () => setAvailW(el.clientWidth);
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [canvasW]);
+  }, []);
+
+  const fitScale = availW > 0 ? Math.min(1.15, Math.max(0.2, (availW - 24) / extent.w)) : 1;
+  const scale = zoom ?? fitScale;
+  const zoomBy = (factor: number) => setZoom(Math.min(2, Math.max(0.2, +(scale * factor).toFixed(3))));
+
+  // Drag the empty floor to move around (mouse/pen); touch screens scroll natively.
+  const panRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const [panning, setPanning] = useState(false);
+  const onPanDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (editMode || e.pointerType === 'touch' || e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button, [data-table-card]')) return;
+    const el = containerRef.current;
+    if (!el) return;
+    panRef.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
+    setPanning(true);
+  };
+  const onPanMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const p = panRef.current;
+    const el = containerRef.current;
+    if (!p || !el) return;
+    el.scrollLeft = p.left - (e.clientX - p.x);
+    el.scrollTop = p.top - (e.clientY - p.y);
+  };
+  const onPanEnd = () => { panRef.current = null; setPanning(false); };
 
   const snap = (v: number) => (snapToGrid ? Math.round(v / gridSize) * gridSize : Math.round(v));
 
@@ -347,15 +383,29 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
   }, [floor.zones, areaFilter]);
 
   return (
+    <div className="relative min-w-0">
+      <div className="absolute top-3 end-3 z-20 flex items-center gap-1 rounded-2xl border border-cardAccent bg-surface/95 p-1 shadow-lg" dir="ltr">
+        <button type="button" onClick={() => zoomBy(1 / 1.2)} aria-label={ar ? 'تصغير' : 'Zoom out'} className="h-9 w-9 rounded-xl text-lg font-black text-textPrimary hover:bg-background">−</button>
+        <button type="button" onClick={() => setZoom(null)} aria-label={ar ? 'ملاءمة الشاشة' : 'Fit to screen'} className="h-9 min-w-[56px] rounded-xl px-2 text-xs font-black text-textPrimary hover:bg-background">
+          {zoom === null ? (ar ? 'ملاءمة' : 'Fit') : `${Math.round(scale * 100)}%`}
+        </button>
+        <button type="button" onClick={() => zoomBy(1.2)} aria-label={ar ? 'تكبير' : 'Zoom in'} className="h-9 w-9 rounded-xl text-lg font-black text-textPrimary hover:bg-background">+</button>
+      </div>
     <div
       ref={containerRef}
-      className="w-full overflow-x-auto custom-scrollbar rounded-[28px] border border-cardAccent bg-background/80 p-3 shadow-inner"
+      onPointerDown={onPanDown}
+      onPointerMove={onPanMove}
+      onPointerUp={onPanEnd}
+      onPointerLeave={onPanEnd}
+      className={`w-full overflow-auto custom-scrollbar rounded-[28px] border border-cardAccent bg-background/80 p-3 shadow-inner max-h-[75vh] ${!editMode ? (panning ? 'cursor-grabbing' : 'cursor-grab') : ''}`}
+      style={{ touchAction: editMode ? 'none' : 'pan-x pan-y pinch-zoom' }}
     >
       <div
-        className="relative mx-auto select-none"
+        className="relative select-none"
         style={{
-          width: canvasW * scale,
-          height: canvasH * scale,
+          width: extent.w * scale,
+          height: extent.h * scale,
+          margin: extent.w * scale < availW - 24 ? '0 auto' : undefined,
         }}
       >
         <div
@@ -368,8 +418,8 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
           }}
           className="relative origin-top-left rounded-[22px] border border-cardAccent overflow-hidden shadow-2xl"
           style={{
-            width: canvasW,
-            height: canvasH,
+            width: extent.w,
+            height: extent.h,
             transform: `scale(${scale})`,
             backgroundColor: floor.bgColor || undefined,
             backgroundImage: editMode
@@ -499,6 +549,7 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
                     onSelectTable?.(table);
                   }
                 }}
+                data-table-card
                 onClick={e => {
                   e.stopPropagation();
                   if (dragRef.current?.moved) return;
@@ -640,6 +691,7 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
           )}
         </div>
       </div>
+    </div>
     </div>
   );
 };
