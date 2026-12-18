@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { FeaturesProvider, useFeatures } from './context/FeaturesContext';
 import { useLanguage } from './context/LanguageContext';
+import { usePermissions } from './security/usePermissions';
 import { PAGES } from './core/modules.mjs';
 import { ToastContainer } from './components/ui/ToastContainer';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
@@ -86,20 +87,18 @@ const ProtectedRoute = () => {
 
 /** Opens a screen only if the super admin left its page on and the user's role may see it. */
 const FeaturePage: React.FC<{ pageId: string; children: React.ReactNode }> = ({ pageId, children }) => {
-  const { userRole } = useAuth();
-  const { isOn, canOpen, nav } = useFeatures();
-  const role = userRole === 'cashier' ? 'cashier' : 'admin';
-  if (canOpen(pageId, role)) {
+  const { isOn } = useFeatures();
+  const { canOpen, homePath } = usePermissions();
+  if (canOpen(pageId)) {
     return (
       <Suspense fallback={<div className="p-8 text-center text-secondary font-bold">جاري التحميل...</div>}>
         {children}
       </Suspense>
     );
   }
-  if (pageId === 'dashboard') {
+  if (pageId === 'dashboard' && homePath && homePath !== '/') {
     // Sign-in lands here: send people without a dashboard to the first page they can use.
-    const first = nav(role)[0]?.items[0];
-    if (first) return <Navigate to={first.path} replace />;
+    return <Navigate to={homePath} replace />;
   }
   return isOn(`page:${pageId}`) ? <AccessDenied /> : <FeatureDisabled />;
 };
@@ -107,13 +106,11 @@ const FeaturePage: React.FC<{ pageId: string; children: React.ReactNode }> = ({ 
 /** The cashier screen fills the window; every other page sits inside the sidebar layout. */
 const AppShell = () => {
   const { pathname } = useLocation();
-  const { userRole } = useAuth();
   const { activeShift } = useData();
-  const { canOpen } = useFeatures();
-  const role = userRole === 'cashier' ? 'cashier' : 'admin';
-  const warnOnClose = role === 'cashier' && Boolean(activeShift);
+  const { canOpen, ownShiftOnly } = usePermissions();
+  const warnOnClose = ownShiftOnly && Boolean(activeShift);
 
-  // Cashiers should close their shift before closing the tab.
+  // Staff with ownShiftOnly should close their shift before closing the tab.
   useEffect(() => {
     if (!warnOnClose) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -124,7 +121,7 @@ const AppShell = () => {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [warnOnClose]);
 
-  return pathname === '/pos' && canOpen('pos', role) ? <Outlet /> : <Layout />;
+  return pathname === '/pos' && canOpen('pos') ? <Outlet /> : <Layout />;
 };
 
 class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {

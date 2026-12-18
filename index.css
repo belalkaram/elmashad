@@ -297,3 +297,10 @@ select:focus-visible {
   color: var(--color-primary);
   border: 1px solid rgba(var(--color-primary-rgb), 0.2);
 }
+
+/* Prevent Tailwind space-y-* from pushing fixed modal overlays down from top: 0 */
+.fixed.inset-0,
+[class*="space-y-"] > .fixed {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}

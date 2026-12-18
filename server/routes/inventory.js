@@ -19,7 +19,7 @@ const toClient = (r, isCashier = false) => {
 router.get('/', async (req, res, next) => {
   try {
     await ensureD4Schema();
-    const isCashier = req.user?.role === 'cashier';
+    const isCashier = req.user?.role === 'cashier' || Boolean(req.user?.hideCosts);
     const { rows } = await query('SELECT * FROM inventory_items ORDER BY name_ar');
     res.json(rows.map(r => toClient(r, isCashier)));
   } catch (e) { next(e); }

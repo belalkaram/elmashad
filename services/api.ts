@@ -5,6 +5,7 @@ import {
   GamingDevice, GamingSession, CustomerOrder
 } from '../types';
 import type { StoreConfig } from '../core/modules.mjs';
+import type { CatalogResource, PermissionSet, RoleDefinition } from '../core/permissions.mjs';
 
 const BASE = '/api';
 
@@ -78,8 +79,26 @@ export interface AuthUser {
   id: string;
   username: string;
   name: string;
-  role: 'admin' | 'cashier';
+  role: string;
+  roleNameAr?: string;
+  roleNameEn?: string;
+  homePath?: string;
   employeeId?: string | null;
+  permissions?: PermissionSet;
+  hideCosts?: boolean;
+  ownShiftOnly?: boolean;
+  isCustomizedRole?: boolean;
+}
+
+export interface ManagedUserAccount {
+  id: string;
+  username: string;
+  name: string;
+  role: string;
+  employeeId?: string | null;
+  isActive: boolean;
+  locked: boolean;
+  lastLoginAt?: string | null;
 }
 
 export interface SaleRequestPayload {
@@ -155,6 +174,16 @@ export const api = {
 
   auditLogs: {
     list: (limit = 200) => get<AuditLogEntry[]>(`/audit-logs?limit=${limit}`),
+  },
+
+  roles: {
+    list: () => get<{ roles: RoleDefinition[]; catalog: CatalogResource[] }>('/roles'),
+    create: (d: Partial<RoleDefinition>) => post<RoleDefinition>('/roles', d),
+    update: (slug: string, d: Partial<RoleDefinition>) => put<RoleDefinition>(`/roles/${slug}`, d),
+    reset: (slug: string) => post<RoleDefinition>(`/roles/${slug}/reset`, {}),
+    remove: (slug: string) => del<{ ok: boolean }>(`/roles/${slug}`),
+    users: () => get<ManagedUserAccount[]>('/roles/users'),
+    unlockUser: (id: string) => post<{ ok: boolean }>(`/roles/users/${id}/unlock`, {}),
   },
 
   public: {

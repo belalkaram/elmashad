@@ -37,7 +37,8 @@ function isUniqueViolation(err) {
 router.get('/', async (req, res, next) => {
   try {
     await ensureD3Schema();
-    const { rows } = req.user?.role === 'cashier'
+    const ownOnly = req.user?.role === 'cashier' || Boolean(req.user?.ownShiftOnly);
+    const { rows } = ownOnly
       ? await query('SELECT * FROM shifts WHERE user_id=$1 ORDER BY start_time DESC', [req.user.id])
       : await query('SELECT * FROM shifts ORDER BY start_time DESC');
     res.json(rows.map(toClient));
@@ -97,7 +98,7 @@ router.post('/:id/close', async (req, res, next) => {
       if (!shift) {
         throw new HttpError(404, 'NOT_FOUND', 'الوردية غير موجودة');
       }
-      if (shift.user_id !== req.user.id && req.user.role !== 'admin') {
+      if (shift.user_id !== req.user.id && req.user.role !== 'admin' && req.user.role !== 'manager') {
         throw new HttpError(403, 'FORBIDDEN', 'لا يمكنك إغلاق وردية مستخدم آخر');
       }
       if (shift.status === 'closed') {

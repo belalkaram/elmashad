@@ -1,5 +1,6 @@
 const router = require('express').Router();
 const { query } = require('../db');
+const { can } = require('../../core/permissions.mjs');
 
 // GET /api/sync/pull?since=ISO_TIMESTAMP
 // Returns all records updated after the given timestamp
@@ -8,8 +9,12 @@ router.get('/pull', async (req, res, next) => {
     const since = req.query.since || new Date(0).toISOString();
 
     const isCashier = req.user?.role === 'cashier';
+    const hideCosts = isCashier || Boolean(req.user?.hideCosts);
+    const ownOnly = isCashier || Boolean(req.user?.ownShiftOnly);
+    const canView = resId => req.user?.role === 'admin' || Boolean(req.user?.permissions?.superuser) || can(req.user?.permissions, resId, 'view');
+
     let cashierOpenShiftId = null;
-    if (isCashier) {
+    if (ownOnly) {
       const sh = await query("SELECT id FROM shifts WHERE user_id=$1 AND status='open' LIMIT 1", [req.user.id]);
       cashierOpenShiftId = sh.rows[0]?.id || null;
     }
@@ -21,7 +26,7 @@ router.get('/pull', async (req, res, next) => {
     ] = await Promise.all([
       query('SELECT * FROM categories WHERE updated_at > $1', [since]),
       query('SELECT * FROM menu_items WHERE updated_at > $1', [since]),
-      isCashier
+      ownOnly
         ? (cashierOpenShiftId
             ? query('SELECT * FROM orders WHERE updated_at > $1 AND shift_id=$2', [since, cashierOpenShiftId])
             : Promise.resolve({ rows: [] }))
@@ -36,7 +41,7 @@ router.get('/pull', async (req, res, next) => {
       query('SELECT * FROM employees WHERE updated_at > $1', [since]),
       query('SELECT * FROM attendance_records WHERE updated_at > $1', [since]),
       query('SELECT * FROM loans WHERE updated_at > $1', [since]),
-      isCashier
+      ownOnly
         ? query('SELECT * FROM shifts WHERE updated_at > $1 AND user_id=$2', [since, req.user.id])
         : query('SELECT * FROM shifts WHERE updated_at > $1', [since]),
       query('SELECT * FROM tables WHERE updated_at > $1', [since]),
@@ -53,7 +58,7 @@ router.get('/pull', async (req, res, next) => {
           categoryId: r.category_id, image: r.image,
           available: r.available, variants: r.variants, addons: r.addons, recipe: r.recipe
         };
-        if (!isCashier) item.cost = parseFloat(r.cost);
+        if (!hideCosts) item.cost = parseFloat(r.cost);
         return item;
       }),
       orders: orders.rows.map(r => ({
@@ -86,10 +91,10 @@ router.get('/pull', async (req, res, next) => {
           minLevel: parseFloat(r.min_level),
           warehouseQuantities: r.warehouse_quantities
         };
-        if (!isCashier) item.costPerUnit = parseFloat(r.cost_per_unit);
+        if (!hideCosts) item.costPerUnit = parseFloat(r.cost_per_unit);
         return item;
       }),
-      stockMovements: isCashier ? [] : stockMovements.rows.map(r => ({
+      stockMovements: (isCashier || !canView('stock_movements')) ? [] : stockMovements.rows.map(r => ({
         id: r.id, itemId: r.item_id, warehouseId: r.warehouse_id,
         type: r.type, quantity: parseFloat(r.quantity),
         delta: parseFloat(r.delta ?? r.quantity ?? 0),
@@ -100,9 +105,9 @@ router.get('/pull', async (req, res, next) => {
         createdAt: r.created_at,
       })),
       customers: customers.rows.map(r => ({ id: r.id, name: r.name, phone: r.phone, address: r.address, balance: parseFloat(r.balance) })),
-      suppliers: isCashier ? [] : suppliers.rows.map(r => ({ id: r.id, name: r.name, phone: r.phone, address: r.address, companyName: r.company_name, balance: parseFloat(r.balance) })),
-      purchases: isCashier ? [] : purchases.rows,
-      treasury: isCashier ? [] : treasury.rows.map(r => ({
+      suppliers: (isCashier || !canView('suppliers')) ? [] : suppliers.rows.map(r => ({ id: r.id, name: r.name, phone: r.phone, address: r.address, companyName: r.company_name, balance: parseFloat(r.balance) })),
+      purchases: (isCashier || !canView('purchases')) ? [] : purchases.rows,
+      treasury: (isCashier || !canView('treasury')) ? [] : treasury.rows.map(r => ({
         id: r.id, type: r.type, category: r.category, amount: parseFloat(r.amount),
         date: r.date, description: r.description, referenceId: r.reference_id, performedBy: r.performed_by,
         account: r.account || 'cash',
@@ -112,18 +117,18 @@ router.get('/pull', async (req, res, next) => {
         isLegacy: Boolean(r.is_legacy),
         createdAt: r.created_at,
       })),
-      employees: isCashier ? [] : employees.rows.map(r => ({
+      employees: (isCashier || !canView('employees')) ? [] : employees.rows.map(r => ({
         id: r.id, nameAr: r.name_ar, nameEn: r.name_en, role: r.role,
         baseSalary: parseFloat(r.base_salary), penaltyDays: r.penalty_days, absenceDays: r.absence_days,
         bonuses: parseFloat(r.bonuses), insurance: parseFloat(r.insurance), status: r.status,
         joinDate: r.join_date, leftDate: r.left_date, shiftStart: r.shift_start, shiftEnd: r.shift_end,
         phone: r.phone, username: r.username
       })),
-      attendance: isCashier ? [] : attendance.rows.map(r => ({
+      attendance: (isCashier || !canView('employees')) ? [] : attendance.rows.map(r => ({
         id: r.id, employeeId: r.employee_id, date: r.date, checkIn: r.check_in,
         checkOut: r.check_out, hoursWorked: parseFloat(r.hours_worked), status: r.status
       })),
-      loans: isCashier ? [] : loans.rows.map(r => ({ id: r.id, employeeId: r.employee_id, amount: parseFloat(r.amount), date: r.date, note: r.note })),
+      loans: (isCashier || !canView('employees')) ? [] : loans.rows.map(r => ({ id: r.id, employeeId: r.employee_id, amount: parseFloat(r.amount), date: r.date, note: r.note })),
       shifts: shifts.rows.map(r => ({
         id: r.id, userId: r.user_id, userName: r.user_name, startTime: r.start_time, endTime: r.end_time,
         startBalance: parseFloat(r.start_balance), endBalance: r.end_balance ? parseFloat(r.end_balance) : undefined,

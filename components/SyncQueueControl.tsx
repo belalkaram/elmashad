@@ -44,7 +44,7 @@ export const SyncQueueControl: React.FC<SyncQueueControlProps> = ({ compact = fa
         type="button"
         onClick={() => setShowModal(true)}
         title={ar ? 'حالة المزامنة وطابور الأوفلاين' : 'Sync status & offline queue'}
-        className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-black transition-colors shrink-0 ${
+        className={`h-10 flex items-center gap-2 px-3 rounded-xl border text-xs font-black transition-colors shrink-0 ${
           hasIssues
             ? 'bg-red-500/15 border-red-500 text-red-500 hover:bg-red-500/25 animate-pulse'
             : !syncStatus.online
@@ -55,13 +55,13 @@ export const SyncQueueControl: React.FC<SyncQueueControlProps> = ({ compact = fa
         }`}
       >
         {hasIssues ? (
-          <AlertTriangle size={14} />
+          <AlertTriangle size={19} />
         ) : !syncStatus.online ? (
-          <WifiOff size={14} />
+          <WifiOff size={19} />
         ) : syncStatus.syncing ? (
-          <RefreshCw size={14} className="animate-spin" />
+          <RefreshCw size={19} className="animate-spin" />
         ) : (
-          <Wifi size={14} />
+          <Wifi size={19} />
         )}
 
         {hasIssues ? (

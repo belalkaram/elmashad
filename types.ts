@@ -1,7 +1,17 @@
 
 export type Language = 'en' | 'ar';
 
-export type UserRole = 'admin' | 'manager' | 'cashier' | 'accountant' | 'chef';
+export type UserRole =
+  | 'admin'
+  | 'manager'
+  | 'accountant'
+  | 'cashier'
+  | 'chef'
+  | 'waiter'
+  | 'barista'
+  | 'inventory_manager'
+  | 'purchasing_officer'
+  | (string & {});
 
 export interface User {
   id: string;

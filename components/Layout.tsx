@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LogOut, Menu as MenuIcon, X, PanelLeftClose, PanelLeft, Search, Sun, Moon, KeyRound
+  LogOut, Menu as MenuIcon, X, PanelLeftClose, PanelLeft, Search, Sun, Moon, KeyRound, ShieldCheck
 } from 'lucide-react';
 import { api } from '../services/api';
 import { notify } from '../store/toastStore';
@@ -10,7 +10,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { useFeatures } from '../context/FeaturesContext';
+import { usePermissions } from '../security/usePermissions';
 import { moduleIcon } from './moduleIcons';
 import { Button, Input } from './ui/Atoms';
 import { Modal } from './ui/Modal';
@@ -124,14 +124,14 @@ const CollapsibleMenuItem = ({ menu, isCollapsed, language, onNavigate, expanded
       {!menu.subItems && (
         <button
           onClick={handleClick}
-          className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 group relative
+          className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all duration-200 group relative
             ${isActive ? 'bg-primary/10 text-primary' : 'text-secondary hover:text-textPrimary hover:bg-cardAccent'}
             ${isCollapsed ? 'justify-center px-0' : ''}`}
           title={isCollapsed ? (language === 'ar' ? menu.labelAr : menu.labelEn) : ''}
         >
-          <menu.icon size={19} className="transition-transform group-hover:scale-110 shrink-0" />
+          <menu.icon size={21} className="transition-transform group-hover:scale-110 shrink-0" />
           {!isCollapsed && (
-            <span className="font-bold text-sm whitespace-nowrap flex-1 text-right">
+            <span className="font-bold text-[14px] whitespace-nowrap flex-1 text-right">
               {language === 'ar' ? menu.labelAr : menu.labelEn}
             </span>
           )}
@@ -143,7 +143,7 @@ const CollapsibleMenuItem = ({ menu, isCollapsed, language, onNavigate, expanded
 
       {menu.subItems && !isCollapsed && (
         <>
-          <div className="text-[10px] font-black text-secondary/50 uppercase px-4 py-2 mt-1">
+          <div className="text-[11px] font-black text-secondary/60 uppercase px-4 py-2 mt-1">
             {language === 'ar' ? menu.labelAr : menu.labelEn}
           </div>
           <div className="space-y-0.5">
@@ -154,11 +154,11 @@ const CollapsibleMenuItem = ({ menu, isCollapsed, language, onNavigate, expanded
                   key={sub.path}
                   to={sub.path}
                   onClick={onNavigate}
-                  className={`flex items-center gap-2.5 px-4 py-2 rounded-lg transition-all text-sm mx-3 relative
+                  className={`min-h-[40px] flex items-center gap-3 px-4 py-2 rounded-xl transition-all text-[13px] mx-2 relative
                     ${isSubActive ? 'bg-primary/10 text-primary font-bold' : 'text-secondary hover:text-textPrimary hover:bg-cardAccent'}`}
                 >
-                  <sub.icon size={14} className="shrink-0" />
-                  <span className="whitespace-nowrap text-[12px] flex-1 text-right">{language === 'ar' ? sub.labelAr : sub.labelEn}</span>
+                  <sub.icon size={18} className="shrink-0" />
+                  <span className="whitespace-nowrap flex-1 text-right">{language === 'ar' ? sub.labelAr : sub.labelEn}</span>
                   {isSubActive && (
                     <div className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-primary rounded-l-full" />
                   )}
@@ -175,11 +175,11 @@ const CollapsibleMenuItem = ({ menu, isCollapsed, language, onNavigate, expanded
             navigate(menu.subItems![0].path);
             onNavigate();
           }}
-          className={`w-full flex items-center justify-center px-0 py-3 rounded-xl transition-all duration-200 group
+          className={`w-full min-h-[44px] flex items-center justify-center px-0 py-2.5 rounded-xl transition-all duration-200 group
             ${isActive ? 'bg-primary/10 text-primary' : 'text-secondary hover:text-textPrimary hover:bg-cardAccent'}`}
           title={language === 'ar' ? menu.labelAr : menu.labelEn}
         >
-          <menu.icon size={19} className="transition-transform group-hover:scale-110 shrink-0" />
+          <menu.icon size={21} className="transition-transform group-hover:scale-110 shrink-0" />
         </button>
       )}
     </div>
@@ -189,9 +189,9 @@ const CollapsibleMenuItem = ({ menu, isCollapsed, language, onNavigate, expanded
 const Layout: React.FC = () => {
   const { language, setLanguage } = useLanguage();
   const { settings, activeShift, closeShift } = useData();
-  const { logout, user, userRole } = useAuth();
+  const { logout, user } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const { nav } = useFeatures();
+  const { navGroups, roleLabelAr, roleLabelEn, ownShiftOnly } = usePermissions();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -208,16 +208,14 @@ const Layout: React.FC = () => {
   const [passForm, setPassForm] = useState({ current: '', next: '', confirm: '' });
   const [passBusy, setPassBusy] = useState(false);
 
-  const effectiveRole = (userRole === 'admin' || userRole === 'manager') ? 'admin' : 'cashier';
-  // Built from core/modules.mjs plus whatever the super admin switched off, renamed or moved.
-  const visibleMenuGroups = useMemo<MenuGroup[]>(() => nav(effectiveRole).map(group => ({
+  const visibleMenuGroups = useMemo<MenuGroup[]>(() => navGroups.map(group => ({
     id: group.id,
     labelAr: group.id === 'main' ? undefined : group.labelAr,
     labelEn: group.id === 'main' ? undefined : group.labelEn,
     items: group.items.map(page => ({
       id: page.id, path: page.path, labelAr: page.labelAr, labelEn: page.labelEn, icon: moduleIcon(page.icon),
     })),
-  })), [nav, effectiveRole]);
+  })), [navGroups]);
 
   const visibleMenuStructure = useMemo(() => visibleMenuGroups.flatMap(g => g.items), [visibleMenuGroups]);
 
@@ -250,13 +248,10 @@ const Layout: React.FC = () => {
     return language === 'ar' ? 'لوحة التحكم' : 'Dashboard';
   };
 
-  const roleLabel = {
-    admin: { ar: 'مدير النظام', en: 'Admin' },
-    cashier: { ar: 'كاشير', en: 'Cashier' },
-  }[effectiveRole] || { ar: 'موظف', en: 'Employee' };
+  const roleLabel = { ar: roleLabelAr, en: roleLabelEn };
 
   const handleLogoutClick = () => {
-    if (effectiveRole === 'cashier' && activeShift) {
+    if (ownShiftOnly && activeShift) {
       setClosingBalance('');
       setCloseShiftError('');
       setShowCloseShiftModal(true);
@@ -303,25 +298,25 @@ const Layout: React.FC = () => {
         aria-hidden={!isSidebarOpen && window.innerWidth < 768}
         className={`dark-chrome fixed inset-y-0 right-0 z-50 bg-surface border-l border-cardAccent flex flex-col shadow-2xl transition-all duration-300 md:static md:translate-x-0
           ${isSidebarOpen ? 'translate-x-0' : 'translate-x-full'}`}
-        style={{ width: isCollapsed ? '5rem' : '16rem', minWidth: isCollapsed ? '5rem' : '16rem' }}
+        style={{ width: isCollapsed ? '5.25rem' : '16.5rem', minWidth: isCollapsed ? '5.25rem' : '16.5rem' }}
         role="navigation"
       >
         {/* Sidebar Header */}
         <div className={`h-16 flex items-center border-b border-cardAccent shrink-0 ${isCollapsed ? 'justify-center' : 'justify-between px-4'}`}>
-          <div className="flex items-center gap-2.5">
-            <img src="/terrea-logo.jpg" alt="Terrèa" className="w-10 h-10 rounded-xl object-cover border border-cardAccent shadow-md shrink-0" />
+          <div className="flex items-center gap-3">
+            <img src="/terrea-logo.jpg" alt="Terrèa" className="w-11 h-11 rounded-xl object-cover border border-cardAccent shadow-md shrink-0" />
             {!isCollapsed && (
               <div className="min-w-0">
-                <h1 className="font-black text-xs text-textPrimary truncate max-w-[120px]">
+                <h1 className="font-black text-sm text-textPrimary truncate max-w-[130px]">
                   {language === 'ar' ? settings.restaurantNameAr : settings.restaurantNameEn}
                 </h1>
-                <p className="text-[8px] text-secondary font-bold uppercase tracking-widest">Terrèa POS</p>
+                <p className="text-[10px] text-secondary font-bold uppercase tracking-widest">Terrèa POS</p>
               </div>
             )}
           </div>
           {!isCollapsed && (
-            <button className="md:hidden text-secondary" onClick={() => setIsSidebarOpen(false)}>
-              <X size={18} />
+            <button className="md:hidden p-1.5 text-secondary hover:text-textPrimary" onClick={() => setIsSidebarOpen(false)}>
+              <X size={20} />
             </button>
           )}
         </div>
@@ -361,13 +356,13 @@ const Layout: React.FC = () => {
         <div className={`p-3 border-t border-cardAccent space-y-2 ${isCollapsed ? 'flex flex-col items-center space-y-2' : ''}`}>
           <button onClick={() => setShowPassModal(true)}
             title={language === 'ar' ? 'تغيير كلمة المرور' : 'Change Password'}
-            className={`flex items-center justify-center gap-2 px-3 py-2 w-full bg-background text-secondary hover:text-primary rounded-xl transition-all text-xs font-black border border-cardAccent ${isCollapsed ? 'px-0 w-10 h-10' : ''}`}>
-            <KeyRound size={14} />
+            className={`h-11 flex items-center justify-center gap-2.5 px-3 w-full bg-background text-secondary hover:text-primary rounded-xl transition-all text-sm font-black border border-cardAccent ${isCollapsed ? 'px-0 w-11 h-11' : ''}`}>
+            <KeyRound size={19} className="shrink-0" />
             {!isCollapsed && <span>{language === 'ar' ? 'تغيير كلمة المرور' : 'Change Password'}</span>}
           </button>
           <button onClick={handleLogoutClick}
-            className={`flex items-center justify-center gap-2 px-3 py-2.5 w-full bg-background text-red-400 hover:bg-red-500/10 rounded-xl transition-all text-sm font-black border border-cardAccent ${isCollapsed ? 'px-0 w-10 h-10' : ''}`}>
-            <LogOut size={16} />
+            className={`h-11 flex items-center justify-center gap-2.5 px-3 w-full bg-background text-red-500 hover:bg-red-500/10 rounded-xl transition-all text-sm font-black border border-cardAccent ${isCollapsed ? 'px-0 w-11 h-11' : ''}`}>
+            <LogOut size={19} className="shrink-0" />
             {!isCollapsed && <span>{language === 'ar' ? 'تسجيل الخروج' : 'Sign Out'}</span>}
           </button>
         </div>
@@ -376,37 +371,41 @@ const Layout: React.FC = () => {
       {/* Main Content */}
       <div className="flex-1 flex flex-col h-screen overflow-hidden">
         {/* Top Header */}
-        <header className="h-14 flex items-center justify-between px-3 sm:px-4 bg-surface dark-chrome z-30 shrink-0 border-b border-cardAccent">
-          <div className="flex items-center gap-2.5 flex-1">
-            <button className="md:hidden p-2 text-textPrimary bg-background rounded-lg border border-cardAccent" onClick={() => setIsSidebarOpen(true)}>
+        <header className="h-16 flex items-center justify-between px-4 sm:px-6 bg-surface dark-chrome z-30 shrink-0 border-b border-cardAccent">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
+            <button className="md:hidden h-10 w-10 flex items-center justify-center text-textPrimary bg-background rounded-xl border border-cardAccent shrink-0" onClick={() => setIsSidebarOpen(true)}>
               <MenuIcon size={20} />
             </button>
             <button onClick={() => setIsCollapsed(!isCollapsed)}
-              className="hidden md:flex p-1.5 text-secondary bg-background rounded-lg border border-cardAccent hover:text-primary transition-colors">
-              {isCollapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
+              className="hidden md:flex h-10 w-10 items-center justify-center text-secondary bg-background rounded-xl border border-cardAccent hover:text-primary transition-colors shrink-0">
+              {isCollapsed ? <PanelLeft size={20} /> : <PanelLeftClose size={20} />}
             </button>
-            <h2 className="text-base sm:text-lg font-black text-textPrimary truncate max-w-[160px] sm:max-w-[400px] md:max-w-none" aria-live="polite">{getPageTitle()}</h2>
+            <h2 className="text-lg sm:text-xl font-black text-textPrimary truncate max-w-[160px] sm:max-w-[400px] md:max-w-none" aria-live="polite">{getPageTitle()}</h2>
             <button onClick={() => setIsCommandOpen(true)}
-              className="hidden lg:flex items-center gap-2 px-2.5 py-1.5 bg-background border border-cardAccent rounded-lg text-secondary hover:text-textPrimary transition-all">
-              <Search size={12} />
-              <span className="text-[9px] font-black uppercase">Ctrl+K</span>
+              className="hidden lg:flex h-10 items-center gap-2.5 px-3.5 bg-background border border-cardAccent rounded-xl text-secondary hover:text-textPrimary transition-all shrink-0">
+              <Search size={18} />
+              <span className="text-xs font-black uppercase">Ctrl+K</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <div className="hidden xl:flex h-10 items-center gap-2 px-3.5 bg-background rounded-xl border border-cardAccent text-xs font-black text-primary whitespace-nowrap">
+              <ShieldCheck size={18} />
+              <span>{language === 'ar' ? roleLabel.ar : roleLabel.en}</span>
+            </div>
             <SyncQueueControl compact />
-            <button onClick={toggleTheme} className="p-2 rounded-lg bg-background text-secondary hover:text-primary transition-colors border border-cardAccent">
-              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+            <button onClick={toggleTheme} className="h-10 w-10 flex items-center justify-center rounded-xl bg-background text-secondary hover:text-primary transition-colors border border-cardAccent shrink-0">
+              {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
             </button>
-            <button onClick={() => setLanguage(language === 'en' ? 'ar' : 'en')} className="p-2 rounded-lg bg-background text-secondary hover:text-primary transition-colors border border-cardAccent">
-              <span className="text-[9px] font-bold uppercase">{language === 'en' ? 'AR' : 'EN'}</span>
+            <button onClick={() => setLanguage(language === 'en' ? 'ar' : 'en')} className="h-10 min-w-[40px] px-2.5 flex items-center justify-center rounded-xl bg-background text-secondary hover:text-primary transition-colors border border-cardAccent shrink-0">
+              <span className="text-xs font-black uppercase">{language === 'en' ? 'AR' : 'EN'}</span>
             </button>
-            <div className="flex items-center gap-2 bg-background px-2.5 py-1.5 rounded-lg border border-cardAccent">
+            <div className="h-10 flex items-center gap-2.5 bg-background px-3 rounded-xl border border-cardAccent shrink-0">
               <div className="hidden sm:block text-right">
-                <p className="text-[11px] font-black text-textPrimary leading-tight">{user || 'Admin'}</p>
-                <p className="text-[9px] text-secondary font-bold">{language === 'ar' ? roleLabel.ar : roleLabel.en}</p>
+                <p className="text-xs font-black text-textPrimary leading-tight">{user || 'Admin'}</p>
+                <p className="text-[10px] text-secondary font-bold leading-tight">{language === 'ar' ? roleLabel.ar : roleLabel.en}</p>
               </div>
-              <div className="w-7 h-7 rounded-lg bg-primary/20 flex items-center justify-center text-primary font-black border border-primary/20 shrink-0 text-xs">
+              <div className="w-8 h-8 rounded-lg bg-primary/15 flex items-center justify-center text-primary font-black border border-primary/20 shrink-0 text-sm">
                 {user ? user.charAt(0).toUpperCase() : 'A'}
               </div>
             </div>

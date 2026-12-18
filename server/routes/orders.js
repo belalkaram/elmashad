@@ -53,7 +53,8 @@ const toClient = (r, isCashier = false) => {
 router.get('/', async (req, res, next) => {
   try {
     await ensureD3Schema();
-    const isCashier = req.user?.role === 'cashier';
+    const isCashier = req.user?.role === 'cashier' || Boolean(req.user?.ownShiftOnly);
+    const hideCosts = req.user?.role === 'cashier' || Boolean(req.user?.hideCosts);
     const days = req.query.days ? Math.max(1, Math.min(3650, Number(req.query.days) || 0)) : 0;
     const limit = req.query.limit ? Math.max(1, Math.min(5000, Number(req.query.limit) || 0)) : 0;
     const offset = req.query.offset ? Math.max(0, Number(req.query.offset) || 0) : 0;
@@ -86,7 +87,7 @@ router.get('/', async (req, res, next) => {
     }
 
     const { rows } = await query(sql, params);
-    res.json(rows.map(r => toClient(r, isCashier)));
+    res.json(rows.map(r => toClient(r, hideCosts)));
   } catch (e) { next(e); }
 });
 
@@ -100,7 +101,7 @@ router.put('/:id/kitchen-status', async (req, res, next) => {
     }
     await query('UPDATE orders SET kitchen_status=$2, updated_at=NOW() WHERE id=$1', [req.params.id, kitchenStatus]);
     const { rows: updated } = await query('SELECT * FROM orders WHERE id=$1', [req.params.id]);
-    res.json(toClient(updated[0], req.user?.role === 'cashier'));
+    res.json(toClient(updated[0], req.user?.role === 'cashier' || Boolean(req.user?.hideCosts)));
   } catch (e) { next(e); }
 });
 

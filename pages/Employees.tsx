@@ -1,8 +1,10 @@
 import { notify } from '../store/toastStore';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
+import { api } from '../services/api';
+import { SYSTEM_ROLES } from '../core/permissions.mjs';
 import {
   UserPlus, Clock, XCircle, Edit3, Trash2, Wallet, Plus,
   CalendarPlus, FileText, Phone, Eye, ShieldCheck,
@@ -13,14 +15,17 @@ import { Employee, Loan, AttendanceRecord, UserRole } from '../types';
 
 type Tab = 'list' | 'attendance' | 'loans' | 'payroll';
 
-// Role definitions with Arabic and English labels
-const EMPLOYEE_ROLES = [
-  { value: 'admin', labelAr: 'مدير النظام', labelEn: 'Admin', icon: ShieldAlert, color: '#EA5455' },
-  { value: 'manager', labelAr: 'مدير', labelEn: 'Manager', icon: Shield, color: '#2F5D3A' },
-  { value: 'accountant', labelAr: 'محاسب', labelEn: 'Accountant', icon: FileText, color: '#374151' },
-  { value: 'cashier', labelAr: 'كاشير', labelEn: 'Cashier', icon: Wallet, color: '#28C76F' },
-  { value: 'chef', labelAr: 'شيف', labelEn: 'Chef', icon: UserIcon, color: '#7367F0' },
-];
+const ROLE_META: Record<string, { icon: any; color: string }> = {
+  admin: { icon: ShieldAlert, color: '#EA5455' },
+  manager: { icon: Shield, color: '#2F6B3F' },
+  accountant: { icon: FileText, color: '#374151' },
+  cashier: { icon: Wallet, color: '#28C76F' },
+  chef: { icon: UserIcon, color: '#7367F0' },
+  waiter: { icon: UserIcon, color: '#B86327' },
+  barista: { icon: UserIcon, color: '#4A614D' },
+  inventory_manager: { icon: ShieldCheck, color: '#2D6A4F' },
+  purchasing_officer: { icon: FileText, color: '#7F5539' },
+};
 
 const Employees: React.FC = () => {
   const { employees, addEmployee, updateEmployee, deleteEmployee, settings } = useData();
@@ -92,9 +97,38 @@ const Employees: React.FC = () => {
     setShowAddModal(false);
   };
 
+  const [employeeRoles, setEmployeeRoles] = useState(() =>
+    Object.values(SYSTEM_ROLES).map(r => ({
+      value: r.slug,
+      labelAr: r.nameAr,
+      labelEn: r.nameEn,
+      icon: ROLE_META[r.slug]?.icon || Shield,
+      color: ROLE_META[r.slug]?.color || '#2F6B3F',
+    }))
+  );
+
+  useEffect(() => {
+    let active = true;
+    api.roles.list()
+      .then(res => {
+        if (!active || !res?.roles?.length) return;
+        setEmployeeRoles(
+          res.roles.map(r => ({
+            value: r.slug,
+            labelAr: r.nameAr,
+            labelEn: r.nameEn,
+            icon: ROLE_META[r.slug]?.icon || Shield,
+            color: ROLE_META[r.slug]?.color || '#2F6B3F',
+          }))
+        );
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
   // Get role info helper
   const getRoleInfo = (roleValue: string) => {
-    return EMPLOYEE_ROLES.find(r => r.value === roleValue) || EMPLOYEE_ROLES[3]; // default to cashier
+    return employeeRoles.find(r => r.value === roleValue) || employeeRoles.find(r => r.value === 'cashier') || employeeRoles[0];
   };
 
   return (
@@ -299,7 +333,7 @@ const Employees: React.FC = () => {
                   <Shield size={12} /> نوع الصلاحية / الوظيفة
                 </label>
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                  {EMPLOYEE_ROLES.map(role => {
+                  {employeeRoles.map(role => {
                     const RoleIcon = role.icon;
                     const isSelected = formEmployee.role === role.value;
                     return (

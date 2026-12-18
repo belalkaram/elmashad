@@ -29,7 +29,7 @@ async function checkUniqueBarcode(barcode, excludeId) {
 
 router.get('/', async (req, res, next) => {
   try {
-    const isCashier = req.user?.role === 'cashier';
+    const isCashier = req.user?.role === 'cashier' || Boolean(req.user?.hideCosts);
     const { rows } = await query('SELECT * FROM menu_items ORDER BY name_ar');
     res.json(rows.map(r => toClient(r, isCashier)));
   } catch (e) { next(e); }

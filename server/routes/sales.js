@@ -110,7 +110,7 @@ router.post('/', async (req, res, next) => {
           throw new HttpError(422, 'VALIDATION', 'الوردية غير موجودة', { shiftId: 'غير موجودة' });
         }
         const shiftRow = shiftRes.rows[0];
-        if (req.user.role !== 'admin' && shiftRow.user_id !== req.user.id) {
+        if (req.user.role !== 'admin' && req.user.role !== 'manager' && shiftRow.user_id !== req.user.id) {
           throw new HttpError(403, 'FORBIDDEN', 'لا يمكنك البيع على وردية مستخدم آخر');
         }
 
@@ -726,7 +726,7 @@ router.post('/', async (req, res, next) => {
           createdAt,
           performedBy,
         };
-        if (req.user.role !== 'cashier') {
+        if (req.user.role !== 'cashier' && !req.user.hideCosts) {
           resBody.costTotal = costTotal;
         }
         return resBody;

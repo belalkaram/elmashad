@@ -33,6 +33,7 @@ app.use('/api', enforceRbac);
 
 // ── Routes ──────────────────────────────────────────────
 app.use('/api/auth', authRoutes.router);
+app.use('/api/roles', require('./routes/roles'));
 app.use('/api/audit-logs', authRoutes.auditRouter);
 app.use('/api/public', require('./routes/public'));
 app.use('/api/categories', require('./routes/categories'));

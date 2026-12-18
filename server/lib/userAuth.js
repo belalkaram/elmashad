@@ -13,6 +13,14 @@ const {
   LOCK_MINUTES,
 } = require('./authCore');
 
+const {
+  SYSTEM_ROLES,
+  normalizeRoleSlug,
+  compilePermissions,
+  shouldHideCosts,
+  isOwnShiftOnly,
+} = require('../../core/permissions.mjs');
+
 const SESSION_COOKIE = 'elmashad_session';
 const SESSION_DAYS = 30;
 const SESSION_MS = SESSION_DAYS * 24 * 3600 * 1000;
@@ -22,14 +30,59 @@ const readSessionCookie = req => readNamedCookie(req, SESSION_COOKIE);
 const setSessionCookie = (req, res, value, maxAgeSeconds) =>
   setNamedCookie(req, res, SESSION_COOKIE, value, maxAgeSeconds, '/api');
 
-const effectiveRole = role => (role === 'admin' || role === 'manager' ? 'admin' : 'cashier');
+const effectiveRole = role => normalizeRoleSlug(role);
 
-const toPublicUser = row => ({
+function parseJsonField(val, fallback) {
+  if (Array.isArray(val) || (val && typeof val === 'object')) return val;
+  if (typeof val === 'string' && val.trim()) {
+    try { return JSON.parse(val); } catch { return fallback; }
+  }
+  return fallback;
+}
+
+async function resolveRoleMeta(roleSlug) {
+  const slug = normalizeRoleSlug(roleSlug);
+  const { rows } = await query('SELECT * FROM app_roles WHERE slug=$1', [slug]);
+  const r = rows[0];
+  const fallback = SYSTEM_ROLES[slug] || SYSTEM_ROLES.cashier;
+  const def = r ? {
+    slug: r.slug,
+    nameAr: r.name_ar,
+    nameEn: r.name_en,
+    isSystem: Boolean(r.is_system),
+    superuser: Boolean(r.superuser),
+    homePath: r.home_path || fallback.homePath || '/',
+    grants: parseJsonField(r.grants_json, fallback.grants || []),
+    fieldRules: parseJsonField(r.field_rules_json, fallback.fieldRules || []),
+    isCustomized: Boolean(r.is_customized),
+  } : { ...fallback, isCustomized: false };
+
+  const permissions = compilePermissions([def]);
+  return {
+    role: def.slug,
+    roleNameAr: def.nameAr,
+    roleNameEn: def.nameEn,
+    homePath: def.homePath || '/',
+    permissions,
+    hideCosts: shouldHideCosts(permissions),
+    ownShiftOnly: isOwnShiftOnly(permissions),
+    isCustomizedRole: Boolean(def.isCustomized),
+  };
+}
+
+const toPublicUser = (row, roleMeta = null) => ({
   id: row.id,
   username: row.username,
   name: row.name,
-  role: effectiveRole(row.role),
+  role: roleMeta?.role || effectiveRole(row.role),
+  roleNameAr: roleMeta?.roleNameAr || SYSTEM_ROLES[effectiveRole(row.role)]?.nameAr || row.role,
+  roleNameEn: roleMeta?.roleNameEn || SYSTEM_ROLES[effectiveRole(row.role)]?.nameEn || row.role,
+  homePath: roleMeta?.homePath || '/',
   employeeId: row.employee_id || null,
+  permissions: roleMeta?.permissions || compilePermissions([SYSTEM_ROLES[effectiveRole(row.role)] || SYSTEM_ROLES.cashier]),
+  hideCosts: roleMeta?.hideCosts ?? false,
+  ownShiftOnly: roleMeta?.ownShiftOnly ?? false,
+  isCustomizedRole: roleMeta?.isCustomizedRole ?? false,
 });
 
 let schemaReadyPromise = null;
@@ -79,7 +132,51 @@ async function ensureUserAuthSchema() {
           created_at TIMESTAMPTZ DEFAULT NOW()
         )
       `);
+      await query(`
+        CREATE TABLE IF NOT EXISTS app_roles (
+          slug VARCHAR(50) PRIMARY KEY,
+          name_ar VARCHAR(100) NOT NULL,
+          name_en VARCHAR(100) NOT NULL,
+          is_system BOOLEAN DEFAULT FALSE,
+          superuser BOOLEAN DEFAULT FALSE,
+          grants_json TEXT NOT NULL,
+          field_rules_json TEXT NOT NULL,
+          home_path VARCHAR(120) DEFAULT '/',
+          is_customized BOOLEAN DEFAULT FALSE,
+          updated_at TIMESTAMPTZ DEFAULT NOW()
+        )
+      `);
+      for (const def of Object.values(SYSTEM_ROLES)) {
+        await query(
+          `INSERT INTO app_roles (slug, name_ar, name_en, is_system, superuser, grants_json, field_rules_json, home_path, is_customized)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false)
+           ON CONFLICT (slug) DO NOTHING`,
+          [
+            def.slug,
+            def.nameAr,
+            def.nameEn,
+            true,
+            Boolean(def.superuser),
+            JSON.stringify(def.grants || []),
+            JSON.stringify(def.fieldRules || []),
+            def.homePath || '/',
+          ]
+        );
+      }
       await migrateLegacyUsers();
+      // Restore distinct employee roles on app_users if previously collapsed to 'admin' or 'cashier'
+      const { rows: empUsers } = await query(
+        `SELECT u.id, u.role AS user_role, e.role AS emp_role
+         FROM app_users u
+         JOIN employees e ON e.id = u.employee_id
+         WHERE u.id <> 'usr-owner' AND e.role IS NOT NULL`
+      );
+      for (const eu of empUsers) {
+        const targetRole = normalizeRoleSlug(eu.emp_role);
+        if (eu.user_role !== targetRole && (eu.user_role === 'admin' || eu.user_role === 'cashier')) {
+          await query('UPDATE app_users SET role=$2, updated_at=NOW() WHERE id=$1', [eu.id, targetRole]);
+        }
+      }
     })().catch(err => {
       schemaReadyPromise = null;
       throw err;
@@ -268,7 +365,8 @@ async function loginUser(req, res) {
   await query('DELETE FROM app_sessions WHERE expires_at < $1', [now]);
   await startUserSession(req, res, user.id);
 
-  const publicUser = toPublicUser(user);
+  const roleMeta = await resolveRoleMeta(user.role);
+  const publicUser = toPublicUser(user, roleMeta);
   await writeAudit(null, publicUser, 'auth.login', 'user', user.id, { username: user.username });
   return publicUser;
 }
@@ -317,7 +415,8 @@ async function resolveSessionUser(req, res) {
   } else {
     await query('UPDATE app_sessions SET last_seen_at=$2 WHERE token_hash=$1', [hash, now.toISOString()]);
   }
-  return toPublicUser(rows[0]);
+  const roleMeta = await resolveRoleMeta(rows[0].role);
+  return toPublicUser(rows[0], roleMeta);
 }
 
 async function changeOwnPassword(req, res) {
@@ -423,6 +522,7 @@ async function updateOwnerAccount({ username, password, name }) {
 module.exports = {
   SESSION_COOKIE,
   effectiveRole,
+  resolveRoleMeta,
   ensureUserAuthSchema,
   resetUserAuthCache,
   loginUser,
