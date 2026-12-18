@@ -1,6 +1,62 @@
+import fs from 'fs';
 import path from 'path';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+
+function collectFontFiles(dir: string, prefix = './fonts'): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    const rel = `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) {
+      results.push(...collectFontFiles(full, rel));
+    } else if (/\.(ttf|woff2?|otf)$/i.test(entry.name)) {
+      results.push(rel);
+    }
+  }
+  return results;
+}
+
+function terreaPrecacheSwPlugin(): Plugin {
+  return {
+    name: 'terrea-precache-sw',
+    apply: 'build',
+    closeBundle() {
+      const distDir = path.resolve(__dirname, 'dist');
+      const swPath = path.join(distDir, 'sw.js');
+      if (!fs.existsSync(swPath)) return;
+
+      const assetsDir = path.join(distDir, 'assets');
+      const assetFiles = fs.existsSync(assetsDir)
+        ? fs
+            .readdirSync(assetsDir)
+            .filter(name => /\.(js|css)$/i.test(name))
+            .map(name => `./assets/${name}`)
+        : [];
+      const fontFiles = collectFontFiles(path.join(distDir, 'fonts'));
+      const precacheList = [
+        './',
+        './index.html',
+        './manifest.json',
+        './terrea-logo.jpg',
+        ...assetFiles,
+        ...fontFiles,
+      ];
+
+      let swContent = fs.readFileSync(swPath, 'utf8');
+      swContent = swContent.replace(
+        /const CACHE_NAME = ['"][^'"]+['"];/,
+        `const CACHE_NAME = 'terrea-shell-${Date.now()}';`
+      );
+      swContent = swContent.replace(
+        /const SHELL_URLS = \[[^\]]*\];/,
+        `const SHELL_URLS = ${JSON.stringify(precacheList)};`
+      );
+      fs.writeFileSync(swPath, swContent, 'utf8');
+    },
+  };
+}
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
@@ -18,7 +74,7 @@ export default defineConfig(({ mode }) => {
         },
       },
     },
-    plugins: [react()],
+    plugins: [react(), terreaPrecacheSwPlugin()],
     define: {
       'process.env.API_KEY': JSON.stringify(env.GEMINI_API_KEY),
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),

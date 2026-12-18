@@ -51,33 +51,34 @@ function lazyWithRetry<T extends React.ComponentType<any>>(importer: () => Promi
   });
 }
 
-const Dashboard = lazyWithRetry(() => import('./pages/Dashboard'));
-const POS = lazyWithRetry(() => import('./pages/POS'));
-const Categories = lazyWithRetry(() => import('./pages/Categories'));
-const Menu = lazyWithRetry(() => import('./pages/Menu'));
-const Customers = lazyWithRetry(() => import('./pages/Customers'));
-const Suppliers = lazyWithRetry(() => import('./pages/Suppliers'));
-const Sales = lazyWithRetry(() => import('./pages/Sales'));
-const Inventory = lazyWithRetry(() => import('./pages/Inventory'));
-const StockMovement = lazyWithRetry(() => import('./pages/Inventory/StockMovement'));
-const StockShortage = lazyWithRetry(() => import('./pages/Inventory/StockShortage'));
-const Settings = lazyWithRetry(() => import('./pages/Settings'));
-const SystemSettings = lazyWithRetry(() => import('./pages/Settings/SystemSettings'));
-const UserManagement = lazyWithRetry(() => import('./pages/Settings/UserManagement'));
-const Shifts = lazyWithRetry(() => import('./pages/Shifts'));
-const Reports = lazyWithRetry(() => import('./pages/Reports'));
-const PlayStation = lazyWithRetry(() => import('./pages/Gaming/PlayStation'));
-const Billiard = lazyWithRetry(() => import('./pages/Gaming/Billiard'));
-const AuditLogs = lazyWithRetry(() => import('./pages/admin/AuditLogs'));
+import Dashboard from './pages/Dashboard';
+import POS from './pages/POS';
+import Categories from './pages/Categories';
+import Menu from './pages/Menu';
+import Customers from './pages/Customers';
+import Suppliers from './pages/Suppliers';
+import Sales from './pages/Sales';
+import Inventory from './pages/Inventory';
+import StockMovement from './pages/Inventory/StockMovement';
+import StockShortage from './pages/Inventory/StockShortage';
+import Settings from './pages/Settings';
+import SystemSettings from './pages/Settings/SystemSettings';
+import UserManagement from './pages/Settings/UserManagement';
+import Shifts from './pages/Shifts';
+import Reports from './pages/Reports';
+import PlayStation from './pages/Gaming/PlayStation';
+import Billiard from './pages/Gaming/Billiard';
+import AuditLogs from './pages/admin/AuditLogs';
+import Tables from './pages/Tables';
+import Kitchen from './pages/Kitchen';
+import Purchases from './pages/Purchases';
+import Warehouses from './pages/Warehouses';
+import Treasury from './pages/Treasury';
+import Employees from './pages/Employees';
+import Loyalty from './pages/Loyalty';
+
 const CustomerOrderPage = lazyWithRetry(() => import('./pages/CustomerOrder').then(m => ({ default: m.CustomerOrderPage })));
-const Tables = lazyWithRetry(() => import('./pages/Tables'));
-const Kitchen = lazyWithRetry(() => import('./pages/Kitchen'));
-const Purchases = lazyWithRetry(() => import('./pages/Purchases'));
-const Warehouses = lazyWithRetry(() => import('./pages/Warehouses'));
-const Treasury = lazyWithRetry(() => import('./pages/Treasury'));
-const Employees = lazyWithRetry(() => import('./pages/Employees'));
 const SuperAdminApp = lazyWithRetry(() => import('./pages/superadmin/SuperAdminApp'));
-const Loyalty = lazyWithRetry(() => import('./pages/Loyalty'));
 
 // Screen for every sidebar page in core/modules.mjs; paths, names and access come from the registry.
 const SCREENS: Record<string, React.ComponentType> = {
@@ -178,6 +179,17 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, { 
   state = { error: null as Error | null };
   static getDerivedStateFromError(error: Error) {
     return { error };
+  }
+  private handleHashChange = () => {
+    if (this.state.error) {
+      this.setState({ error: null });
+    }
+  };
+  componentDidMount() {
+    window.addEventListener('hashchange', this.handleHashChange);
+  }
+  componentWillUnmount() {
+    window.removeEventListener('hashchange', this.handleHashChange);
   }
   render() {
     if (!this.state.error) return this.props.children;

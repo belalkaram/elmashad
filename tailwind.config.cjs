@@ -13,8 +13,10 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Cairo', 'sans-serif'],
-        cairo: ['Cairo', 'sans-serif'],
+        sans: ['Cairo', '29LT Bukra', 'sans-serif'],
+        cairo: ['Cairo', '29LT Bukra', 'sans-serif'],
+        bukra: ['29LT Bukra', 'Cairo', 'sans-serif'],
+        secondary: ['29LT Bukra', 'Cairo', 'sans-serif'],
       },
       colors: {
         primary: 'rgb(var(--color-primary-rgb) / <alpha-value>)',

@@ -1,13 +1,15 @@
 // Terrèa Offline App Shell Service Worker
 // Caches static HTML/JS/CSS assets for offline reload. NEVER caches /api/ responses.
 
-const CACHE_NAME = 'terrea-shell-v4';
-const SHELL_URLS = ['./', './index.html', './manifest.json'];
+const CACHE_NAME = 'terrea-shell-v5';
+const SHELL_URLS = ['./', './index.html', './manifest.json', './terrea-logo.jpg'];
 
 self.addEventListener('install', event => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL_URLS)).catch(() => {})
+    caches.open(CACHE_NAME).then(cache =>
+      Promise.allSettled(SHELL_URLS.map(url => cache.add(url)))
+    ).catch(() => {})
   );
 });
 
@@ -64,7 +66,7 @@ self.addEventListener('fetch', event => {
           }
           return res;
         })
-        .catch(() => caches.match(req))
+        .catch(() => caches.match(req, { ignoreSearch: true }))
     );
     return;
   }

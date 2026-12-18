@@ -32,17 +32,58 @@
 }
 
 /* ===== GLOBAL FONT SETTINGS ===== */
-/* Ensure Cairo font is applied consistently across all elements */
-* {
-  font-family: 'Cairo', sans-serif !important;
+@font-face {
+  font-family: '29LT Bukra';
+  src: url('/fonts/29lt-bukra/29ltbukralight.ttf') format('truetype');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: '29LT Bukra';
+  src: url('/fonts/29lt-bukra/29ltbukraregular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: '29LT Bukra';
+  src: url('/fonts/29lt-bukra/29ltbukrabold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: '29LT Bukra';
+  src: url('/fonts/29lt-bukra/29ltbukrabolditalic.ttf') format('truetype');
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  --font-primary: 'Cairo', '29LT Bukra', sans-serif;
+  --font-secondary: '29LT Bukra', 'Cairo', sans-serif;
 }
 
 html,
 body {
-  font-family: 'Cairo', sans-serif;
+  font-family: var(--font-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+}
+
+/* Secondary display font: 29LT Bukra for headings and brand titles */
+h1,
+h2,
+h3,
+.font-bukra,
+.font-secondary {
+  font-family: var(--font-secondary);
 }
 
 /* Batch 2.3 (D7-3): Enforce minimum 12px readable font size across all screens */
@@ -68,7 +109,7 @@ button,
 select,
 textarea,
 option {
-  font-family: 'Cairo', sans-serif !important;
+  font-family: inherit;
 }
 
 /* Numbers should use tabular figures for alignment */
@@ -105,7 +146,7 @@ option {
 
   .receipt-a4 {
     width: 210mm;
-    font-family: 'Cairo', sans-serif !important;
+    font-family: 'Cairo', '29LT Bukra', sans-serif !important;
     font-size: 12px;
   }
 }
