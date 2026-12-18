@@ -1,7 +1,7 @@
 import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
 import { notify } from '../store/toastStore';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
@@ -40,6 +40,19 @@ const Suppliers: React.FC = () => {
   const [dateTo, setDateTo] = useState<string>('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'invoice' | 'payment'>('all');
   const [showFilters, setShowFilters] = useState(true);
+  const [statementEntries, setStatementEntries] = useState<any[] | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== 'ledger' || selectedSupplierId === 'all') {
+      setStatementEntries(null);
+      return;
+    }
+    let active = true;
+    getSupplierStatement(selectedSupplierId)
+      .then(res => { if (active) setStatementEntries(res.entries || []); })
+      .catch(() => { if (active) setStatementEntries(null); });
+    return () => { active = false; };
+  }, [activeTab, selectedSupplierId, suppliers, purchases, treasury, getSupplierStatement]);
 
   // --- Directory Logic ---
   const totalDebts = useMemo(() => suppliers.reduce((sum, s) => sum + s.balance, 0), [suppliers]);
@@ -99,41 +112,66 @@ const Suppliers: React.FC = () => {
   // --- Ledger Logic ---
   const ledgerEntries = useMemo(() => {
     const entries: any[] = [];
-    purchases.forEach(p => {
-      entries.push({
-        id: p.id,
-        date: p.date,
-        supplierId: p.supplierId,
-        supplierName: p.supplierName,
-        type: 'invoice',
-        description: `فاتورة شراء #${p.invoiceNumber}`,
-        debit: p.totalAmount,
-        credit: 0,
-        performedBy: p.performedBy
+    if (selectedSupplierId !== 'all' && statementEntries !== null) {
+      const supName = suppliers.find(s => s.id === selectedSupplierId)?.name || 'مورد';
+      statementEntries.forEach(e => {
+        const isInvoice = e.kind === 'purchase' || e.kind === 'purchase_void';
+        const amt = Math.abs(Number(e.amount || 0));
+        entries.push({
+          id: e.id,
+          date: String(e.createdAt || '').split('T')[0] || new Date().toISOString().split('T')[0],
+          supplierId: selectedSupplierId,
+          supplierName: supName,
+          type: isInvoice ? 'invoice' : 'payment',
+          description: e.note || (e.kind === 'purchase' ? 'فاتورة شراء آجل' : e.kind === 'purchase_void' ? 'إلغاء فاتورة شراء' : 'سند سداد'),
+          debit: e.kind === 'purchase' ? amt : 0,
+          credit: e.kind === 'purchase' ? 0 : amt,
+          performedBy: { name: 'Sys', role: 'Admin' }
+        });
       });
-    });
-    treasury.filter(t => t.category === 'debt_payment').forEach(trx => {
-      entries.push({
-        id: trx.id,
-        date: trx.date,
-        supplierId: trx.referenceId,
-        supplierName: suppliers.find(s => s.id === trx.referenceId)?.name || 'مورد مجهول',
-        type: 'payment',
-        description: trx.description,
-        debit: 0,
-        credit: trx.amount,
-        performedBy: trx.performedBy
-      });
-    });
+    } else {
+      purchases
+        .filter(p => p.status !== 'voided' && p.paymentMethod === 'credit')
+        .forEach(p => {
+          entries.push({
+            id: p.id,
+            date: p.date,
+            supplierId: p.supplierId,
+            supplierName: p.supplierName || suppliers.find(s => s.id === p.supplierId)?.name || 'مورد',
+            type: 'invoice',
+            description: `فاتورة شراء #${p.invoiceNumber}`,
+            debit: p.totalAmount,
+            credit: 0,
+            performedBy: p.performedBy
+          });
+        });
+      treasury
+        .filter(t => !t.isLegacy && (t.category === 'supplier_payment' || t.category === 'debt_payment'))
+        .forEach(trx => {
+          const matchedSupplier = suppliers.find(s => s.id === trx.referenceId)
+            || suppliers.find(s => trx.description?.includes(s.name));
+          entries.push({
+            id: trx.id,
+            date: trx.date,
+            supplierId: matchedSupplier?.id || trx.referenceId,
+            supplierName: matchedSupplier?.name || 'مورد',
+            type: 'payment',
+            description: trx.description,
+            debit: 0,
+            credit: trx.amount,
+            performedBy: trx.performedBy
+          });
+        });
+    }
     return entries.filter(e => {
       const matchesSupplier = selectedSupplierId === 'all' || e.supplierId === selectedSupplierId;
       const matchesType = typeFilter === 'all' || e.type === typeFilter;
-      const entryDate = e.date.split('T')[0];
+      const entryDate = String(e.date || '').split('T')[0];
       const matchesDateFrom = !dateFrom || entryDate >= dateFrom;
       const matchesDateTo = !dateTo || entryDate <= dateTo;
       return matchesSupplier && matchesType && matchesDateFrom && matchesDateTo;
     }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [purchases, treasury, suppliers, selectedSupplierId, typeFilter, dateFrom, dateTo]);
+  }, [purchases, treasury, suppliers, selectedSupplierId, statementEntries, typeFilter, dateFrom, dateTo]);
 
   const stats = useMemo(() => {
     const totalPurchases = ledgerEntries.reduce((acc, e) => acc + e.debit, 0);
@@ -357,7 +395,7 @@ const Suppliers: React.FC = () => {
       {/* Add / Edit Modal */}
       {showModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 backdrop-blur-md p-6">
-            <div className="bg-surface rounded-[40px] border border-white/10 w-full max-w-xl shadow-2xl p-10 animate-in zoom-in duration-300">
+            <div className="bg-surface rounded-[40px] border border-cardAccent w-full max-w-xl shadow-2xl p-10 animate-in zoom-in duration-300">
                 <div className="flex justify-between items-center mb-8">
                     <h3 className="text-2xl font-black text-textPrimary">{isEdit ? 'تعديل بيانات المورد' : 'إضافة مورد جديد'}</h3>
                     <button onClick={() => setShowModal(false)} className="text-secondary hover:text-textPrimary transition-colors"><XCircle size={32}/></button>
@@ -400,7 +438,7 @@ const Suppliers: React.FC = () => {
       {/* Pay Debt Modal */}
       {payModal.show && (
           <div className="fixed inset-0 z-[110] flex items-center justify-center bg-background/80 backdrop-blur-md p-6">
-            <div className="bg-surface rounded-[40px] border border-white/10 w-full max-w-md shadow-2xl p-10 animate-in zoom-in duration-300">
+            <div className="bg-surface rounded-[40px] border border-cardAccent w-full max-w-md shadow-2xl p-10 animate-in zoom-in duration-300">
                 <div className="flex justify-between items-center mb-4">
                     <h3 className="text-2xl font-black text-textPrimary">{t('payDebt')}</h3>
                     <button onClick={() => setPayModal({show: false})} className="text-secondary hover:text-textPrimary transition-colors"><XCircle size={24}/></button>

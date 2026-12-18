@@ -149,7 +149,7 @@ const Customers: React.FC = () => {
         <div className="space-y-8 pb-12 font-cairo">
             <div className="flex justify-between items-center">
                 <div>
-                    <h2 className="text-3xl font-black text-white">{t('customers')}</h2>
+                    <h2 className="text-3xl font-black text-textPrimary">{t('customers')}</h2>
                     <p className="text-secondary text-xs mt-1 font-bold">إدارة قاعدة العملاء وتتبع المديونيات</p>
                 </div>
                 <div className="flex items-center gap-3">
@@ -200,14 +200,14 @@ const Customers: React.FC = () => {
             {viewMode === 'grid' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
                     {filteredCustomers.map(c => (
-                        <div key={c.id} className="bg-surface p-8 rounded-[32px] border border-white/5 hover:border-primary/40 transition-all group relative overflow-hidden">
+                        <div key={c.id} className="bg-surface p-8 rounded-[32px] border border-cardAccent hover:border-primary/40 transition-all group relative overflow-hidden">
                             <div className="flex items-start justify-between relative z-10 mb-6">
                                 <div className="flex items-center gap-4">
-                                    <div className="w-16 h-16 rounded-[22px] bg-background flex items-center justify-center font-black text-2xl text-primary border border-white/5">
+                                    <div className="w-16 h-16 rounded-[22px] bg-background flex items-center justify-center font-black text-2xl text-primary border border-cardAccent">
                                         {c.name.charAt(0)}
                                     </div>
                                     <div>
-                                        <h3 className="font-black text-white text-lg">{c.name}</h3>
+                                        <h3 className="font-black text-textPrimary text-lg">{c.name}</h3>
                                         <p className="text-xs text-secondary font-bold flex items-center gap-1"><Phone size={12} /> {c.phone || '-'}</p>
                                     </div>
                                 </div>
@@ -302,9 +302,9 @@ const Customers: React.FC = () => {
             {/* Add Customer Modal */}
             {showModal && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 backdrop-blur-md p-6">
-                    <div className="bg-surface rounded-[40px] border border-white/10 w-full max-w-md shadow-2xl p-10 animate-in fade-in zoom-in duration-300">
+                    <div className="bg-surface rounded-[40px] border border-cardAccent w-full max-w-md shadow-2xl p-10 animate-in fade-in zoom-in duration-300">
                         <div className="flex justify-between items-center mb-8">
-                            <h3 className="text-2xl font-black text-white">{language === 'ar' ? 'إضافة عميل جديد' : 'Add New Customer'}</h3>
+                            <h3 className="text-2xl font-black text-textPrimary">{language === 'ar' ? 'إضافة عميل جديد' : 'Add New Customer'}</h3>
                             <button onClick={() => setShowModal(false)} className="text-secondary hover:text-white transition-colors"><XCircle size={32} /></button>
                         </div>
 
@@ -312,7 +312,7 @@ const Customers: React.FC = () => {
                             <div className="space-y-2">
                                 <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-2">{t('name')}</label>
                                 <input
-                                    className="w-full p-4 bg-background border border-white/5 rounded-2xl text-white font-bold"
+                                    className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold"
                                     value={formCustomer.name}
                                     onChange={e => setFormCustomer({ ...formCustomer, name: e.target.value })}
                                 />
@@ -320,7 +320,7 @@ const Customers: React.FC = () => {
                             <div className="space-y-2">
                                 <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-2">{t('phone')}</label>
                                 <input
-                                    className="w-full p-4 bg-background border border-white/5 rounded-2xl text-white font-bold"
+                                    className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold"
                                     value={formCustomer.phone}
                                     onChange={e => setFormCustomer({ ...formCustomer, phone: e.target.value })}
                                 />
@@ -328,7 +328,7 @@ const Customers: React.FC = () => {
                             <div className="space-y-2">
                                 <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-2">{t('address')}</label>
                                 <input
-                                    className="w-full p-4 bg-background border border-white/5 rounded-2xl text-white font-bold"
+                                    className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold"
                                     value={formCustomer.address}
                                     onChange={e => setFormCustomer({ ...formCustomer, address: e.target.value })}
                                 />
@@ -348,19 +348,19 @@ const Customers: React.FC = () => {
             {/* Pay Modal */}
             {payModal.show && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-md p-6">
-                    <div className="bg-surface rounded-[40px] border border-white/10 w-full max-w-md shadow-2xl p-10">
-                        <h3 className="text-2xl font-black text-white mb-2">{t('payDebt')}</h3>
+                    <div className="bg-surface rounded-[40px] border border-cardAccent w-full max-w-md shadow-2xl p-10">
+                        <h3 className="text-2xl font-black text-textPrimary mb-2">{t('payDebt')}</h3>
                         <p className="text-secondary text-xs mb-8">{payModal.customer?.name}</p>
                         <div className="space-y-6">
                             <div className="space-y-2">
                                 <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">{t('amount')}</label>
-                                <input type="number" className="w-full p-5 bg-background border border-white/5 rounded-2xl text-white font-black text-2xl" value={payAmount} onChange={e => setPayAmount(Number(e.target.value))} />
+                                <input type="number" className="w-full p-5 bg-background border border-cardAccent rounded-2xl text-textPrimary font-black text-2xl" value={payAmount} onChange={e => setPayAmount(Number(e.target.value))} />
                             </div>
-                            <select className="w-full p-4 bg-background border border-white/5 rounded-2xl text-white font-bold" value={payMethod} onChange={e => setPayMethod(e.target.value as 'cash' | 'instapay')}>
+                            <select className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold" value={payMethod} onChange={e => setPayMethod(e.target.value as 'cash' | 'instapay')}>
                                 <option value="cash">نقدي (درج + خزينة)</option>
                                 <option value="instapay">InstaPay</option>
                             </select>
-                            <button disabled={payBusy} onClick={handlePayDebt} className="w-full bg-accentGreen text-background py-5 rounded-2xl font-black text-lg shadow-xl active:scale-95 transition-all disabled:opacity-50">تأكيد التحصيل</button>
+                            <button disabled={payBusy} onClick={handlePayDebt} className="w-full bg-accentGreen text-white py-5 rounded-2xl font-black text-lg shadow-xl active:scale-95 transition-all disabled:opacity-50">تأكيد التحصيل</button>
                             <button onClick={() => setPayModal({ show: false })} className="w-full text-secondary text-sm font-bold">إلغاء</button>
                         </div>
                     </div>
@@ -369,21 +369,21 @@ const Customers: React.FC = () => {
 
             {statementModal && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-md p-6">
-                    <div className="bg-surface rounded-[32px] border border-white/10 w-full max-w-xl shadow-2xl p-8 space-y-4 max-h-[85vh] overflow-y-auto">
+                    <div className="bg-surface rounded-[32px] border border-cardAccent w-full max-w-xl shadow-2xl p-8 space-y-4 max-h-[85vh] overflow-y-auto">
                         <div className="flex justify-between items-center">
                             <div>
-                                <h3 className="text-xl font-black text-white">كشف حساب: {statementModal.customer.name}</h3>
+                                <h3 className="text-xl font-black text-textPrimary">كشف حساب: {statementModal.customer.name}</h3>
                                 <p className="text-xs text-secondary font-bold">الرصيد الحالي: {statementModal.customer.balance.toLocaleString()} {currency}</p>
                             </div>
-                            <button onClick={() => setStatementModal(null)} className="text-secondary hover:text-white"><XCircle size={24} /></button>
+                            <button onClick={() => setStatementModal(null)} className="text-secondary hover:text-textPrimary"><XCircle size={24} /></button>
                         </div>
                         <div className="space-y-2">
                             {statementModal.entries.length === 0 ? (
                                 <p className="text-secondary text-sm font-bold">لا توجد حركات مسجلة</p>
                             ) : statementModal.entries.map(e => (
-                                <div key={e.id} className="flex justify-between items-center p-3 bg-background rounded-xl border border-white/5 text-sm">
+                                <div key={e.id} className="flex justify-between items-center p-3 bg-background rounded-xl border border-cardAccent text-sm">
                                     <div>
-                                        <p className="font-black text-white">{e.note || e.kind}</p>
+                                        <p className="font-black text-textPrimary">{e.note || e.kind}</p>
                                         <p className="text-[10px] text-secondary">{new Date(e.createdAt).toLocaleString('ar-EG')}</p>
                                     </div>
                                     <div className="text-left">

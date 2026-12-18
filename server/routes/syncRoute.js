@@ -91,14 +91,26 @@ router.get('/pull', async (req, res, next) => {
       }),
       stockMovements: isCashier ? [] : stockMovements.rows.map(r => ({
         id: r.id, itemId: r.item_id, warehouseId: r.warehouse_id,
-        type: r.type, quantity: parseFloat(r.quantity), date: r.date, notes: r.notes
+        type: r.type, quantity: parseFloat(r.quantity),
+        delta: parseFloat(r.delta ?? r.quantity ?? 0),
+        unitCost: parseFloat(r.unit_cost || 0),
+        referenceId: r.reference_id || null,
+        userId: r.user_id || null,
+        date: r.date, notes: r.notes,
+        createdAt: r.created_at,
       })),
       customers: customers.rows.map(r => ({ id: r.id, name: r.name, phone: r.phone, address: r.address, balance: parseFloat(r.balance) })),
       suppliers: isCashier ? [] : suppliers.rows.map(r => ({ id: r.id, name: r.name, phone: r.phone, address: r.address, companyName: r.company_name, balance: parseFloat(r.balance) })),
       purchases: isCashier ? [] : purchases.rows,
       treasury: isCashier ? [] : treasury.rows.map(r => ({
         id: r.id, type: r.type, category: r.category, amount: parseFloat(r.amount),
-        date: r.date, description: r.description, referenceId: r.reference_id, performedBy: r.performed_by
+        date: r.date, description: r.description, referenceId: r.reference_id, performedBy: r.performed_by,
+        account: r.account || 'cash',
+        shiftId: r.shift_id || null,
+        orderId: r.order_id || null,
+        reversalOf: r.reversal_of || null,
+        isLegacy: Boolean(r.is_legacy),
+        createdAt: r.created_at,
       })),
       employees: isCashier ? [] : employees.rows.map(r => ({
         id: r.id, nameAr: r.name_ar, nameEn: r.name_en, role: r.role,

@@ -4,7 +4,7 @@ import { orderTypeLabel } from '../utils/orderType';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { api } from '../services/api';
-import { computeSalesMetrics } from '../core/metrics.mjs';
+import { computeSalesMetrics, isOperatingTreasuryExpense } from '../core/metrics.mjs';
 import {
   FileText, TrendingDown, DollarSign, Truck, Landmark,
   Users, ArrowRightLeft, Wallet, Package,
@@ -98,8 +98,8 @@ const Reports: React.FC = () => {
     if (!selectedReport) return;
 
     const filteredOrders = filterByDate(orders.filter(isCountedSale), 'createdAt');
-    const filteredPurchases = filterByDate(purchases, 'date');
-    const filteredTreasury = filterByDate(treasury, 'date');
+    const filteredPurchases = filterByDate(purchases.filter((p: Purchase) => p.status !== 'voided'), 'date');
+    const filteredTreasury = filterByDate(treasury.filter((t: TreasuryTransaction) => !t.isLegacy), 'date');
 
     const reportName = reportTypes.find(r => r.id === selectedReport)?.name || 'تقرير';
 
@@ -184,7 +184,7 @@ const Reports: React.FC = () => {
         ]
       });
     } else if (selectedReport === 'expenses') {
-      const expenses = filteredTreasury.filter((t: TreasuryTransaction) => t.type === 'expense');
+      const expenses = filteredTreasury.filter(isOperatingTreasuryExpense);
       printTable({
         title: reportName,
         subtitle: `الفترة: ${dateRange.start} - ${dateRange.end}`,
@@ -219,7 +219,7 @@ const Reports: React.FC = () => {
   return (
     <div className="space-y-10 pb-12 font-cairo no-print animate-in fade-in duration-700">
       {/* Modern Filter Header */}
-      <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-8 bg-surface/40 p-6 md:p-8 rounded-[40px] border border-white/5 backdrop-blur-md shadow-2xl relative overflow-hidden">
+      <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-8 bg-surface/40 p-6 md:p-8 rounded-[40px] border border-cardAccent backdrop-blur-md shadow-2xl relative overflow-hidden">
         <div className="relative z-10">
           <h2 className="text-4xl font-black text-textPrimary tracking-tight">{t('reports')}</h2>
           <p className="text-secondary text-sm mt-2 font-bold flex items-center gap-2">
@@ -244,7 +244,7 @@ const Reports: React.FC = () => {
           <div
             key={report.id}
             onClick={() => handleOpenReport(report.id)}
-            className="bg-surface p-10 rounded-[44px] border border-white/5 hover:border-primary/40 transition-all group cursor-pointer relative overflow-hidden active:scale-95 shadow-xl hover:shadow-primary/5"
+            className="bg-surface p-10 rounded-[44px] border border-cardAccent hover:border-primary/40 transition-all group cursor-pointer relative overflow-hidden active:scale-95 shadow-xl hover:shadow-primary/5"
           >
             <div className={`w-20 h-20 rounded-3xl ${report.bg} ${report.color} flex items-center justify-center mb-8 group-hover:scale-110 group-hover:rotate-3 transition-all duration-500 shadow-lg`}>
               <report.icon size={36} />
@@ -252,11 +252,11 @@ const Reports: React.FC = () => {
             <h3 className="text-2xl font-black text-textPrimary mb-3">{report.name}</h3>
             <p className="text-sm text-secondary font-bold leading-relaxed mb-8 opacity-80">{report.desc}</p>
 
-            <div className="flex items-center justify-between pt-6 border-t border-white/5">
+            <div className="flex items-center justify-between pt-6 border-t border-cardAccent">
               <div className="flex items-center gap-3 text-primary text-xs font-black uppercase tracking-widest">
                 فتح التقرير <ArrowRightLeft size={16} className="rotate-180 group-hover:translate-x-1 transition-transform" />
               </div>
-              <div className="p-3 bg-background rounded-2xl border border-white/5 text-secondary opacity-40 group-hover:opacity-100 group-hover:text-primary transition-all">
+              <div className="p-3 bg-background rounded-2xl border border-cardAccent text-secondary opacity-40 group-hover:opacity-100 group-hover:text-primary transition-all">
                 <Eye size={18} />
               </div>
             </div>
@@ -269,25 +269,25 @@ const Reports: React.FC = () => {
       {/* Report Modal Viewer */}
       {isViewOpen && selectedReport && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/90 backdrop-blur-2xl p-4 md:p-10">
-          <div className="bg-surface w-full max-w-7xl h-full max-h-[92vh] rounded-[50px] border border-white/10 shadow-[0_0_100px_rgba(0,0,0,0.5)] overflow-hidden flex flex-col animate-in zoom-in fade-in duration-500">
+          <div className="bg-surface w-full max-w-7xl h-full max-h-[92vh] rounded-[50px] border border-cardAccent shadow-[0_0_100px_rgba(0,0,0,0.5)] overflow-hidden flex flex-col animate-in zoom-in fade-in duration-500">
             {/* Modal Header */}
-            <div className="p-10 border-b border-white/5 flex flex-col md:flex-row justify-between items-center gap-6 bg-background/30 backdrop-blur-md">
+            <div className="p-10 border-b border-cardAccent flex flex-col md:flex-row justify-between items-center gap-6 bg-background/30 backdrop-blur-md">
               <div className="flex items-center gap-6">
                 <div className="p-5 bg-primary/10 text-primary rounded-[24px] shadow-inner">
                   {reportTypes.find(r => r.id === selectedReport)?.icon && React.createElement(reportTypes.find(r => r.id === selectedReport)!.icon, { size: 32 })}
                 </div>
                 <div>
-                  <h3 className="text-3xl font-black text-white">{reportTypes.find(r => r.id === selectedReport)?.name}</h3>
+                  <h3 className="text-3xl font-black text-textPrimary">{reportTypes.find(r => r.id === selectedReport)?.name}</h3>
                   <div className="flex items-center gap-3 mt-1">
                     <span className="text-xs text-secondary font-bold">تحليل الفترة من</span>
-                    <span className="px-3 py-1 bg-white/5 rounded-lg text-xs font-black text-white">{dateRange.start}</span>
+                    <span className="px-3 py-1 bg-background border border-cardAccent rounded-lg text-xs font-black text-textPrimary">{dateRange.start}</span>
                     <span className="text-xs text-secondary font-bold">إلى</span>
-                    <span className="px-3 py-1 bg-white/5 rounded-lg text-xs font-black text-white">{dateRange.end}</span>
+                    <span className="px-3 py-1 bg-background border border-cardAccent rounded-lg text-xs font-black text-textPrimary">{dateRange.end}</span>
                   </div>
                 </div>
               </div>
               <div className="flex items-center gap-4">
-                <button onClick={handlePrintReport} className="flex items-center gap-3 bg-surface text-white border border-white/10 px-8 py-4 rounded-2xl font-black text-sm hover:bg-white/5 active:scale-95 transition-all"><Printer size={18} /> {t('print')}</button>
+                <button onClick={handlePrintReport} className="flex items-center gap-3 bg-surface text-textPrimary border border-cardAccent px-8 py-4 rounded-2xl font-black text-sm hover:bg-background/60 active:scale-95 transition-all"><Printer size={18} /> {t('print')}</button>
                 <button
                   onClick={() => {
                     const data = generateReportData(selectedReport, orders, purchases, treasury, inventory, filterByDate);
@@ -350,8 +350,8 @@ const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByD
   const filteredOrders = filterByDate(orders.filter(isCountedSale), 'businessDate').length > 0
     ? filterByDate(orders.filter(isCountedSale), 'businessDate')
     : filterByDate(orders.filter(isCountedSale), 'createdAt');
-  const filteredPurchases = filterByDate(purchases, 'date');
-  const filteredTreasury = filterByDate(treasury, 'date');
+  const filteredPurchases = filterByDate(purchases.filter((p: Purchase) => p.status !== 'voided'), 'date');
+  const filteredTreasury = filterByDate(treasury.filter((t: TreasuryTransaction) => !t.isLegacy), 'date');
 
   if (type === 'sales') {
     const totalSales = filteredOrders.reduce((s: number, o: any) => s + o.total, 0);
@@ -367,9 +367,9 @@ const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByD
             <SummaryCard title="متوسط الفاتورة" value={filteredOrders.length ? (totalSales / filteredOrders.length).toFixed(2) : 0} currency={currency} color="text-purple-500" />
           </div>
         )}
-        <div className={`rounded-[32px] overflow-hidden border ${isPrint ? 'border-black' : 'border-white/5 bg-surface/20'}`}>
-          <table className={`w-full text-sm text-right border-collapse ${isPrint ? 'text-black' : 'text-white'}`}>
-            <thead className={isPrint ? 'border-b-2 border-black bg-gray-100' : 'bg-background/50 border-b border-white/5'}>
+        <div className={`rounded-[32px] overflow-hidden border ${isPrint ? 'border-black' : 'border-cardAccent bg-surface/20'}`}>
+          <table className={`w-full text-sm text-right border-collapse ${isPrint ? 'text-black' : 'text-textPrimary'}`}>
+            <thead className={isPrint ? 'border-b-2 border-black bg-gray-100' : 'bg-background/50 border-b border-cardAccent'}>
               <tr>
                 <th className="px-6 py-5">رقم الطلب</th>
                 <th className="px-6 py-5 text-center">التاريخ</th>
@@ -378,9 +378,9 @@ const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByD
                 <th className="px-6 py-5 text-left">الإجمالي</th>
               </tr>
             </thead>
-            <tbody className={isPrint ? '' : 'divide-y divide-white/5'}>
+            <tbody className={isPrint ? '' : 'divide-y divide-cardAccent'}>
               {filteredOrders.map((o: any) => (
-                <tr key={o.id} className={isPrint ? 'border-b border-gray-200' : 'hover:bg-white/5 transition-colors'}>
+                <tr key={o.id} className={isPrint ? 'border-b border-gray-200' : 'hover:bg-background/60 transition-colors'}>
                   <td className="px-6 py-5 font-bold">#{getOrderDisplayNumber(o)}</td>
                   <td className="px-6 py-5 text-center text-xs opacity-70">{new Date(o.createdAt).toLocaleString()}</td>
                   <td className="px-6 py-5 text-center text-xs font-black">{o.type}</td>
@@ -400,9 +400,9 @@ const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByD
     return (
       <div className="space-y-12">
         {!isPrint && <SummaryCard title="إجمالي المشتريات" value={totalPurchases} currency={currency} color="text-accentBlue" />}
-        <div className={`rounded-[32px] overflow-hidden border ${isPrint ? 'border-black' : 'border-white/5 bg-surface/20'}`}>
+        <div className={`rounded-[32px] overflow-hidden border ${isPrint ? 'border-black' : 'border-cardAccent bg-surface/20'}`}>
           <table className="w-full text-sm text-right">
-            <thead className={isPrint ? 'border-b-2 border-black bg-gray-100' : 'bg-background/50 border-b border-white/5'}>
+            <thead className={isPrint ? 'border-b-2 border-black bg-gray-100' : 'bg-background/50 border-b border-cardAccent'}>
               <tr>
                 <th className="px-6 py-5">تاريخ الفاتورة</th>
                 <th className="px-6 py-5 text-center">المورد</th>
@@ -410,9 +410,9 @@ const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByD
                 <th className="px-6 py-5 text-left">القيمة</th>
               </tr>
             </thead>
-            <tbody className={isPrint ? '' : 'divide-y divide-white/5'}>
+            <tbody className={isPrint ? '' : 'divide-y divide-cardAccent'}>
               {filteredPurchases.map((p: any) => (
-                <tr key={p.id} className={isPrint ? 'border-b' : 'hover:bg-white/5 transition-colors'}>
+                <tr key={p.id} className={isPrint ? 'border-b' : 'hover:bg-background/60 transition-colors'}>
                   <td className="px-6 py-5">{p.date}</td>
                   <td className="px-6 py-5 text-center font-bold text-accentBlue">{p.supplierName}</td>
                   <td className="px-6 py-5 text-center opacity-60">#{p.invoiceNumber}</td>
@@ -438,9 +438,9 @@ const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByD
             <SummaryCard title="صافي حركة الصندوق" value={income - expense} currency={currency} color="text-primary" />
           </div>
         )}
-        <div className={`rounded-[32px] overflow-hidden border ${isPrint ? 'border-black' : 'border-white/5 bg-surface/20'}`}>
+        <div className={`rounded-[32px] overflow-hidden border ${isPrint ? 'border-black' : 'border-cardAccent bg-surface/20'}`}>
           <table className="w-full text-sm text-right">
-            <thead className={isPrint ? 'border-b-2 border-black bg-gray-100' : 'bg-background/50 border-b border-white/5'}>
+            <thead className={isPrint ? 'border-b-2 border-black bg-gray-100' : 'bg-background/50 border-b border-cardAccent'}>
               <tr>
                 <th className="px-6 py-5">التاريخ</th>
                 <th className="px-6 py-5 text-center">النوع</th>
@@ -448,9 +448,9 @@ const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByD
                 <th className="px-6 py-5 text-left">المبلغ</th>
               </tr>
             </thead>
-            <tbody className={isPrint ? '' : 'divide-y divide-white/5'}>
+            <tbody className={isPrint ? '' : 'divide-y divide-cardAccent'}>
               {filteredTreasury.map((t: any) => (
-                <tr key={t.id} className={isPrint ? 'border-b' : 'hover:bg-white/5 transition-colors'}>
+                <tr key={t.id} className={isPrint ? 'border-b' : 'hover:bg-background/60 transition-colors'}>
                   <td className="px-6 py-5 text-xs opacity-60">{new Date(t.date).toLocaleDateString()}</td>
                   <td className={`px-6 py-5 text-center font-black ${t.type === 'income' ? 'text-accentGreen' : 'text-red-500'}`}>
                     <span className={`px-3 py-1 rounded-lg text-[10px] ${t.type === 'income' ? 'bg-accentGreen/10' : 'bg-red-500/10'}`}>
@@ -633,9 +633,9 @@ const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByD
     return (
       <div className="space-y-12">
         {!isPrint && <SummaryCard title="إجمالي القيمة المالية للمخزون" value={totalInventoryValue} currency={currency} color="text-orange-400" />}
-        <div className={`rounded-[32px] overflow-hidden border ${isPrint ? 'border-black' : 'border-white/5 bg-surface/20'}`}>
+        <div className={`rounded-[32px] overflow-hidden border ${isPrint ? 'border-black' : 'border-cardAccent bg-surface/20'}`}>
           <table className="w-full text-sm text-right">
-            <thead className={isPrint ? 'border-b-2 border-black bg-gray-100' : 'bg-background/50 border-b border-white/5'}>
+            <thead className={isPrint ? 'border-b-2 border-black bg-gray-100' : 'bg-background/50 border-b border-cardAccent'}>
               <tr>
                 <th className="px-6 py-5">الصنف</th>
                 <th className="px-6 py-5 text-center">الكمية الحالية</th>
@@ -643,11 +643,11 @@ const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByD
                 <th className="px-6 py-5 text-left">قيمة المخزون</th>
               </tr>
             </thead>
-            <tbody className={isPrint ? '' : 'divide-y divide-white/5'}>
+            <tbody className={isPrint ? '' : 'divide-y divide-cardAccent'}>
               {inventory.map((item: any) => {
                 const qty = Object.values(item.warehouseQuantities).reduce((a: any, b: any) => a + b, 0) as number;
                 return (
-                  <tr key={item.id} className={isPrint ? 'border-b' : 'hover:bg-white/5 transition-colors'}>
+                  <tr key={item.id} className={isPrint ? 'border-b' : 'hover:bg-background/60 transition-colors'}>
                     <td className="px-6 py-5 font-bold">{language === 'ar' ? item.nameAr : item.nameEn}</td>
                     <td className="px-6 py-5 text-center font-black">{qty} <span className="text-[10px] text-secondary">{item.unit}</span></td>
                     <td className="px-6 py-5 text-center text-xs opacity-70">{item.costPerUnit}</td>
@@ -663,25 +663,25 @@ const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByD
   }
 
   if (type === 'expenses') {
-    const expenses = filteredTreasury.filter((t: any) => t.type === 'expense');
+    const expenses = filteredTreasury.filter(isOperatingTreasuryExpense);
     const totalExpenses = expenses.reduce((s: number, t: any) => s + t.amount, 0);
     return (
       <div className="space-y-12">
         {!isPrint && <SummaryCard title="إجمالي المصاريف" value={totalExpenses} currency={currency} color="text-red-500" />}
-        <div className={`rounded-[32px] overflow-hidden border ${isPrint ? 'border-black' : 'border-white/5 bg-surface/20'}`}>
+        <div className={`rounded-[32px] overflow-hidden border ${isPrint ? 'border-black' : 'border-cardAccent bg-surface/20'}`}>
           <table className="w-full text-sm text-right">
-            <thead className={isPrint ? 'border-b-2 border-black bg-gray-100' : 'bg-background/50 border-b border-white/5'}>
+            <thead className={isPrint ? 'border-b-2 border-black bg-gray-100' : 'bg-background/50 border-b border-cardAccent'}>
               <tr>
                 <th className="px-6 py-5">التاريخ</th>
                 <th className="px-6 py-5">البند / البيان</th>
                 <th className="px-6 py-5 text-left">المبلغ</th>
               </tr>
             </thead>
-            <tbody className={isPrint ? '' : 'divide-y divide-white/5'}>
+            <tbody className={isPrint ? '' : 'divide-y divide-cardAccent'}>
               {expenses.map((e: any) => (
-                <tr key={e.id} className={isPrint ? 'border-b' : 'hover:bg-white/5 transition-colors'}>
+                <tr key={e.id} className={isPrint ? 'border-b' : 'hover:bg-background/60 transition-colors'}>
                   <td className="px-6 py-5 text-xs opacity-60">{new Date(e.date).toLocaleDateString()}</td>
-                  <td className="px-6 py-5 font-bold text-white/90">{e.description}</td>
+                  <td className="px-6 py-5 font-bold text-textPrimary">{e.description}</td>
                   <td className="px-6 py-5 text-left font-black text-red-500">{e.amount.toLocaleString()} {currency}</td>
                 </tr>
               ))}
@@ -696,7 +696,7 @@ const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByD
 };
 
 const SummaryCard = ({ title, value, currency, color }: any) => (
-  <div className="bg-background/40 p-8 rounded-[32px] border border-white/5 shadow-inner">
+  <div className="bg-background/40 p-8 rounded-[32px] border border-cardAccent shadow-inner">
     <p className="text-[10px] font-black text-secondary uppercase tracking-widest mb-3">{title}</p>
     <h4 className={`text-3xl font-black ${color}`}>
       {typeof value === 'number' ? value.toLocaleString() : value}
@@ -708,7 +708,7 @@ const SummaryCard = ({ title, value, currency, color }: any) => (
 const generateReportData = (type: string, orders: any[], purchases: any[], treasury: any[], inventory: any[], filterFn: any) => {
   switch (type) {
     case 'sales':
-      return filterFn(orders, 'createdAt').map((o: any) => ({
+      return filterFn(orders.filter(isCountedSale), 'createdAt').map((o: any) => ({
         ID: getOrderDisplayNumber(o),
         Date: o.createdAt,
         Type: o.type,
@@ -716,14 +716,14 @@ const generateReportData = (type: string, orders: any[], purchases: any[], treas
         Total: o.total
       }));
     case 'purchases':
-      return filterFn(purchases, 'date').map((p: any) => ({
+      return filterFn(purchases.filter((p: any) => p.status !== 'voided'), 'date').map((p: any) => ({
         Date: p.date,
         Supplier: p.supplierName,
         Invoice: p.invoiceNumber,
         Amount: p.totalAmount
       }));
     case 'treasury':
-      return filterFn(treasury, 'date').map((t: any) => ({
+      return filterFn(treasury.filter((t: any) => !t.isLegacy), 'date').map((t: any) => ({
         Date: t.date,
         Type: t.type,
         Description: t.description,

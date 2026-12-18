@@ -1,35 +1,112 @@
 
 <!DOCTYPE html>
-<html lang="ar" dir="rtl" class="dark">
+<html lang="ar" dir="rtl">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#141416" />
+    <meta name="theme-color" content="#F5EDDC" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="icon" type="image/jpeg" href="/terrea-logo.jpg" />
     <link rel="manifest" href="manifest.json" />
-    <title>M4D CAFE</title>
+    <title>Terrèa</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
     <style>
       :root {
         --font-main: 'Cairo', sans-serif;
-        /* Light Mode Colors */
-        --color-bg: #F4F7FB;
-        --color-surface: #FFFFFF;
-        --color-card-accent: #E9ECEF;
-        --color-secondary: #6E6B7B;
-        --color-text-primary: #2F2B3D;
+        /* Terrèa Light: Beige + Deep Forest Green, bronze-gold accent (from the logo) */
+        --color-primary: #2F5D3A;
+        --color-primary-rgb: 47 93 58;
+        --color-primary-fg-rgb: 47 93 58;    /* primary used as TEXT/icon colour */
+        --color-chart: #2F5D3A;
+        --color-bg: #F5EDDC;
+        --color-bg-rgb: 245 237 220;
+        --color-surface: #FFFBF2;
+        --color-surface-rgb: 255 251 242;
+        --color-card-accent: #E2D4B5;
+        --color-card-accent-rgb: 226 212 181;
+        --color-secondary: #6A6B4B;
+        --color-secondary-rgb: 106 107 75;
+        --color-text-primary: #1D2A1F;
+        --color-text-primary-rgb: 29 42 31;
+        --color-olive-botanical-rgb: 138 109 31;
       }
 
       .dark {
-        /* Dark Mode Colors (Original) */
-        --color-bg: #141416;
-        --color-surface: #1F1F22;
-        --color-card-accent: #28282D;
-        --color-secondary: #9A9A9A;
-        --color-text-primary: #FFFFFF;
+        /* Terrèa Dark: deep green canvas + light-beige cards (cards re-use the light palette, see below) */
+        --color-primary: #357D4B;
+        --color-primary-rgb: 53 125 75;
+        --color-primary-fg-rgb: 130 205 150; /* light green for text/icons sitting on the green canvas */
+        --color-chart: #82CD96;
+        --color-bg: #0E2619;
+        --color-bg-rgb: 14 38 25;
+        --color-surface: #F7F3E8;            /* ivory cards */
+        --color-surface-rgb: 247 243 232;
+        --color-card-accent: #25432F;
+        --color-card-accent-rgb: 37 67 47;
+        --color-secondary: #BCC6A8;
+        --color-secondary-rgb: 188 198 168;
+        --color-text-primary: #F5EFDD;
+        --color-text-primary-rgb: 245 239 221;
+        --color-olive-botanical-rgb: 226 196 122;
+      }
+
+      /* Dark mode: anything sitting on a beige card (bg-surface) uses the LIGHT palette,
+         so text is dark-green on beige and the contrast stays high. */
+      .dark :is([class*="bg-surface"], [class*="--color-surface"]) {
+        color-scheme: light;
+        --color-primary: #2F5D3A;
+        --color-primary-rgb: 47 93 58;
+        --color-primary-fg-rgb: 47 93 58;
+        --color-chart: #2F5D3A;
+        --color-bg: #EBE6D4;
+        --color-bg-rgb: 235 230 212;
+        --color-card-accent: #D9D3BB;
+        --color-card-accent-rgb: 217 211 187;
+        --color-secondary: #505C46;
+        --color-secondary-rgb: 80 92 70;
+        --color-text-primary: #14261A;
+        --color-text-primary-rgb: 20 38 26;
+        --color-olive-botanical-rgb: 98 74 10;
+        color: var(--color-text-primary);
+      }
+
+      .dark { color-scheme: dark; }
+      /* Buttons written as "bg-primary text-background" (dark text on green) -> white text in dark mode */
+      .dark .bg-primary.text-background { color: #FFFFFF; }
+
+      /* Dark mode: status colours sitting on beige cards need darker shades to stay readable (AA) */
+      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-red-400,
+      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-red-500,
+      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-red-600 { color: #A31F14; }
+      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-orange-400,
+      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-orange-500 { color: #A24A0A; }
+      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-amber-400,
+      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-amber-500 { color: #774E08; }
+      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-emerald-400,
+      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-emerald-500,
+      .dark :is([class*="bg-surface"], [class*="--color-surface"]):not(.dark-chrome) .text-accentGreen { color: #175E36; }
+
+      /* Dark mode: sidebar + header stay deep green (not beige) -> restore the dark palette inside them */
+      .dark .dark-chrome {
+        color-scheme: dark;
+        background-color: #143322;
+        --color-primary: #357D4B;
+        --color-primary-rgb: 53 125 75;
+        --color-primary-fg-rgb: 130 205 150;
+        --color-chart: #82CD96;
+        --color-bg: #0E2619;
+        --color-bg-rgb: 14 38 25;
+        --color-card-accent: #25432F;
+        --color-card-accent-rgb: 37 67 47;
+        --color-secondary: #BCC6A8;
+        --color-secondary-rgb: 188 198 168;
+        --color-text-primary: #F5EFDD;
+        --color-text-primary-rgb: 245 239 221;
+        --color-olive-botanical-rgb: 226 196 122;
+        color: var(--color-text-primary);
       }
 
       body {
@@ -51,7 +128,7 @@
         border-radius: 10px;
       }
       ::-webkit-scrollbar-thumb:hover {
-        background: #FF9F43;
+        background: var(--color-primary);
       }
 
       [dir="rtl"] .sidebar-active-indicator {
@@ -59,8 +136,13 @@
         left: auto;
       }
 
+      /* Primary as text/icon colour: use the lighter gold in dark mode for contrast */
+      .dark .text-primary { color: rgb(var(--color-primary-fg-rgb) / var(--tw-text-opacity, 1)); }
+      .dark .hover\:text-primary:hover { color: rgb(var(--color-primary-fg-rgb) / var(--tw-text-opacity, 1)); }
+      .dark .group:hover .group-hover\:text-primary { color: rgb(var(--color-primary-fg-rgb) / var(--tw-text-opacity, 1)); }
+
       .glow-primary {
-        box-shadow: 0 4px 14px 0 rgba(255, 159, 67, 0.39);
+        box-shadow: 0 4px 14px 0 rgba(47, 93, 58, 0.30);
       }
 
       input, select, textarea {
@@ -71,7 +153,7 @@
       }
       
       input:focus {
-        border-color: #FF9F43 !important;
+        border-color: var(--color-primary) !important;
         outline: none;
       }
 
@@ -114,7 +196,7 @@
 
       /* Helper Classes for better visibility in light mode */
       .light-shadow {
-        box-shadow: 0 4px 24px 0 rgba(34, 41, 47, 0.1);
+        box-shadow: 0 4px 20px 0 rgba(27, 43, 30, 0.08);
       }
     </style>
   </head>

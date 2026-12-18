@@ -102,9 +102,9 @@ export const ZONE_META: Record<
   divider: {
     labelAr: 'حائط / فاصل',
     labelEn: 'Wall / Divider',
-    bgClass: 'bg-white/15',
-    borderClass: 'border-white/30 border-solid',
-    badgeClass: 'bg-white/15 text-textPrimary border-white/25',
+    bgClass: 'bg-background/80',
+    borderClass: 'border-cardAccent border-solid',
+    badgeClass: 'bg-background/80 text-textPrimary border-cardAccent',
     icon: Minus,
     isLandmark: true,
   },
@@ -366,7 +366,7 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
           onClick={() => {
             if (onCanvasClick) onCanvasClick();
           }}
-          className="relative origin-top-left rounded-[22px] border border-white/10 overflow-hidden shadow-2xl"
+          className="relative origin-top-left rounded-[22px] border border-cardAccent overflow-hidden shadow-2xl"
           style={{
             width: canvasW,
             height: canvasH,
@@ -467,8 +467,8 @@ export const FloorPlanCanvas: React.FC<FloorPlanCanvasProps> = ({
             const hasPendingQr = qrOrders.some(o => o.status === 'pending');
             const isSelected = selectedTableId === table.id || activeTableId === table.id;
 
-            let surfaceClass = 'bg-surface/95 border-white/15 hover:border-primary/60 text-textPrimary';
-            let chairClass = 'bg-surface border-white/20';
+            let surfaceClass = 'bg-surface/95 border-cardAccent hover:border-primary/60 text-textPrimary';
+            let chairClass = 'bg-surface border-cardAccent';
             let statusDot = 'bg-emerald-400';
 
             if (hasPendingQr) {

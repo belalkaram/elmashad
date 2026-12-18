@@ -7,7 +7,7 @@ import { PlatformError } from '../../services/platformApi';
 export const card = 'bg-surface border border-cardAccent rounded-2xl p-5';
 export const inputCls = 'w-full px-3 py-2.5 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold text-sm';
 export const btn = 'inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black border border-cardAccent text-secondary hover:text-textPrimary disabled:opacity-50';
-export const primaryBtn = 'inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-black bg-primary text-[#141416] disabled:opacity-50';
+export const primaryBtn = 'inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-black bg-primary text-[#FFF8F0] disabled:opacity-50';
 
 /** Picks the Arabic or English text for the current language. */
 export const useT = () => {

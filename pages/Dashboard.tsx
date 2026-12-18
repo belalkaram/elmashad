@@ -21,7 +21,7 @@ import { computeSalesMetrics } from '../core/metrics.mjs';
 import { hasTab } from '../features/pos/tableTabs';
 
 // Palette mapping for consistent visualization
-const CHART_COLORS = ['#FF9F43', '#374151', '#28C76F', '#EA5455', '#7367F0', '#F1C40F'];
+const CHART_COLORS = ['#2F5D3A', '#C9A24B', '#6B8F5A', '#B86327', '#4F7F63', '#8A6D1F'];
 
 const StatCard = ({ title, value, icon: Icon, colorClass, subtitle, onClick }: any) => (
   <button
@@ -63,7 +63,7 @@ const Dashboard: React.FC = () => {
       .then(data => { if (active) setServerSummary(data); })
       .catch(() => { if (active) setServerSummary(null); });
     return () => { active = false; };
-  }, [range.from, range.to]);
+  }, [range.from, range.to, allOrders.length, treasury.length]);
 
   // Every stat, chart and list below works on `orders`, which is already filtered.
   const orders = useMemo(
@@ -234,7 +234,7 @@ const Dashboard: React.FC = () => {
           icon={AlertTriangle}
           colorClass="text-red-500"
           subtitle={`${language === 'ar' ? 'أصناف نواقص:' : 'Low stock:'} ${lowStockItems}`}
-          onClick={() => navigate(lowStockItems > 0 ? '/inventory/list' : '/customers')}
+          onClick={() => navigate(lowStockItems > 0 ? '/inventory/shortage' : '/customers')}
         />
       </div>
 
@@ -249,15 +249,15 @@ const Dashboard: React.FC = () => {
               <AreaChart data={salesData}>
                 <defs>
                   <linearGradient id="colorTotal" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#ff9f43" stopOpacity={0.3}/>
-                    <stop offset="95%" stopColor="#ff9f43" stopOpacity={0}/>
+                    <stop offset="5%" stopColor="var(--color-chart)" stopOpacity={0.28}/>
+                    <stop offset="95%" stopColor="var(--color-chart)" stopOpacity={0}/>
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#ffffff05" vertical={false} />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#9A9A9A', fontSize: 10, fontWeight: 'bold' }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(106, 107, 75, 0.2)" vertical={false} />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: 'var(--color-secondary)', fontSize: 10, fontWeight: 'bold' }} />
                 <YAxis hide />
-                <Tooltip contentStyle={{ backgroundColor: '#1e1e21', border: 'none', borderRadius: '16px', color: '#fff', fontSize: '12px' }} />
-                <Area type="monotone" dataKey="total" stroke="#ff9f43" fillOpacity={1} fill="url(#colorTotal)" strokeWidth={4} />
+                <Tooltip contentStyle={{ backgroundColor: '#1D2A1F', border: 'none', borderRadius: '16px', color: '#F5EDDC', fontSize: '12px' }} />
+                <Area type="monotone" dataKey="total" stroke="var(--color-chart)" fillOpacity={1} fill="url(#colorTotal)" strokeWidth={4} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -288,7 +288,7 @@ const Dashboard: React.FC = () => {
                 </div>
                 <div className="w-full space-y-2 max-h-[140px] overflow-y-auto no-scrollbar">
                     {categoryDistribution.map((item, idx) => (
-                      <div key={idx} className="flex justify-between items-center text-[10px] font-bold bg-background/40 p-2.5 rounded-xl border border-white/5">
+                      <div key={idx} className="flex justify-between items-center text-[10px] font-bold bg-background/40 p-2.5 rounded-xl border border-cardAccent">
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
                             <span className="text-textPrimary font-black truncate">{item.name}</span>
@@ -366,7 +366,7 @@ const Dashboard: React.FC = () => {
            <h3 className="text-lg font-black text-textPrimary mb-6 flex items-center gap-3"><CheckCircle2 className="text-accentGreen" /> سجل العمليات الأخيرة</h3>
            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {orders.slice(0, 3).map(order => (
-                <div key={order.id} className="flex justify-between items-center p-5 bg-background/50 rounded-2xl border border-white/5 group hover:border-primary/20 transition-all">
+                <div key={order.id} className="flex justify-between items-center p-5 bg-background/50 rounded-2xl border border-cardAccent group hover:border-primary/20 transition-all">
                    <div className="flex items-center gap-4">
                       <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary group-hover:bg-primary group-hover:text-background transition-all">
                          <ShoppingBag size={18} />

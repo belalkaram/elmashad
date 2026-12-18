@@ -41,6 +41,7 @@ const Treasury: React.FC = () => {
     const [amount, setAmount] = useState<number>(0);
     const [description, setDescription] = useState('');
     const [category, setCategory] = useState('general');
+    const [account, setAccount] = useState<'cash' | 'instapay'>('cash');
 
     const categories = [
         { id: 'general', label: language === 'ar' ? 'عام' : 'General' },
@@ -53,15 +54,27 @@ const Treasury: React.FC = () => {
         { id: 'other', label: language === 'ar' ? 'أخرى' : 'Other' }
     ];
 
+    const categoryLabels: Record<string, string> = {
+        ...Object.fromEntries(categories.map(c => [c.id, c.label])),
+        drawer_expense: language === 'ar' ? 'مصروف درج' : 'Drawer Expense',
+        customer_collection: language === 'ar' ? 'تحصيل عميل' : 'Customer Collection',
+        supplier_payment: language === 'ar' ? 'سداد مورد' : 'Supplier Payment',
+        debt_payment: language === 'ar' ? 'سداد مديونية' : 'Debt Payment',
+        sale_void: language === 'ar' ? 'إلغاء فاتورة بيع' : 'Sale Void',
+        purchase_void: language === 'ar' ? 'إلغاء فاتورة شراء' : 'Purchase Void',
+        payment_change: language === 'ar' ? 'تعديل طريقة دفع' : 'Payment Change',
+    };
+
     const openAddModal = (type: 'income' | 'expense') => {
         setTransactionType(type);
         setAmount(0);
         setDescription('');
         setCategory('general');
+        setAccount('cash');
         setShowModal(true);
     };
 
-    const handleSaveTransaction = () => {
+    const handleSaveTransaction = async () => {
         if (amount <= 0) {
             addToast('المبلغ يجب أن يكون أكبر من صفر', 'error');
             return;
@@ -71,17 +84,25 @@ const Treasury: React.FC = () => {
             return;
         }
 
-        addTransaction({
-            id: Date.now().toString(),
-            type: transactionType,
-            category: category as any,
-            amount: Number(amount),
-            date: new Date().toISOString(),
-            description: description,
-            performedBy: { name: user || 'Anonymous', role: userRole || 'Unknown' }
-        });
-        setShowModal(false);
-        addToast('تم تسجيل العملية بنجاح', 'success');
+        try {
+            await addTransaction({
+                id: Date.now().toString(),
+                type: transactionType,
+                category: category as any,
+                account,
+                amount: Number(amount),
+                date: new Date().toISOString(),
+                description: description,
+                performedBy: { name: user || 'Anonymous', role: userRole || 'Unknown' }
+            });
+            setShowModal(false);
+            addToast('تم تسجيل العملية بنجاح', 'success');
+            if (userRole !== 'cashier') {
+                getTreasurySummary().then(setSummary).catch(() => {});
+            }
+        } catch (err: any) {
+            addToast(err?.message || 'تعذر تسجيل العملية', 'error');
+        }
     };
 
     const handleCloseShiftAction = async () => {
@@ -131,8 +152,14 @@ const Treasury: React.FC = () => {
                                 <p className="text-lg font-black text-textPrimary">{activeShift.startBalance.toLocaleString()}</p>
                             </div>
                             <div className="bg-background/40 p-6 rounded-3xl border border-cardAccent">
-                                <p className="text-[9px] font-black text-secondary mb-1">المتوقع في الصندوق</p>
-                                <p className="text-lg font-black text-accentGreen">{(activeShift.startBalance + activeShift.totalSales).toLocaleString()}</p>
+                                <p className="text-[9px] font-black text-secondary mb-1">
+                                    {activeShift.expectedBalance !== undefined && activeShift.expectedBalance !== null ? 'المتوقع في الصندوق' : 'الدرج (يُحسب عند الإغلاق)'}
+                                </p>
+                                <p className="text-lg font-black text-accentGreen">
+                                    {activeShift.expectedBalance !== undefined && activeShift.expectedBalance !== null
+                                        ? activeShift.expectedBalance.toLocaleString()
+                                        : activeShift.startBalance.toLocaleString()}
+                                </p>
                             </div>
                         </div>
 
@@ -143,7 +170,7 @@ const Treasury: React.FC = () => {
                             >
                                 <Lock size={20} /> إغلاق الوردية (التقفيل)
                             </button>
-                            <p className="text-center text-[10px] text-secondary mt-4 italic">بمجرد التأكيد، سيتم تصفير درج النقدية وترحيل المبلغ للخزينة الرئيسية</p>
+                            <p className="text-center text-[10px] text-secondary mt-4 italic">بمجرد التأكيد، سيتم إغلاق الوردية وتسجيل جرد الدرج في التقرير</p>
                         </div>
                     </div>
                 )}
@@ -213,6 +240,7 @@ const Treasury: React.FC = () => {
                                 <th className="px-8 py-6 font-black">التاريخ</th>
                                 <th className="px-8 py-6 font-black text-center">تم بواسطة</th>
                                 <th className="px-8 py-6 font-black text-center">{t('type')}</th>
+                                <th className="px-8 py-6 font-black text-center">الحساب</th>
                                 <th className="px-8 py-6 font-black">التصنيف</th>
                                 <th className="px-8 py-6 font-black">{t('description')}</th>
                                 <th className="px-8 py-6 font-black text-left">{t('amount')}</th>
@@ -221,7 +249,10 @@ const Treasury: React.FC = () => {
                         <tbody className="divide-y divide-cardAccent">
                             {treasury.map(trx => (
                                 <tr key={trx.id} className="hover:bg-background/40 transition-colors group">
-                                    <td className="px-8 py-6 whitespace-nowrap text-secondary font-bold">{new Date(trx.date).toLocaleDateString()}</td>
+                                    <td className="px-8 py-6 whitespace-nowrap text-secondary font-bold">
+                                        {new Date(trx.date).toLocaleDateString()}
+                                        {trx.isLegacy && <span className="mr-2 px-2 py-0.5 rounded-lg bg-secondary/10 text-secondary text-[10px] font-black">أرشيف</span>}
+                                    </td>
                                     <td className="px-8 py-6">
                                         <div className="flex items-center justify-center gap-2 px-3 py-1.5 bg-background rounded-xl border border-cardAccent text-[10px] text-textPrimary">
                                             <User size={12} className="text-primary" />
@@ -234,8 +265,13 @@ const Treasury: React.FC = () => {
                                             {trx.type === 'income' ? t('receiptVoucher') : t('paymentVoucher')}
                                         </span>
                                     </td>
+                                    <td className="px-8 py-6 text-center">
+                                        <span className={`px-3 py-1 rounded-xl text-[10px] font-black ${trx.account === 'instapay' ? 'bg-accentBlue/10 text-accentBlue' : 'bg-primary/10 text-primary'}`}>
+                                            {trx.account === 'instapay' ? 'InstaPay' : 'كاش'}
+                                        </span>
+                                    </td>
                                     <td className="px-8 py-6 text-textPrimary font-bold">
-                                        {categories.find(c => c.id === trx.category)?.label || trx.category}
+                                        {categoryLabels[trx.category] || trx.category}
                                     </td>
                                     <td className="px-8 py-6 text-textPrimary font-bold">{trx.description}</td>
                                     <td className={`px-8 py-6 font-black text-lg text-left ${trx.type === 'income' ? 'text-accentGreen' : 'text-red-500'}`}>
@@ -256,6 +292,18 @@ const Treasury: React.FC = () => {
                             <div className="space-y-2">
                                 <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-2">{t('amount')}</label>
                                 <Input type="number" value={amount || ''} onChange={e => setAmount(Number(e.target.value))} placeholder="0.00" className="text-2xl font-black h-16" autoFocus />
+                            </div>
+
+                            <div className="space-y-2">
+                                <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-2">الحساب</label>
+                                <select
+                                    className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold appearance-none"
+                                    value={account}
+                                    onChange={e => setAccount(e.target.value as 'cash' | 'instapay')}
+                                >
+                                    <option value="cash">كاش</option>
+                                    <option value="instapay">InstaPay</option>
+                                </select>
                             </div>
 
                             <div className="space-y-2">

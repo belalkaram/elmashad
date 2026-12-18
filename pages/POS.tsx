@@ -48,8 +48,8 @@ const CATEGORY_ICONS: [RegExp, typeof Utensils][] = [
 ];
 
 const CATEGORY_COLORS = [
-  '#FF9F43', '#28C76F', '#374151', '#EA5455',
-  '#7367F0', '#F1C40F', '#E91E63', '#009688', '#607D8B', '#9C27B0'
+  '#2F6B3F', '#38844A', '#B86327', '#4A614D',
+  '#2D6A4F', '#7F5539', '#40916C', '#52796F', '#9C6644', '#1B4332'
 ];
 
 const POS: React.FC = () => {
@@ -239,7 +239,7 @@ const POS: React.FC = () => {
   const tender = cashTender(cashReceived, payableTotal);
 
   const getCategoryColor = (catId: string) => {
-    if (catId === 'all') return '#FF9F43';
+    if (catId === 'all') return '#2F6B3F';
     const index = categories.findIndex(c => c.id === catId);
     return CATEGORY_COLORS[index % CATEGORY_COLORS.length];
   };
@@ -1447,7 +1447,7 @@ const POS: React.FC = () => {
       {/* Success Modal */}
       {showSuccessModal && lastOrder && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-background/95 backdrop-blur-md p-4 no-print text-center">
-          <div className="bg-surface rounded-[36px] border border-white/10 w-full max-w-xs shadow-2xl p-8">
+          <div className="bg-surface rounded-[36px] border border-cardAccent w-full max-w-xs shadow-2xl p-8">
             <div className="w-14 h-14 bg-accentGreen/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-accentGreen/20">
               <CheckCircle2 size={32} className="text-accentGreen" />
             </div>

@@ -176,6 +176,7 @@ export interface StockMovement {
   referenceId?: string;
   date: string;
   notes?: string;
+  createdAt?: string;
 }
 
 export interface Customer {
@@ -228,11 +229,33 @@ export interface Purchase {
 export interface TreasuryTransaction {
   id: string;
   type: 'income' | 'expense';
-  category: 'purchases' | 'salaries' | 'sales' | 'general' | 'debt_payment' | 'rent' | 'maintenance' | 'utilities' | 'other';
+  category:
+    | 'purchases'
+    | 'salaries'
+    | 'sales'
+    | 'general'
+    | 'debt_payment'
+    | 'rent'
+    | 'maintenance'
+    | 'utilities'
+    | 'other'
+    | 'drawer_expense'
+    | 'customer_collection'
+    | 'supplier_payment'
+    | 'sale_void'
+    | 'purchase_void'
+    | 'payment_change'
+    | (string & {});
   amount: number;
   date: string;
   description: string;
   referenceId?: string;
+  account?: 'cash' | 'instapay';
+  shiftId?: string | null;
+  orderId?: string | null;
+  reversalOf?: string | null;
+  isLegacy?: boolean;
+  createdAt?: string;
   performedBy?: {
     name: string;
     role: string;

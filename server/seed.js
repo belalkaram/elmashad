@@ -6,8 +6,8 @@ async function seedDatabase() {
     INSERT INTO app_settings (id, data) VALUES (1, $1)
     ON CONFLICT (id) DO NOTHING
   `, [JSON.stringify({
-    restaurantNameEn: "M4D CAFE",
-    restaurantNameAr: "M4D CAFE",
+    restaurantNameEn: "Terrèa",
+    restaurantNameAr: "Terrèa",
     branchNameAr: "الفرع الرئيسي",
     taxId: "123-456-789",
     addressAr: "15 شارع الجمهورية، القاهرة",

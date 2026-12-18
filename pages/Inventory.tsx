@@ -35,10 +35,9 @@ const Inventory: React.FC = () => {
     const filteredInventory = useMemo(() => {
         return inventory.filter(item => {
             const matchesSearch = item.nameAr.toLowerCase().includes(searchQuery.toLowerCase()) || item.nameEn.toLowerCase().includes(searchQuery.toLowerCase());
-            const hasQtyInWh = warehouseFilter === 'all' || (item.warehouseQuantities[warehouseFilter] || 0) > 0;
-            return matchesSearch && hasQtyInWh;
+            return matchesSearch;
         });
-    }, [inventory, searchQuery, warehouseFilter]);
+    }, [inventory, searchQuery]);
 
     const handleOpenAdd = () => {
         setFormItem({ nameEn: '', nameAr: '', unit: 'kg', minLevel: 5, costPerUnit: 0, warehouseQuantities: {} });
@@ -55,11 +54,11 @@ const Inventory: React.FC = () => {
 
     const handleSave = () => {
         if (!formItem.nameEn || !formItem.nameAr) return;
-        const safeQuantities: { [key: string]: number } = {};
-        warehouses.forEach(w => { safeQuantities[w.id] = Number(formItem.warehouseQuantities?.[w.id] || 0); });
         if (isEdit && formItem.id) {
-            editInventoryItem({ ...formItem, warehouseQuantities: safeQuantities } as InventoryItem);
+            editInventoryItem(formItem as InventoryItem);
         } else {
+            const safeQuantities: { [key: string]: number } = {};
+            warehouses.forEach(w => { safeQuantities[w.id] = Number(formItem.warehouseQuantities?.[w.id] || 0); });
             addInventoryItem({ id: Date.now().toString(), nameEn: formItem.nameEn!, nameAr: formItem.nameAr!, unit: formItem.unit || 'kg', minLevel: Number(formItem.minLevel), costPerUnit: Number(formItem.costPerUnit), warehouseQuantities: safeQuantities });
         }
         setShowModal(false);
@@ -76,7 +75,10 @@ const Inventory: React.FC = () => {
                 </div>
                 <div className="flex flex-wrap gap-3">
                     {isOn('cap:inventory.transfer') && (
-                        <Button variant="secondary" onClick={() => setShowTransferModal(true)} className="gap-3">
+                        <Button variant="secondary" onClick={() => {
+                            setTransferData({ itemId: '', fromId: '', toId: '', quantity: 0, notes: '' });
+                            setShowTransferModal(true);
+                        }} className="gap-3">
                             <ArrowRightLeft size={18} className="text-accentBlue" /> نقل مخزون
                         </Button>
                     )}
@@ -139,7 +141,7 @@ const Inventory: React.FC = () => {
                             <thead className="text-[10px] text-secondary uppercase bg-background/50 border-b border-cardAccent">
                                 <tr>
                                     <th className="px-8 py-6 font-black">اسم المادة</th>
-                                    <th className="px-8 py-6 font-black text-center">الكمية الإجمالية</th>
+                                    <th className="px-8 py-6 font-black text-center">{warehouseFilter === 'all' ? 'الكمية الإجمالية' : 'الكمية في المخزن'}</th>
                                     <th className="px-8 py-6 font-black">حد التنبيه</th>
                                     <th className="px-8 py-6 font-black">التكلفة</th>
                                     <th className="px-8 py-6 font-black text-left">إجراء</th>
@@ -147,7 +149,9 @@ const Inventory: React.FC = () => {
                             </thead>
                             <tbody className="divide-y divide-cardAccent">
                                 {filteredInventory.map(item => {
-                                    const totalQty = getTotalQuantity(item);
+                                    const totalQty = warehouseFilter === 'all'
+                                        ? getTotalQuantity(item)
+                                        : Number(item.warehouseQuantities?.[warehouseFilter] ?? 0);
                                     const isCritical = totalQty <= item.minLevel;
                                     return (
                                         <tr key={item.id} className="hover:bg-background/40 transition-colors">
@@ -273,28 +277,28 @@ const Inventory: React.FC = () => {
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                 <div className="space-y-3">
                                     <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-3">المادة الخام</label>
-                                    <select className="w-full p-5 bg-background border border-cardAccent rounded-3xl text-textPrimary font-black outline-none focus:border-primary/50" onChange={e => setTransferData({ ...transferData, itemId: e.target.value })}>
+                                    <select className="w-full p-5 bg-background border border-cardAccent rounded-3xl text-textPrimary font-black outline-none focus:border-primary/50" value={transferData.itemId} onChange={e => setTransferData({ ...transferData, itemId: e.target.value })}>
                                         <option value="">اختر المادة...</option>
                                         {inventory.map(i => <option key={i.id} value={i.id}>{i.nameAr}</option>)}
                                     </select>
                                 </div>
                                 <div className="space-y-3">
                                     <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-3">الكمية</label>
-                                    <Input type="number" placeholder="0.00" className="p-5 h-auto text-xl font-black" onChange={e => setTransferData({ ...transferData, quantity: Number(e.target.value) })} />
+                                    <Input type="number" placeholder="0.00" className="p-5 h-auto text-xl font-black" value={transferData.quantity || ''} onChange={e => setTransferData({ ...transferData, quantity: Number(e.target.value) })} />
                                 </div>
                             </div>
 
                             <div className="grid grid-cols-2 gap-6">
                                 <div className="space-y-3">
                                     <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-3">من موقع</label>
-                                    <select className="w-full p-5 bg-background border border-cardAccent rounded-3xl text-textPrimary font-black outline-none focus:border-primary/50" onChange={e => setTransferData({ ...transferData, fromId: e.target.value })}>
+                                    <select className="w-full p-5 bg-background border border-cardAccent rounded-3xl text-textPrimary font-black outline-none focus:border-primary/50" value={transferData.fromId} onChange={e => setTransferData({ ...transferData, fromId: e.target.value })}>
                                         <option value="">المصدر</option>
                                         {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
                                     </select>
                                 </div>
                                 <div className="space-y-3">
                                     <label className="text-[10px] font-black text-secondary uppercase tracking-widest block mr-3">إلى موقع</label>
-                                    <select className="w-full p-5 bg-background border border-cardAccent rounded-3xl text-textPrimary font-black outline-none focus:border-primary/50" onChange={e => setTransferData({ ...transferData, toId: e.target.value })}>
+                                    <select className="w-full p-5 bg-background border border-cardAccent rounded-3xl text-textPrimary font-black outline-none focus:border-primary/50" value={transferData.toId} onChange={e => setTransferData({ ...transferData, toId: e.target.value })}>
                                         <option value="">الوجهة</option>
                                         {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
                                     </select>
@@ -307,6 +311,7 @@ const Inventory: React.FC = () => {
                                 try {
                                     await transferStock(transferData.itemId, transferData.fromId, transferData.toId, transferData.quantity, transferData.notes);
                                     notify.success('تم تحويل المخزون بنجاح');
+                                    setTransferData({ itemId: '', fromId: '', toId: '', quantity: 0, notes: '' });
                                     setShowTransferModal(false);
                                 } catch (err: any) {
                                     notify.error(err?.message || 'تعذر تحويل المخزون');

@@ -121,7 +121,7 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({ order, setting
             {/* Footer */}
             <div className="text-center mt-6 space-y-1 border-t border-gray-100 pt-4 italic">
                 <p className="text-[12px] font-black !text-black">{t('thankYou')}</p>
-                <p className="text-[8px] !text-gray-400 font-bold uppercase tracking-widest">Powered by M4D CAFE Systems</p>
+                <p className="text-[8px] !text-gray-400 font-bold uppercase tracking-widest">Powered by Terrèa</p>
             </div>
         </div>
     );

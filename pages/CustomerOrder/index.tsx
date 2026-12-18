@@ -17,8 +17,8 @@ export const CustomerOrderPage: React.FC = () => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [tables, setTables] = useState<Table[]>([]);
   const [settings, setSettings] = useState<Partial<AppSettings>>({
-    restaurantNameAr: 'M4D CAFE',
-    restaurantNameEn: 'M4D CAFE',
+    restaurantNameAr: 'Terrèa',
+    restaurantNameEn: 'Terrèa',
     currencyAr: 'ج.م',
     currencyEn: 'EGP',
   });
@@ -380,7 +380,7 @@ export const CustomerOrderPage: React.FC = () => {
           <div className="w-full bg-surface border border-cardAccent rounded-[32px] p-6 shadow-xl animate-in zoom-in-95 duration-500">
             <div className="text-center mb-8">
               <h2 className="text-2xl font-black mb-2">
-                {language === 'ar' ? 'أهلاً بك في M4D CAFE' : 'Welcome to our Cafe'}
+                {language === 'ar' ? 'أهلاً بك في Terrèa' : 'Welcome to Terrèa'}
               </h2>
               <p className="text-xs text-secondary font-bold">
                 {language === 'ar' ? 'أدخل تفاصيلك واختَر الطاولة لبدء تصفح المنيو والطلب' : 'Enter details and select table to browse menu and order'}

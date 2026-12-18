@@ -301,7 +301,7 @@ const Layout: React.FC = () => {
       {/* Sidebar */}
       <aside
         aria-hidden={!isSidebarOpen && window.innerWidth < 768}
-        className={`fixed inset-y-0 right-0 z-50 bg-surface border-l border-cardAccent flex flex-col shadow-2xl transition-all duration-300 md:static md:translate-x-0
+        className={`dark-chrome fixed inset-y-0 right-0 z-50 bg-surface border-l border-cardAccent flex flex-col shadow-2xl transition-all duration-300 md:static md:translate-x-0
           ${isSidebarOpen ? 'translate-x-0' : 'translate-x-full'}`}
         style={{ width: isCollapsed ? '5rem' : '16rem', minWidth: isCollapsed ? '5rem' : '16rem' }}
         role="navigation"
@@ -309,13 +309,13 @@ const Layout: React.FC = () => {
         {/* Sidebar Header */}
         <div className={`h-16 flex items-center border-b border-cardAccent shrink-0 ${isCollapsed ? 'justify-center' : 'justify-between px-4'}`}>
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 bg-primary rounded-xl flex items-center justify-center text-white font-black text-base shadow-lg shrink-0">ك</div>
+            <img src="/terrea-logo.jpg" alt="Terrèa" className="w-10 h-10 rounded-xl object-cover border border-cardAccent shadow-md shrink-0" />
             {!isCollapsed && (
               <div className="min-w-0">
                 <h1 className="font-black text-xs text-textPrimary truncate max-w-[120px]">
                   {language === 'ar' ? settings.restaurantNameAr : settings.restaurantNameEn}
                 </h1>
-                <p className="text-[8px] text-secondary font-bold uppercase tracking-widest">Cafeteria POS</p>
+                <p className="text-[8px] text-secondary font-bold uppercase tracking-widest">Terrèa POS</p>
               </div>
             )}
           </div>
@@ -376,7 +376,7 @@ const Layout: React.FC = () => {
       {/* Main Content */}
       <div className="flex-1 flex flex-col h-screen overflow-hidden">
         {/* Top Header */}
-        <header className="h-14 flex items-center justify-between px-3 sm:px-4 bg-surface z-30 shrink-0 border-b border-cardAccent">
+        <header className="h-14 flex items-center justify-between px-3 sm:px-4 bg-surface dark-chrome z-30 shrink-0 border-b border-cardAccent">
           <div className="flex items-center gap-2.5 flex-1">
             <button className="md:hidden p-2 text-textPrimary bg-background rounded-lg border border-cardAccent" onClick={() => setIsSidebarOpen(true)}>
               <MenuIcon size={20} />

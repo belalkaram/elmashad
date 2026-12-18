@@ -176,8 +176,8 @@ router.get('/menu', async (_req, res, next) => {
         status: r.status,
       })),
       settings: {
-        restaurantNameAr: rawSettings.restaurantNameAr || 'M4D CAFE',
-        restaurantNameEn: rawSettings.restaurantNameEn || 'M4D CAFE',
+        restaurantNameAr: rawSettings.restaurantNameAr || 'Terrèa',
+        restaurantNameEn: rawSettings.restaurantNameEn || 'Terrèa',
         branchNameAr: rawSettings.branchNameAr || '',
         currencyAr: rawSettings.currencyAr || 'ج.م',
         currencyEn: rawSettings.currencyEn || 'EGP',

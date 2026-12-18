@@ -2,7 +2,7 @@
 import React, { useMemo } from 'react';
 import { useData } from '../../context/DataContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { AlertTriangle, Package, Search } from 'lucide-react';
+import { AlertTriangle, Package } from 'lucide-react';
 
 const StockShortage: React.FC = () => {
     const { inventory } = useData();
@@ -16,7 +16,7 @@ const StockShortage: React.FC = () => {
                 ...item,
                 name: language === 'ar' ? item.nameAr : item.nameEn,
                 quantity: totalQty,
-                minStock: item.minLevel || 10
+                minStock: item.minLevel ?? 0
             };
         });
     }, [inventory, language]);
@@ -25,7 +25,7 @@ const StockShortage: React.FC = () => {
         return inventoryWithTotals.filter(i => i.quantity <= i.minStock).sort((a, b) => a.quantity - b.quantity);
     }, [inventoryWithTotals]);
 
-    const outOfStock = lowStockItems.filter(i => i.quantity === 0);
+    const outOfStock = lowStockItems.filter(i => i.quantity <= 0);
     const lowStock = lowStockItems.filter(i => i.quantity > 0);
 
     return (
@@ -44,7 +44,11 @@ const StockShortage: React.FC = () => {
                     {outOfStock.map(item => (
                         <div key={item.id} className="bg-surface p-4 rounded-2xl border border-red-500/20">
                             <p className="font-black text-textPrimary">{item.name}</p>
-                            <p className="text-red-500 text-sm font-bold">{language === 'ar' ? 'نفذ' : 'Out of stock'}</p>
+                            <p className="text-red-500 text-sm font-bold">
+                                {item.quantity < 0
+                                    ? (language === 'ar' ? `عجز: ${item.quantity} ${item.unit}` : `Deficit: ${item.quantity} ${item.unit}`)
+                                    : (language === 'ar' ? 'نفذ' : 'Out of stock')}
+                            </p>
                         </div>
                     ))}
                 </div>

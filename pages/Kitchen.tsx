@@ -62,7 +62,7 @@ const KitchenTicket = React.memo(({
                 <div className="flex justify-between items-start mb-3">
                     <div className="space-y-0.5">
                         <div className="flex items-center gap-1.5">
-                            <span className={`${isCompact ? 'text-lg' : 'text-xl'} font-black text-white`}>#{order.orderNumber || order.id.slice(-4)}</span>
+                            <span className={`${isCompact ? 'text-lg' : 'text-xl'} font-black text-textPrimary`}>#{order.orderNumber || order.id.slice(-4)}</span>
                             {isLate && <AlertTriangle size={14} className="text-red-500" />}
                         </div>
                         <p className="text-[9px] font-black text-secondary uppercase tracking-widest truncate max-w-[80px]">
@@ -76,11 +76,11 @@ const KitchenTicket = React.memo(({
 
                 <div className="space-y-1.5">
                     {order.items.map((item, idx) => (
-                        <div key={idx} className="bg-background/40 p-1.5 rounded-lg border border-white/5">
+                        <div key={idx} className="bg-background/40 p-1.5 rounded-lg border border-cardAccent">
                             <div className="flex gap-2 items-center">
                                 <span className="text-xs font-black text-primary">{item.quantity}x</span>
                                 <div className="min-w-0">
-                                    <span className="text-[11px] font-black text-white block truncate">{item.nameAr}</span>
+                                    <span className="text-[11px] font-black text-textPrimary block truncate">{item.nameAr}</span>
                                     {item.selectedVariant && (
                                         <span className="text-[7px] font-bold text-accentBlue block leading-none">
                                             {item.selectedVariant.nameAr}
@@ -93,7 +93,7 @@ const KitchenTicket = React.memo(({
                 </div>
             </div>
 
-            <div className="p-2 bg-background/80 border-t border-white/5">
+            <div className="p-2 bg-background/80 border-t border-cardAccent">
                 {order.status === 'pending' && (
                     <button onClick={() => onUpdateStatus(order.id, 'preparing')} className="w-full py-2 bg-blue-600 text-white rounded-lg font-black text-[10px] hover:bg-blue-700 transition-all">بدء التحضير</button>
                 )}
@@ -167,13 +167,13 @@ const Kitchen: React.FC = () => {
 
     return (
         <div className="h-full bg-background font-cairo overflow-hidden flex flex-col gap-3">
-            <div className="flex flex-col xl:flex-row justify-between items-center gap-3 bg-surface p-3 rounded-2xl border border-white/5">
+            <div className="flex flex-col xl:flex-row justify-between items-center gap-3 bg-surface p-3 rounded-2xl border border-cardAccent">
                 <div className="flex items-center gap-3">
                     <div className="w-8 h-8 bg-orange-600 rounded-lg flex items-center justify-center text-white shadow-lg">
                         <Flame size={16} />
                     </div>
                     <div>
-                        <h2 className="text-lg font-black text-white leading-tight">المطبخ</h2>
+                        <h2 className="text-lg font-black text-textPrimary leading-tight">المطبخ</h2>
                         <div className="flex items-center gap-2 mt-0.5">
                              <button onClick={() => setIsMuted(!isMuted)} className={`text-[8px] font-black uppercase ${isMuted ? 'text-red-500' : 'text-accentGreen'}`}>
                                 {isMuted ? 'صامت' : 'تنبيه مفعل'}
@@ -183,7 +183,7 @@ const Kitchen: React.FC = () => {
                 </div>
 
                 <div className="flex gap-2">
-                    <div className="flex bg-background p-1 rounded-xl border border-white/10">
+                    <div className="flex bg-background p-1 rounded-xl border border-cardAccent">
                         <button onClick={() => setStationFilter('all')} className={`px-3 py-1 rounded-lg font-black text-[9px] transition-all ${stationFilter === 'all' ? 'bg-primary text-background shadow-sm' : 'text-secondary'}`}>الكل</button>
                         {categories.slice(0, 3).map(cat => (
                              <button key={cat.id} onClick={() => setStationFilter(cat.id)} className={`px-3 py-1 rounded-lg font-black text-[9px] transition-all ${stationFilter === cat.id ? 'bg-primary text-background shadow-sm' : 'text-secondary'}`}>{cat.nameAr}</button>
@@ -194,7 +194,7 @@ const Kitchen: React.FC = () => {
 
             {/* تصغير مربعات إجمالي المطلوب الآن */}
             {consolidatedItems.length > 0 && (
-                <div className="bg-surface/30 p-2 rounded-xl border border-white/5 overflow-x-auto no-scrollbar">
+                <div className="bg-surface/30 p-2 rounded-xl border border-cardAccent overflow-x-auto no-scrollbar">
                     <div className="flex gap-2 min-w-max">
                         <div className="flex items-center gap-1 px-2 text-primary">
                             <ListOrdered size={12} />
@@ -203,7 +203,7 @@ const Kitchen: React.FC = () => {
                         {consolidatedItems.map((item, idx) => (
                             <div key={idx} className="bg-background px-3 py-1.5 rounded-lg border border-primary/10 flex items-center gap-2 shadow-sm">
                                 <span className="text-sm font-black text-primary leading-none">{item.qty}</span>
-                                <span className="text-[9px] font-black text-white truncate max-w-[70px]">{item.name}</span>
+                                <span className="text-[9px] font-black text-textPrimary truncate max-w-[70px]">{item.name}</span>
                             </div>
                         ))}
                     </div>

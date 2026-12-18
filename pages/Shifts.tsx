@@ -155,7 +155,7 @@ const Shifts: React.FC = () => {
     <div className="space-y-6 pb-12 font-cairo animate-in fade-in duration-500">
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
         <div>
-          <h2 className="text-2xl sm:text-3xl font-black text-white">سجل الورديات</h2>
+          <h2 className="text-2xl sm:text-3xl font-black text-textPrimary">سجل الورديات</h2>
           <p className="text-secondary text-xs mt-1 font-bold">مراجعة أداء الكاشيرات ومطابقة النقدية</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -188,7 +188,7 @@ const Shifts: React.FC = () => {
       </div>
 
       {/* Filter Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-surface p-4 rounded-[24px] border border-white/5 shadow-lg">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-surface p-4 rounded-[24px] border border-cardAccent shadow-lg">
         {/* Search */}
         <div className="relative">
           <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-secondary" />
@@ -220,10 +220,10 @@ const Shifts: React.FC = () => {
         </div>
       </div>
 
-      <div className="bg-surface rounded-[24px] border border-white/5 overflow-hidden shadow-2xl">
+      <div className="bg-surface rounded-[24px] border border-cardAccent overflow-hidden shadow-2xl">
         <div className="overflow-x-auto custom-scrollbar">
           <table className="w-full text-sm text-right">
-            <thead className="text-[10px] text-secondary uppercase bg-background/50 border-b border-white/5">
+            <thead className="text-[10px] text-secondary uppercase bg-background/50 border-b border-cardAccent">
               <tr>
                 <th className="px-4 py-3 sm:px-6 sm:py-4 font-black tracking-widest">التاريخ / المستخدم</th>
                 <th className="px-4 py-3 sm:px-6 sm:py-4 font-black tracking-widest text-center">وقت الفتح/الإغلاق</th>
@@ -234,7 +234,7 @@ const Shifts: React.FC = () => {
                 <th className="px-4 py-3 sm:px-6 sm:py-4 font-black tracking-widest text-left">تقرير المبيعات</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/5">
+            <tbody className="divide-y divide-cardAccent">
               {filteredShifts.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="text-center py-20 text-secondary opacity-30 italic font-black">لا توجد ورديات مطابقة للبحث</td>
@@ -249,26 +249,26 @@ const Shifts: React.FC = () => {
                     <tr key={shift.id} className="hover:bg-background/40 transition-colors group">
                       <td className="px-4 py-3 sm:px-6 sm:py-4">
                         <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-lg bg-background flex items-center justify-center text-primary border border-white/5 shrink-0">
+                          <div className="w-8 h-8 rounded-lg bg-background flex items-center justify-center text-primary border border-cardAccent shrink-0">
                             <User size={16} />
                           </div>
                           <div>
-                            <p className="font-black text-white text-xs sm:text-sm">{shift.userName}</p>
+                            <p className="font-black text-textPrimary text-xs sm:text-sm">{shift.userName}</p>
                             <p className="text-[9px] text-secondary font-bold">{new Date(shift.startTime).toLocaleDateString()}</p>
                           </div>
                         </div>
                       </td>
                       <td className="px-4 py-3 sm:px-6 sm:py-4 text-center">
                         <div className="flex flex-col gap-0.5 max-w-[110px] mx-auto">
-                          <span className="text-[9px] bg-background px-1.5 py-0.5 rounded border border-white/5 text-secondary font-black truncate">فتح: {new Date(shift.startTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
-                          <span className="text-[9px] bg-background px-1.5 py-0.5 rounded border border-white/5 text-secondary font-black truncate">قفل: {shift.endTime ? new Date(shift.endTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : '--:--'}</span>
+                          <span className="text-[9px] bg-background px-1.5 py-0.5 rounded border border-cardAccent text-secondary font-black truncate">فتح: {new Date(shift.startTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
+                          <span className="text-[9px] bg-background px-1.5 py-0.5 rounded border border-cardAccent text-secondary font-black truncate">قفل: {shift.endTime ? new Date(shift.endTime).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : '--:--'}</span>
                         </div>
                       </td>
-                      <td className="px-4 py-3 sm:px-6 sm:py-4 text-center font-bold text-white text-xs sm:text-sm">{shift.startBalance.toLocaleString()}</td>
+                      <td className="px-4 py-3 sm:px-6 sm:py-4 text-center font-bold text-textPrimary text-xs sm:text-sm">{shift.startBalance.toLocaleString()}</td>
                       <td className="px-4 py-3 sm:px-6 sm:py-4 text-center font-black text-primary text-xs sm:text-sm">{shift.totalSales.toLocaleString()}</td>
                       <td className="px-4 py-3 sm:px-6 sm:py-4 text-center">
                         <div className="flex flex-col">
-                          <span className="text-white font-bold text-xs sm:text-sm">{shift.expectedBalance?.toLocaleString() || '---'}</span>
+                          <span className="text-textPrimary font-bold text-xs sm:text-sm">{shift.expectedBalance?.toLocaleString() || '---'}</span>
                           <span className="text-[9px] text-secondary">فعلي: {shift.endBalance?.toLocaleString() || '---'}</span>
                         </div>
                       </td>
@@ -315,14 +315,14 @@ const Shifts: React.FC = () => {
 
       {showOpenModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="bg-surface border border-white/10 rounded-3xl p-6 w-full max-w-md space-y-4">
-            <h3 className="text-xl font-black text-white">فتح وردية جديدة</h3>
+          <div className="bg-surface border border-cardAccent rounded-3xl p-6 w-full max-w-md space-y-4">
+            <h3 className="text-xl font-black text-textPrimary">فتح وردية جديدة</h3>
             <div>
               <label className="text-xs font-bold text-secondary block mb-1">عهدة الدرج الافتتاحية ({currency})</label>
               <input
                 type="number"
                 min="0"
-                className="w-full p-3 bg-background border border-white/10 rounded-xl text-white font-black"
+                className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-black"
                 value={startBalanceInput}
                 onChange={e => setStartBalanceInput(e.target.value)}
               />
@@ -350,21 +350,21 @@ const Shifts: React.FC = () => {
 
       {showExpenseModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="bg-surface border border-white/10 rounded-3xl p-6 w-full max-w-md space-y-4">
-            <h3 className="text-xl font-black text-white">مصروف من الدرج</h3>
+          <div className="bg-surface border border-cardAccent rounded-3xl p-6 w-full max-w-md space-y-4">
+            <h3 className="text-xl font-black text-textPrimary">مصروف من الدرج</h3>
             <input
               type="number"
               min="0.01"
               step="0.01"
               placeholder={`المبلغ (${currency})`}
-              className="w-full p-3 bg-background border border-white/10 rounded-xl text-white font-black"
+              className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-black"
               value={expenseAmount}
               onChange={e => setExpenseAmount(e.target.value)}
             />
             <input
               type="text"
               placeholder="البيان / سبب الصرف (إجباري)"
-              className="w-full p-3 bg-background border border-white/10 rounded-xl text-white font-bold"
+              className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold"
               value={expenseNote}
               onChange={e => setExpenseNote(e.target.value)}
             />
@@ -391,15 +391,15 @@ const Shifts: React.FC = () => {
 
       {showBlindCloseModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="bg-surface border border-white/10 rounded-3xl p-6 w-full max-w-md space-y-4">
-            <h3 className="text-xl font-black text-white">قفل الوردية (جرد أعمى)</h3>
+          <div className="bg-surface border border-cardAccent rounded-3xl p-6 w-full max-w-md space-y-4">
+            <h3 className="text-xl font-black text-textPrimary">قفل الوردية (جرد أعمى)</h3>
             <p className="text-xs text-secondary font-bold">عدّ النقدية الفعلية في الدرج وأدخل الرقم قبل عرض الرصيد المتوقع:</p>
             <input
               type="number"
               min="0"
               step="0.01"
               placeholder={`الرصيد الفعلي (${currency})`}
-              className="w-full p-4 bg-background border border-white/10 rounded-xl text-white font-black text-xl text-center"
+              className="w-full p-4 bg-background border border-cardAccent rounded-xl text-textPrimary font-black text-xl text-center"
               value={actualCloseInput}
               onChange={e => setActualCloseInput(e.target.value)}
             />
@@ -426,21 +426,21 @@ const Shifts: React.FC = () => {
 
       {closeSummary && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="bg-surface border border-white/10 rounded-3xl p-6 w-full max-w-lg space-y-4">
+          <div className="bg-surface border border-cardAccent rounded-3xl p-6 w-full max-w-lg space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-xl font-black text-white">تقرير إغلاق الوردية</h3>
+              <h3 className="text-xl font-black text-textPrimary">تقرير إغلاق الوردية</h3>
               <button onClick={() => setCloseSummary(null)} className="text-secondary hover:text-white"><X size={20} /></button>
             </div>
             <div className="grid grid-cols-2 gap-3 text-sm">
-              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">مبيعات كاش</span><strong className="text-white">{Number(closeSummary.cashSales || 0).toFixed(2)} {currency}</strong></div>
-              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">مبيعات InstaPay</span><strong className="text-white">{Number(closeSummary.instapaySales || 0).toFixed(2)} {currency}</strong></div>
-              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">مبيعات آجل</span><strong className="text-white">{Number(closeSummary.creditSales || 0).toFixed(2)} {currency}</strong></div>
+              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">مبيعات كاش</span><strong className="text-textPrimary">{Number(closeSummary.cashSales || 0).toFixed(2)} {currency}</strong></div>
+              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">مبيعات InstaPay</span><strong className="text-textPrimary">{Number(closeSummary.instapaySales || 0).toFixed(2)} {currency}</strong></div>
+              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">مبيعات آجل</span><strong className="text-textPrimary">{Number(closeSummary.creditSales || 0).toFixed(2)} {currency}</strong></div>
               <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">تحصيل عملاء</span><strong className="text-accentGreen">{Number(closeSummary.collections || 0).toFixed(2)} {currency}</strong></div>
               <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">مصروفات الدرج</span><strong className="text-red-400">{Number(closeSummary.expenses || 0).toFixed(2)} {currency}</strong></div>
               <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">إلغاء / مرتجع</span><strong className="text-orange-400">{Number(closeSummary.voids || 0).toFixed(2)} {currency}</strong></div>
               <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">صافي المبيعات</span><strong className="text-primary">{Number(closeSummary.netSales || 0).toFixed(2)} {currency}</strong></div>
-              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">الرصيد المتوقع</span><strong className="text-white">{Number(closeSummary.expectedBalance || 0).toFixed(2)} {currency}</strong></div>
-              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">الرصيد الفعلي</span><strong className="text-white">{Number(closeSummary.actualBalance ?? closeSummary.endBalance ?? 0).toFixed(2)} {currency}</strong></div>
+              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">الرصيد المتوقع</span><strong className="text-textPrimary">{Number(closeSummary.expectedBalance || 0).toFixed(2)} {currency}</strong></div>
+              <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">الرصيد الفعلي</span><strong className="text-textPrimary">{Number(closeSummary.actualBalance ?? closeSummary.endBalance ?? 0).toFixed(2)} {currency}</strong></div>
               <div className="p-3 bg-background rounded-xl"><span className="text-secondary block text-xs">الفرق</span><strong className={Number(closeSummary.variance || 0) === 0 ? 'text-accentGreen' : 'text-red-400'}>{Number(closeSummary.variance || 0).toFixed(2)} {currency}</strong></div>
             </div>
             <button onClick={() => setCloseSummary(null)} className="w-full py-3 bg-primary text-background rounded-xl font-black">تم</button>

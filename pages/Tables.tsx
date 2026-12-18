@@ -1117,7 +1117,7 @@ const Tables: React.FC = () => {
                           className={`w-7 h-7 rounded-full border-2 flex items-center justify-center ${
                             (selectedEditTable.color || null) === c.id
                               ? 'border-primary scale-110'
-                              : 'border-white/20'
+                              : 'border-cardAccent'
                           }`}
                           style={{ backgroundColor: c.hex || '#334155' }}
                         >

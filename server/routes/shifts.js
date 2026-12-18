@@ -112,6 +112,7 @@ router.post('/:id/close', async (req, res, next) => {
       );
       let collections = 0;
       let expenses = 0;
+      let supplierPayments = 0;
       let voids = 0;
       let drawerDelta = 0;
       for (const m of movRows) {
@@ -119,6 +120,7 @@ router.post('/:id/close', async (req, res, next) => {
         drawerDelta += amt;
         if (m.kind === 'collection') collections += amt;
         else if (m.kind === 'expense') expenses += Math.abs(amt);
+        else if (m.kind === 'supplier_payment') supplierPayments += Math.abs(amt);
         else if (m.kind === 'void') voids += Math.abs(amt);
       }
 
@@ -149,6 +151,7 @@ router.post('/:id/close', async (req, res, next) => {
       creditSales = roundMoney(creditSales);
       collections = roundMoney(collections);
       expenses = roundMoney(expenses);
+      supplierPayments = roundMoney(supplierPayments);
       voids = roundMoney(voids);
 
       await tx.query(
@@ -182,6 +185,7 @@ router.post('/:id/close', async (req, res, next) => {
         creditSales,
         collections,
         expenses,
+        supplierPayments,
         voids,
         endTime,
       };

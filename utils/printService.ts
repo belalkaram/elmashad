@@ -502,7 +502,7 @@ export function printDocument(options: PrintOptions) {
         ` : ''}
         
         <div class="print-footer">
-          <p>${footerNote || 'M4D CAFE POS System'} © ${new Date().getFullYear()}</p>
+          <p>${footerNote || 'Terrèa POS System'} © ${new Date().getFullYear()}</p>
         </div>
       </div>
       
@@ -824,7 +824,7 @@ export function printTaxInvoiceA4(options: {
         ${order.callNumber ? `<p style="font-size: 16px; font-weight: 900; margin-bottom: 6px;">رقم النداء: #${order.callNumber}</p>` : ''}
         ${order.tax > 0 ? `<p style="font-size: 10px; color: #666;">* جميع الأسعار تشمل ضريبة القيمة المضافة</p>` : ''}
         <div class="invoice-thanks">شكراً لزيارتكم ✨</div>
-        <div class="invoice-powered">M4D CAFE POS System © ${new Date().getFullYear()}</div>
+        <div class="invoice-powered">Terrèa POS System © ${new Date().getFullYear()}</div>
       </div>
       
       <script>
@@ -943,7 +943,7 @@ export function printThermalReceipt(options: {
         
         <div class="receipt-footer">
           <p>شكراً لزيارتكم</p>
-          <p>M4D CAFE POS</p>
+          <p>Terrèa POS</p>
         </div>
       </div>
       

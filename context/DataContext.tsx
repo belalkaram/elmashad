@@ -28,8 +28,8 @@ import {
 } from '../services/deviceIdentity';
 
 const DEFAULT_SETTINGS: AppSettings = {
-  restaurantNameEn: "M4D CAFE",
-  restaurantNameAr: "M4D CAFE",
+  restaurantNameEn: "Terrèa",
+  restaurantNameAr: "Terrèa",
   branchNameAr: "الفرع الرئيسي",
   taxId: "123-456-789",
   addressAr: "15 شارع الجمهورية، القاهرة",
@@ -119,7 +119,7 @@ interface DataContextType {
   getSupplierStatement: (supplierId: string) => Promise<{ supplier: Supplier; entries: PartyLedgerEntry[] }>;
 
   treasury: TreasuryTransaction[];
-  addTransaction: (t: TreasuryTransaction) => void;
+  addTransaction: (t: TreasuryTransaction) => Promise<void>;
   updateTransaction: (t: TreasuryTransaction) => void;
   deleteTransaction: (id: string) => void;
   getTreasurySummary: () => Promise<{ cashBalance: number; instapayBalance: number }>;
@@ -586,7 +586,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         const serverOrder = await api.sales.create(payload);
         await idbPut('orders', serverOrder);
         setOrders(prev => [serverOrder, ...prev.filter(o => o.id !== serverOrder.id)]);
-        void refreshData();
+        await refreshData();
         return { order: serverOrder, syncState: 'saved' };
       } catch (err) {
         if (err instanceof ApiError && (err.status === 409 || err.status === 422 || err.status === 403)) {
@@ -789,8 +789,10 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // ── Inventory ─────────────────────────────────────────────────────────────
   const addInventoryItem = useCallback((item: InventoryItem) => {
     setInventory(prev => [...prev, item]);
-    void writeAndSync('inventory', 'inventory', 'create', item);
-  }, []);
+    void writeAndSync('inventory', 'inventory', 'create', item).then(() => {
+      if (isOnline()) void refreshData();
+    });
+  }, [refreshData]);
   const editInventoryItem = useCallback((item: InventoryItem) => {
     setInventory(prev => prev.map(x => x.id === item.id ? item : x));
     void writeAndSync('inventory', 'inventory', 'update', item);
@@ -877,8 +879,10 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // ── Treasury ──────────────────────────────────────────────────────────────
   const addTransaction = useCallback((t: TreasuryTransaction) => {
     setTreasury(prev => [t, ...prev]);
-    void writeAndSync('treasury', 'treasury', 'create', t);
-  }, []);
+    return writeAndSync('treasury', 'treasury', 'create', t).then(() => {
+      if (isOnline()) return refreshData();
+    });
+  }, [refreshData]);
   const updateTransaction = useCallback((t: TreasuryTransaction) => {
     setTreasury(prev => prev.map(x => x.id === t.id ? t : x));
     void writeAndSync('treasury', 'treasury', 'update', t);
