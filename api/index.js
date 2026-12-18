@@ -3,7 +3,14 @@
 let app = null;
 let loadError = null;
 try {
-  app = require('../server/index.js');
+  // Production: the bundle made by scripts/bundle-api.mjs (the source uses ES modules, which
+  // Vercel's runtime cannot require()). Local fallback: the plain source tree.
+  try {
+    app = require('../build-server/index.cjs');
+  } catch (bundleErr) {
+    if (bundleErr && bundleErr.code !== 'MODULE_NOT_FOUND') throw bundleErr;
+    app = require('../server/index.js');
+  }
 } catch (err) {
   loadError = err;
   console.error('API failed to load:', err);

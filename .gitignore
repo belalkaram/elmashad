@@ -42,3 +42,4 @@ Thumbs.db
 
 # Local development database and credentials
 .data
+build-server
