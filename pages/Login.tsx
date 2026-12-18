@@ -34,13 +34,13 @@ const Login: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4 sm:p-6 font-cairo overflow-y-auto custom-scrollbar">
+    <div className="relative w-full min-h-[100dvh] bg-background flex items-center justify-center p-4 sm:p-6 font-cairo overflow-x-hidden overflow-y-auto custom-scrollbar">
       {/* Decorative Background Elements */}
       <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-primary/5 rounded-full blur-[100px] pointer-events-none" />
       <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-accentBlue/5 rounded-full blur-[100px] pointer-events-none" />
 
-      <div className="bg-surface rounded-[28px] border border-cardAccent w-full max-w-[420px] sm:max-w-[480px] overflow-hidden shadow-2xl relative z-10">
-        <div className="p-8 sm:p-12 text-center">
+      <div className="bg-surface rounded-[28px] border border-cardAccent w-full max-w-[420px] sm:max-w-[480px] mx-auto overflow-hidden shadow-2xl relative z-10">
+        <div className="p-6 pb-4 sm:p-12 text-center">
           <div className="w-28 h-28 rounded-3xl overflow-hidden shadow-xl border border-cardAccent mx-auto mb-6 bg-background">
             <img src="/terrea-logo.jpg" alt="Terrèa" className="w-full h-full object-cover" />
           </div>
@@ -48,7 +48,7 @@ const Login: React.FC = () => {
           <p className="text-secondary font-bold text-sm uppercase tracking-widest">{t('signInMsg')}</p>
         </div>
 
-        <form onSubmit={handleLogin} className="px-8 sm:px-12 pb-8 sm:pb-12 space-y-6">
+        <form onSubmit={handleLogin} className="px-6 sm:px-12 pb-8 sm:pb-12 space-y-5 sm:space-y-6">
           {error && (
             <div className="bg-red-500/10 text-red-500 border border-red-500/20 p-4 rounded-2xl text-xs text-center font-black">
               {error}
