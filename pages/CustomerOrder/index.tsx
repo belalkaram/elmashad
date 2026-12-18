@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useData } from '../../context/DataContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { Button, Input, Badge, EmptyState } from '../../components/ui/Atoms';
 import { Modal } from '../../components/ui/Modal';
-import { MenuItem, CartItem, ProductVariant, ProductAddon, CustomerOrder } from '../../types';
+import { MenuItem, CartItem, ProductVariant, ProductAddon, CustomerOrder, Category, Table, AppSettings } from '../../types';
 import { api } from '../../services/api';
+import { calculateLineTotal, calculateLineUnitPrice } from '../../features/pos/pricing.mjs';
 import {
   ShoppingBag, CheckCircle2, AlertCircle, Plus, Minus,
   Trash2, Search, ArrowRight, User, Phone, MapPin,
@@ -12,8 +12,30 @@ import {
 } from 'lucide-react';
 
 export const CustomerOrderPage: React.FC = () => {
-  const { menuItems, categories, settings, tables } = useData();
   const { language } = useLanguage();
+  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [tables, setTables] = useState<Table[]>([]);
+  const [settings, setSettings] = useState<Partial<AppSettings>>({
+    restaurantNameAr: 'Terrèa',
+    restaurantNameEn: 'Terrèa',
+    currencyAr: 'ج.م',
+    currencyEn: 'EGP',
+  });
+
+  useEffect(() => {
+    let active = true;
+    api.public.getMenu()
+      .then(data => {
+        if (!active) return;
+        setCategories(data.categories || []);
+        setMenuItems(data.menuItems || []);
+        setTables(data.tables || []);
+        if (data.settings) setSettings(prev => ({ ...prev, ...data.settings }));
+      })
+      .catch(err => console.error('Failed to load public menu:', err));
+    return () => { active = false; };
+  }, []);
 
   // Session & Customer State
   const [sessionToken, setSessionToken] = useState<string>(() => {
@@ -66,7 +88,7 @@ export const CustomerOrderPage: React.FC = () => {
 
     const checkSession = async () => {
       try {
-        const order = await api.customerOrders.getBySession(sessionToken);
+        const order = await api.public.getOrderByToken(sessionToken);
         if (order) {
           const isInitialLoad = !activeOrderRef.current;
           const statusChangedToFinal = activeOrderRef.current && 
@@ -120,7 +142,7 @@ export const CustomerOrderPage: React.FC = () => {
     }
 
     setErrorMessage('');
-    const token = sessionToken || Math.random().toString(36).substring(2, 15);
+    const token = sessionToken || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 15));
     setSessionToken(token);
 
     localStorage.setItem('customer_order_session', token);
@@ -156,9 +178,7 @@ export const CustomerOrderPage: React.FC = () => {
   const handleAddToCart = () => {
     if (!selectionModal.product) return;
     const p = selectionModal.product;
-    const base = selectedVar ? selectedVar.price : p.basePrice;
-    const adsTotal = selectedAds.reduce((sum, a) => sum + a.price, 0);
-    const itemTotal = base + adsTotal;
+    const unitPrice = calculateLineUnitPrice(p, selectedVar, selectedAds);
 
     const cartItem: CartItem = {
       ...p,
@@ -166,7 +186,7 @@ export const CustomerOrderPage: React.FC = () => {
       selectedVariant: selectedVar || undefined,
       selectedAddons: selectedAds,
       notes: itemNote,
-      totalItemPrice: itemTotal
+      totalItemPrice: unitPrice
     };
 
     setCart(prev => {
@@ -181,7 +201,7 @@ export const CustomerOrderPage: React.FC = () => {
         const next = [...prev];
         const updatedItem = { ...next[existingIdx] };
         updatedItem.quantity = updatedItem.quantity + 1;
-        updatedItem.totalItemPrice = updatedItem.quantity * itemTotal;
+        updatedItem.totalItemPrice = unitPrice;
         next[existingIdx] = updatedItem;
         return next;
       }
@@ -202,11 +222,15 @@ export const CustomerOrderPage: React.FC = () => {
       if (newQty <= 0) {
         next.splice(index, 1);
       } else {
-        const unitPrice = currentItem.totalItemPrice / currentItem.quantity;
+        const unitPrice = calculateLineUnitPrice(
+          currentItem,
+          currentItem.selectedVariant || null,
+          currentItem.selectedAddons || []
+        );
         next[index] = {
           ...currentItem,
           quantity: newQty,
-          totalItemPrice: newQty * unitPrice
+          totalItemPrice: unitPrice
         };
       }
       return next;
@@ -214,7 +238,7 @@ export const CustomerOrderPage: React.FC = () => {
   };
 
   // Calculations (Tax disabled/removed)
-  const cartSubtotal = cart.reduce((sum, item) => sum + item.totalItemPrice, 0);
+  const cartSubtotal = cart.reduce((sum, item) => sum + item.totalItemPrice * item.quantity, 0);
   const cartTax = 0; // Tax cancelled
   const cartTotal = cartSubtotal + cartTax;
 
@@ -236,11 +260,14 @@ export const CustomerOrderPage: React.FC = () => {
     };
 
     try {
-      if (activeOrder && (activeOrder.status === 'pending' || activeOrder.status === 'accepted')) {
-        const updated = await api.customerOrders.update(activeOrder.id, payload);
+      if (activeOrder && activeOrder.status === 'pending') {
+        const updated = await api.public.updateOrder(activeOrder.id, {
+          sessionToken,
+          items: cart,
+        });
         setActiveOrder(updated);
       } else {
-        const created = await api.customerOrders.create(payload);
+        const created = await api.public.createOrder(payload);
         setActiveOrder(created);
       }
       setStep('status');
@@ -353,7 +380,7 @@ export const CustomerOrderPage: React.FC = () => {
           <div className="w-full bg-surface border border-cardAccent rounded-[32px] p-6 shadow-xl animate-in zoom-in-95 duration-500">
             <div className="text-center mb-8">
               <h2 className="text-2xl font-black mb-2">
-                {language === 'ar' ? 'أهلاً بك في M4D CAFE' : 'Welcome to our Cafe'}
+                {language === 'ar' ? 'أهلاً بك في Terrèa' : 'Welcome to Terrèa'}
               </h2>
               <p className="text-xs text-secondary font-bold">
                 {language === 'ar' ? 'أدخل تفاصيلك واختَر الطاولة لبدء تصفح المنيو والطلب' : 'Enter details and select table to browse menu and order'}
@@ -536,7 +563,7 @@ export const CustomerOrderPage: React.FC = () => {
                           </p>
                         )}
                         <p className="text-xs font-black text-textPrimary mt-1.5">
-                          {item.totalItemPrice} {currency}
+                          {(item.totalItemPrice * item.quantity).toFixed(2)} {currency}
                         </p>
                       </div>
 
@@ -685,10 +712,12 @@ export const CustomerOrderPage: React.FC = () => {
       <Modal
         isOpen={selectionModal.show}
         onClose={() => setSelectionModal({ show: false })}
-        title={selectionModal.product ? (language === 'ar' ? selectionModal.product.nameAr : selectionModal.product.nameEn) : ''}
       >
+        <Modal.Header
+          title={selectionModal.product ? (language === 'ar' ? selectionModal.product.nameAr : selectionModal.product.nameEn) : ''}
+        />
         {selectionModal.product && (
-          <div className="space-y-6 overflow-y-auto max-h-[70vh] pr-1">
+          <Modal.Body className="space-y-6">
             {/* Variants */}
             {selectionModal.product.variants && selectionModal.product.variants.length > 0 && (
               <div className="space-y-3">
@@ -753,7 +782,7 @@ export const CustomerOrderPage: React.FC = () => {
             <Button onClick={handleAddToCart} fullWidth size="lg" className="mt-4 shadow-xl shadow-primary/20">
               <span>{language === 'ar' ? 'تأكيد وإضافة للسلة' : 'Confirm & Add'}</span>
             </Button>
-          </div>
+          </Modal.Body>
         )}
       </Modal>
     </div>

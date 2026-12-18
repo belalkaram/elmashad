@@ -1,11 +1,20 @@
 {
   "name": "elmashad-cafe-pos",
   "version": "3.0.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "description": "M4D CAFE POS and Inventory Management System — Express + Neon PostgreSQL backend",
   "scripts": {
     "dev": "vite",
     "server": "node server/index.js",
     "dev:all": "concurrently -k -n SERVER,VITE -c cyan,yellow \"node server/index.js\" \"vite\"",
+    "dev:local": "node scripts/dev-local.mjs",
+    "super-admin": "node server/create-super-admin.js",
+    "super-admin:local": "node server/create-super-admin.js --local --save",
+    "test": "node --test tests/modules.test.mjs tests/tableTabs.test.mjs tests/server-baseline.test.mjs tests/d1-orders-devices.test.mjs tests/d1-sync-queue.test.mjs tests/d1-pricing-qr-tax.test.mjs tests/batch1-tx.test.mjs tests/batch1-auth.test.mjs tests/batch1-sales.test.mjs tests/batch1-inventory.test.mjs tests/batch1-r1-fixes.test.mjs tests/batch1-r2-fixes.test.mjs tests/batch1-r3-fixes.test.mjs tests/batch1-deferred-p0.test.mjs tests/batch2-features.test.mjs tests/floor-plan.test.mjs tests/loyalty-engine.test.mjs tests/adversarial/batch-2.test.mjs tests/adversarial/batch-L.test.mjs tests/acceptance/batch-1.test.mjs tests/acceptance/batch-2.test.mjs tests/acceptance/batch-L.test.mjs tests/acceptance/batch-3.test.mjs",
+    "check": "tsc --noEmit && npm run build && npm test",
+    "day": "node scripts/day-simulation.mjs",
     "build": "vite build",
     "start": "node server/index.js"
   },
@@ -26,10 +35,14 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@types/react": "^18.2.0",
     "@types/react-dom": "^18.2.0",
     "@vitejs/plugin-react": "^4.2.1",
+    "autoprefixer": "^10.4.21",
     "concurrently": "^8.2.2",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
     "typescript": "^5.3.3",
     "vite": "^5.0.12"
   }

@@ -1,5 +1,7 @@
+import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
+import { notify } from '../store/toastStore';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
@@ -15,7 +17,7 @@ import { Button, Input } from '../components/ui/Atoms';
 type SupplierTab = 'directory' | 'ledger';
 
 const Suppliers: React.FC = () => {
-  const { suppliers, addSupplier, updateSupplier, deleteSupplier, addTransaction, settings, purchases, treasury } = useData();
+  const { suppliers, addSupplier, updateSupplier, deleteSupplier, paySupplierBalance, getSupplierStatement, settings, purchases, treasury } = useData();
   const { t, language } = useLanguage();
   const { user, userRole } = useAuth();
   const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
@@ -29,6 +31,8 @@ const Suppliers: React.FC = () => {
   const [formSupplier, setFormSupplier] = useState<Partial<Supplier>>({ name: '', phone: '', address: '', companyName: '', balance: 0 });
   const [payModal, setPayModal] = useState<{show: boolean, supplier?: Supplier}>({show: false});
   const [payAmount, setPayAmount] = useState<number>(0);
+  const [payMethod, setPayMethod] = useState<'cash' | 'instapay'>('cash');
+  const [payBusy, setPayBusy] = useState(false);
 
   // States for Ledger Tab
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>('all');
@@ -36,6 +40,19 @@ const Suppliers: React.FC = () => {
   const [dateTo, setDateTo] = useState<string>('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'invoice' | 'payment'>('all');
   const [showFilters, setShowFilters] = useState(true);
+  const [statementEntries, setStatementEntries] = useState<any[] | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== 'ledger' || selectedSupplierId === 'all') {
+      setStatementEntries(null);
+      return;
+    }
+    let active = true;
+    getSupplierStatement(selectedSupplierId)
+      .then(res => { if (active) setStatementEntries(res.entries || []); })
+      .catch(() => { if (active) setStatementEntries(null); });
+    return () => { active = false; };
+  }, [activeTab, selectedSupplierId, suppliers, purchases, treasury, getSupplierStatement]);
 
   // --- Directory Logic ---
   const totalDebts = useMemo(() => suppliers.reduce((sum, s) => sum + s.balance, 0), [suppliers]);
@@ -62,7 +79,7 @@ const Suppliers: React.FC = () => {
 
   const handleSave = () => {
       if(!formSupplier.name) {
-          alert(language === 'ar' ? 'يرجى إدخال اسم المورد' : 'Please enter supplier name');
+          notify.warning(language === 'ar' ? 'يرجى إدخال اسم المورد' : 'Please enter supplier name');
           return;
       }
       if (isEdit && formSupplier.id) {
@@ -77,62 +94,84 @@ const Suppliers: React.FC = () => {
       setShowModal(false);
   };
 
-  const handlePayDebt = () => {
-      if(!payModal.supplier || payAmount <= 0) return;
-      const updatedBalance = payModal.supplier.balance - payAmount;
-      updateSupplier({ ...payModal.supplier, balance: updatedBalance });
-      addTransaction({ 
-          id: Date.now().toString(), 
-          type: 'expense', 
-          category: 'debt_payment', 
-          amount: payAmount, 
-          date: new Date().toISOString(), 
-          description: `سداد مديونية للمورد: ${payModal.supplier.name}`, 
-          referenceId: payModal.supplier.id,
-          performedBy: { name: user || 'Sys', role: userRole || 'Admin' }
-      });
-      setPayModal({show: false});
-      setPayAmount(0);
+  const handlePayDebt = async () => {
+      if (!payModal.supplier || payAmount <= 0) return;
+      setPayBusy(true);
+      try {
+        await paySupplierBalance(payModal.supplier.id, payAmount, payMethod, `سداد مديونية للمورد: ${payModal.supplier.name}`);
+        notify.success('تم السداد للمورد بنجاح');
+        setPayModal({ show: false });
+        setPayAmount(0);
+      } catch (err: any) {
+        notify.error(err?.message || 'تعذر السداد');
+      } finally {
+        setPayBusy(false);
+      }
   };
 
   // --- Ledger Logic ---
   const ledgerEntries = useMemo(() => {
     const entries: any[] = [];
-    purchases.forEach(p => {
-      entries.push({
-        id: p.id,
-        date: p.date,
-        supplierId: p.supplierId,
-        supplierName: p.supplierName,
-        type: 'invoice',
-        description: `فاتورة شراء #${p.invoiceNumber}`,
-        debit: p.totalAmount,
-        credit: 0,
-        performedBy: p.performedBy
+    if (selectedSupplierId !== 'all' && statementEntries !== null) {
+      const supName = suppliers.find(s => s.id === selectedSupplierId)?.name || 'مورد';
+      statementEntries.forEach(e => {
+        const isInvoice = e.kind === 'purchase' || e.kind === 'purchase_void';
+        const amt = Math.abs(Number(e.amount || 0));
+        entries.push({
+          id: e.id,
+          date: String(e.createdAt || '').split('T')[0] || new Date().toISOString().split('T')[0],
+          supplierId: selectedSupplierId,
+          supplierName: supName,
+          type: isInvoice ? 'invoice' : 'payment',
+          description: e.note || (e.kind === 'purchase' ? 'فاتورة شراء آجل' : e.kind === 'purchase_void' ? 'إلغاء فاتورة شراء' : 'سند سداد'),
+          debit: e.kind === 'purchase' ? amt : 0,
+          credit: e.kind === 'purchase' ? 0 : amt,
+          performedBy: { name: 'Sys', role: 'Admin' }
+        });
       });
-    });
-    treasury.filter(t => t.category === 'debt_payment').forEach(trx => {
-      entries.push({
-        id: trx.id,
-        date: trx.date,
-        supplierId: trx.referenceId,
-        supplierName: suppliers.find(s => s.id === trx.referenceId)?.name || 'مورد مجهول',
-        type: 'payment',
-        description: trx.description,
-        debit: 0,
-        credit: trx.amount,
-        performedBy: trx.performedBy
-      });
-    });
+    } else {
+      purchases
+        .filter(p => p.status !== 'voided' && p.paymentMethod === 'credit')
+        .forEach(p => {
+          entries.push({
+            id: p.id,
+            date: p.date,
+            supplierId: p.supplierId,
+            supplierName: p.supplierName || suppliers.find(s => s.id === p.supplierId)?.name || 'مورد',
+            type: 'invoice',
+            description: `فاتورة شراء #${p.invoiceNumber}`,
+            debit: p.totalAmount,
+            credit: 0,
+            performedBy: p.performedBy
+          });
+        });
+      treasury
+        .filter(t => !t.isLegacy && (t.category === 'supplier_payment' || t.category === 'debt_payment'))
+        .forEach(trx => {
+          const matchedSupplier = suppliers.find(s => s.id === trx.referenceId)
+            || suppliers.find(s => trx.description?.includes(s.name));
+          entries.push({
+            id: trx.id,
+            date: trx.date,
+            supplierId: matchedSupplier?.id || trx.referenceId,
+            supplierName: matchedSupplier?.name || 'مورد',
+            type: 'payment',
+            description: trx.description,
+            debit: 0,
+            credit: trx.amount,
+            performedBy: trx.performedBy
+          });
+        });
+    }
     return entries.filter(e => {
       const matchesSupplier = selectedSupplierId === 'all' || e.supplierId === selectedSupplierId;
       const matchesType = typeFilter === 'all' || e.type === typeFilter;
-      const entryDate = e.date.split('T')[0];
+      const entryDate = String(e.date || '').split('T')[0];
       const matchesDateFrom = !dateFrom || entryDate >= dateFrom;
       const matchesDateTo = !dateTo || entryDate <= dateTo;
       return matchesSupplier && matchesType && matchesDateFrom && matchesDateTo;
     }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [purchases, treasury, suppliers, selectedSupplierId, typeFilter, dateFrom, dateTo]);
+  }, [purchases, treasury, suppliers, selectedSupplierId, statementEntries, typeFilter, dateFrom, dateTo]);
 
   const stats = useMemo(() => {
     const totalPurchases = ledgerEntries.reduce((acc, e) => acc + e.debit, 0);
@@ -274,12 +313,8 @@ const Suppliers: React.FC = () => {
                       </select>
                   </div>
                   <div className="space-y-2">
-                      <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">من تاريخ</label>
-                      <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="h-[56px]" />
-                  </div>
-                  <div className="space-y-2">
-                      <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">إلى تاريخ</label>
-                      <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-[56px]" />
+                      <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">الفترة</label>
+                      <DateRangeFilter from={dateFrom} to={dateTo} onChange={(f, t) => { setDateFrom(f); setDateTo(t); }} />
                   </div>
                   <div className="flex items-end">
                       <Button variant="outline" fullWidth onClick={resetFilters} className="h-[56px] gap-2 border-dashed border-cardAccent hover:text-red-500">
@@ -360,7 +395,7 @@ const Suppliers: React.FC = () => {
       {/* Add / Edit Modal */}
       {showModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 backdrop-blur-md p-6">
-            <div className="bg-surface rounded-[40px] border border-white/10 w-full max-w-xl shadow-2xl p-10 animate-in zoom-in duration-300">
+            <div className="bg-surface rounded-[40px] border border-cardAccent w-full max-w-xl shadow-2xl p-10 animate-in zoom-in duration-300">
                 <div className="flex justify-between items-center mb-8">
                     <h3 className="text-2xl font-black text-textPrimary">{isEdit ? 'تعديل بيانات المورد' : 'إضافة مورد جديد'}</h3>
                     <button onClick={() => setShowModal(false)} className="text-secondary hover:text-textPrimary transition-colors"><XCircle size={32}/></button>
@@ -403,7 +438,7 @@ const Suppliers: React.FC = () => {
       {/* Pay Debt Modal */}
       {payModal.show && (
           <div className="fixed inset-0 z-[110] flex items-center justify-center bg-background/80 backdrop-blur-md p-6">
-            <div className="bg-surface rounded-[40px] border border-white/10 w-full max-w-md shadow-2xl p-10 animate-in zoom-in duration-300">
+            <div className="bg-surface rounded-[40px] border border-cardAccent w-full max-w-md shadow-2xl p-10 animate-in zoom-in duration-300">
                 <div className="flex justify-between items-center mb-4">
                     <h3 className="text-2xl font-black text-textPrimary">{t('payDebt')}</h3>
                     <button onClick={() => setPayModal({show: false})} className="text-secondary hover:text-textPrimary transition-colors"><XCircle size={24}/></button>
@@ -420,7 +455,14 @@ const Suppliers: React.FC = () => {
                             <span className="absolute left-6 top-1/2 -translate-y-1/2 text-secondary font-black">{currency}</span>
                         </div>
                     </div>
-                    <button onClick={handlePayDebt} className="w-full bg-accentGreen text-white py-6 rounded-2xl font-black text-xl shadow-lg active:scale-95 transition-all">تأكيد السداد</button>
+                    <div className="space-y-2">
+                        <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">طريقة السداد</label>
+                        <select className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold" value={payMethod} onChange={e => setPayMethod(e.target.value as 'cash' | 'instapay')}>
+                            <option value="cash">نقدي</option>
+                            <option value="instapay">InstaPay</option>
+                        </select>
+                    </div>
+                    <button disabled={payBusy} onClick={handlePayDebt} className="w-full bg-accentGreen text-white py-6 rounded-2xl font-black text-xl shadow-lg active:scale-95 transition-all disabled:opacity-50">تأكيد السداد</button>
                     <button onClick={() => setPayModal({show: false})} className="w-full text-secondary text-sm font-bold py-2">إلغاء</button>
                 </div>
             </div>

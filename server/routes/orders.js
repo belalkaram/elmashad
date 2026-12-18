@@ -1,67 +1,108 @@
 const router = require('express').Router();
 const { query } = require('../db');
+const { ensureD3Schema } = require('../lib/d3Schema');
+const { HttpError } = require('../lib/authCore');
+const { requireEnum } = require('../lib/validate');
 
-const toClient = r => ({
-  id: r.id, items: r.items || [], subtotal: parseFloat(r.subtotal || 0),
-  discount: parseFloat(r.discount || 0), tax: parseFloat(r.tax || 0),
-  serviceCharge: parseFloat(r.service_charge || 0), total: parseFloat(r.total || 0),
-  paymentMethod: r.payment_method, amountReceived: r.amount_received ? parseFloat(r.amount_received) : undefined,
-  changeAmount: r.change_amount ? parseFloat(r.change_amount) : undefined,
-  customerId: r.customer_id, customerName: r.customer_name,
-  type: r.type, status: r.status,
-  createdAt: r.created_at, completedAt: r.completed_at,
-  shiftId: r.shift_id, performedBy: r.performed_by
-});
+const ensureOrdersSchema = () => ensureD3Schema();
 
-router.get('/', async (_req, res, next) => {
+const toClient = (r, isCashier = false) => {
+  const out = {
+    id: r.id,
+    orderNumber: r.order_number || r.id,
+    items: typeof r.items === 'string' ? JSON.parse(r.items || '[]') : (r.items || []),
+    subtotal: parseFloat(r.subtotal || 0),
+    discount: parseFloat(r.discount || 0),
+    loyaltyDiscount: parseFloat(r.loyalty_discount || 0),
+    pointsRedeemed: Number(r.points_redeemed || 0),
+    pointsRedeemValue: parseFloat(r.points_redeem_value || 0),
+    pointsEarned: Number(r.points_earned || 0),
+    loyaltyApplied: typeof r.loyalty_applied === 'string' ? JSON.parse(r.loyalty_applied || '[]') : (r.loyalty_applied || []),
+    loyaltyMismatch: Boolean(r.loyalty_mismatch),
+    tax: parseFloat(r.tax || 0),
+    serviceCharge: parseFloat(r.service_charge || 0),
+    total: parseFloat(r.total || 0),
+    paymentMethod: r.payment_method,
+    amountReceived: r.amount_received ? parseFloat(r.amount_received) : undefined,
+    changeAmount: r.change_amount ? parseFloat(r.change_amount) : undefined,
+    customerId: r.customer_id,
+    customerName: r.customer_name,
+    type: r.type === 'dine_in' ? 'dine-in' : r.type,
+    source: r.source || 'pos',
+    status: r.status,
+    kitchenStatus: r.kitchen_status || 'pending',
+    callNumber: r.call_number !== null && r.call_number !== undefined ? Number(r.call_number) : undefined,
+    discountReason: r.discount_reason || undefined,
+    voidReason: r.void_reason || undefined,
+    voidedAt: r.voided_at || undefined,
+    voidedBy: r.voided_by || undefined,
+    businessDate: r.business_date || undefined,
+    tableId: r.table_id || undefined,
+    tableName: r.table_name || undefined,
+    createdAt: r.created_at,
+    completedAt: r.completed_at,
+    shiftId: r.shift_id,
+    performedBy: typeof r.performed_by === 'string' ? JSON.parse(r.performed_by || 'null') : r.performed_by,
+  };
+  if (!isCashier) {
+    out.costTotal = parseFloat(r.cost_total || 0);
+  }
+  return out;
+};
+
+router.get('/', async (req, res, next) => {
   try {
-    const { rows } = await query('SELECT * FROM orders ORDER BY created_at DESC');
-    res.json(rows.map(toClient));
+    await ensureD3Schema();
+    const isCashier = req.user?.role === 'cashier';
+    const days = req.query.days ? Math.max(1, Math.min(3650, Number(req.query.days) || 0)) : 0;
+    const limit = req.query.limit ? Math.max(1, Math.min(5000, Number(req.query.limit) || 0)) : 0;
+    const offset = req.query.offset ? Math.max(0, Number(req.query.offset) || 0) : 0;
+
+    const where = [];
+    const params = [];
+    if (isCashier) {
+      const sh = await query("SELECT id FROM shifts WHERE user_id=$1 AND status='open' LIMIT 1", [req.user.id]);
+      const openShiftId = sh.rows[0]?.id;
+      if (!openShiftId) return res.json([]);
+      params.push(openShiftId);
+      where.push(`shift_id=$${params.length}`);
+    }
+    if (days > 0) {
+      const cutoff = new Date(Date.now() - days * 86400_000).toISOString();
+      params.push(cutoff);
+      where.push(`created_at >= $${params.length}`);
+    }
+
+    let sql = 'SELECT * FROM orders';
+    if (where.length > 0) sql += ' WHERE ' + where.join(' AND ');
+    sql += ' ORDER BY created_at DESC';
+    if (limit > 0) {
+      params.push(limit);
+      sql += ` LIMIT $${params.length}`;
+      if (offset > 0) {
+        params.push(offset);
+        sql += ` OFFSET $${params.length}`;
+      }
+    }
+
+    const { rows } = await query(sql, params);
+    res.json(rows.map(r => toClient(r, isCashier)));
   } catch (e) { next(e); }
 });
 
-router.post('/', async (req, res, next) => {
+router.put('/:id/kitchen-status', async (req, res, next) => {
   try {
-    const d = req.body;
-    await query(
-      `INSERT INTO orders (id, items, subtotal, discount, tax, service_charge, total, payment_method, amount_received, change_amount, customer_id, customer_name, type, status, created_at, completed_at, shift_id, performed_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-       ON CONFLICT (id) DO UPDATE SET items=$2, subtotal=$3, discount=$4, tax=$5, service_charge=$6, total=$7, payment_method=$8, amount_received=$9, change_amount=$10, customer_id=$11, customer_name=$12, type=$13, status=$14, completed_at=$16, shift_id=$17, performed_by=$18, updated_at=NOW()`,
-      [d.id, JSON.stringify(d.items||[]), d.subtotal, d.discount, d.tax, d.serviceCharge, d.total,
-       d.paymentMethod, d.amountReceived||null, d.changeAmount||null, d.customerId||null, d.customerName||null,
-       d.type, d.status, d.createdAt||new Date().toISOString(), d.completedAt||null, d.shiftId||null,
-       JSON.stringify(d.performedBy||null)]
-    );
-    res.json(req.body);
+    await ensureD3Schema();
+    const kitchenStatus = requireEnum(req.body?.kitchenStatus, 'kitchenStatus', ['pending', 'preparing', 'ready', 'served']);
+    const { rows } = await query('SELECT * FROM orders WHERE id=$1', [req.params.id]);
+    if (!rows[0]) {
+      throw new HttpError(404, 'NOT_FOUND', 'الفاتورة غير موجودة');
+    }
+    await query('UPDATE orders SET kitchen_status=$2, updated_at=NOW() WHERE id=$1', [req.params.id, kitchenStatus]);
+    const { rows: updated } = await query('SELECT * FROM orders WHERE id=$1', [req.params.id]);
+    res.json(toClient(updated[0], req.user?.role === 'cashier'));
   } catch (e) { next(e); }
 });
 
-router.put('/:id', async (req, res, next) => {
-  try {
-    const d = req.body;
-    const fields = [];
-    const vals = [req.params.id];
-    let i = 2;
-    if (d.status !== undefined) { fields.push(`status=$${i++}`); vals.push(d.status); }
-    if (d.completedAt !== undefined) { fields.push(`completed_at=$${i++}`); vals.push(d.completedAt); }
-    if (d.items !== undefined) { fields.push(`items=$${i++}`); vals.push(JSON.stringify(d.items)); }
-    if (d.paymentMethod !== undefined) { fields.push(`payment_method=$${i++}`); vals.push(d.paymentMethod); }
-    if (d.customerId !== undefined) { fields.push(`customer_id=$${i++}`); vals.push(d.customerId); }
-    if (d.customerName !== undefined) { fields.push(`customer_name=$${i++}`); vals.push(d.customerName); }
-    if (d.total !== undefined) { fields.push(`total=$${i++}`); vals.push(d.total); }
-    if (d.discount !== undefined) { fields.push(`discount=$${i++}`); vals.push(d.discount); }
-    if (fields.length === 0) return res.json({ ok: true });
-    fields.push('updated_at=NOW()');
-    await query(`UPDATE orders SET ${fields.join(',')} WHERE id=$1`, vals);
-    res.json({ ...d, id: req.params.id });
-  } catch (e) { next(e); }
-});
-
-router.delete('/:id', async (req, res, next) => {
-  try {
-    await query('DELETE FROM orders WHERE id=$1', [req.params.id]);
-    res.json({ ok: true });
-  } catch (e) { next(e); }
-});
-
+router.ensureOrdersSchema = ensureOrdersSchema;
 module.exports = router;

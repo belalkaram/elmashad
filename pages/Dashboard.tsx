@@ -1,64 +1,130 @@
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
+import { api } from '../services/api';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Order } from '../types';
-import { 
-  TrendingUp, ShoppingBag, AlertTriangle, DollarSign, 
+import { getOrderDisplayNumber } from '../services/deviceIdentity';
+import {
+  TrendingUp, ShoppingBag, AlertTriangle, DollarSign,
   PieChart as PieIcon, Zap, Package, CheckCircle2,
-  Trophy, ArrowUpRight, BarChart3
+  Trophy, ArrowUpRight, BarChart3, CreditCard, Users, Clock, Utensils
 } from 'lucide-react';
+import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
+import { SelectField } from '../components/ui/filters/SelectField';
+import { FilterBar } from '../components/ui/filters/FilterBar';
+import { DATE_PRESETS, DateRange, addDaysToKey, isInRange, toDateKey, todayKey } from '../utils/dateRange';
+import { isCountedSale } from '../core/salePayload.mjs';
+import { computeSalesMetrics } from '../core/metrics.mjs';
+import { hasTab } from '../features/pos/tableTabs';
 
 // Palette mapping for consistent visualization
-const CHART_COLORS = ['#FF9F43', '#374151', '#28C76F', '#EA5455', '#7367F0', '#F1C40F'];
+const CHART_COLORS = ['#2F5D3A', '#C9A24B', '#6B8F5A', '#B86327', '#4F7F63', '#8A6D1F'];
 
-const StatCard = ({ title, value, icon: Icon, colorClass, subtitle }: any) => (
-  <div className="bg-surface p-6 rounded-[32px] border border-cardAccent relative overflow-hidden group shadow-sm hover:shadow-md transition-all duration-300">
+const StatCard = ({ title, value, icon: Icon, colorClass, subtitle, onClick }: any) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`w-full text-right bg-surface p-6 rounded-[32px] border border-cardAccent relative overflow-hidden group shadow-sm hover:shadow-md hover:border-primary/40 transition-all duration-300 ${onClick ? 'cursor-pointer' : 'cursor-default'}`}
+  >
     <div className="flex justify-between items-start relative z-10">
       <div className="space-y-2">
-        <p className="text-secondary text-[10px] font-black uppercase tracking-widest">{title}</p>
+        <p className="text-secondary text-xs font-black uppercase tracking-wider">{title}</p>
         <h3 className={`text-2xl font-black ${colorClass}`}>{value}</h3>
-        {subtitle && <p className="text-[10px] text-secondary font-bold">{subtitle}</p>}
+        {subtitle && <p className="text-xs text-secondary font-bold">{subtitle}</p>}
       </div>
       <div className={`p-4 rounded-2xl bg-background border border-cardAccent ${colorClass.replace('text-', 'text-opacity-20 ')} group-hover:scale-110 transition-transform`}>
         <Icon size={24} />
       </div>
     </div>
     <div className={`absolute -bottom-4 -left-4 w-20 h-20 rounded-full blur-2xl opacity-[0.05] ${colorClass.replace('text-', 'bg-')}`} />
-  </div>
+  </button>
 );
 
+const PAYMENT_KEYS = ['cash', 'instapay', 'credit'] as const;
+
 const Dashboard: React.FC = () => {
-  const { orders, inventory, settings, categories } = useData();
+  const { orders: allOrders, inventory, settings, categories, tables, customers, activeShift, treasury } = useData();
   const { t, language } = useLanguage();
+  const navigate = useNavigate();
   const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
 
-  const totalSales = useMemo(() => orders.reduce((sum: number, o: Order) => sum + o.total, 0), [orders]);
-  const ordersCount = orders.length;
-  
-  const lowStockItems = useMemo(() => inventory.filter(i => {
-    const totalQty = Object.values(i.warehouseQuantities).reduce((a: number, b: number) => a + b, 0);
-    return totalQty <= i.minLevel;
-  }).length, [inventory]);
+  const [range, setRange] = useState<DateRange>(() => DATE_PRESETS.find((p) => p.id === 'today')!.range());
+  const [payment, setPayment] = useState('');
+  const [serverSummary, setServerSummary] = useState<any>(null);
+
+  useEffect(() => {
+    let active = true;
+    const from = range.from || todayKey();
+    const to = range.to || todayKey();
+    api.reports.summary(from, to)
+      .then(data => { if (active) setServerSummary(data); })
+      .catch(() => { if (active) setServerSummary(null); });
+    return () => { active = false; };
+  }, [range.from, range.to, allOrders.length, treasury.length]);
+
+  // Every stat, chart and list below works on `orders`, which is already filtered.
+  const orders = useMemo(
+    () => allOrders.filter((o) => isCountedSale(o) && isInRange(o.businessDate || o.createdAt, range) && (!payment || o.paymentMethod === payment)),
+    [allOrders, range, payment]
+  );
+
+  const defaultRange = DATE_PRESETS.find((p) => p.id === 'today')!.range();
+  const filtersDirty = !!payment || range.from !== defaultRange.from || range.to !== defaultRange.to;
+  const resetFilters = () => { setRange(defaultRange); setPayment(''); };
+
+  const localMetrics = useMemo(() => computeSalesMetrics(orders, treasury), [orders, treasury]);
+  const totalSales = (!payment && serverSummary) ? Number(serverSummary.netSales || 0) : localMetrics.netSales;
+  const ordersCount = (!payment && serverSummary) ? Number(serverSummary.orderCount || 0) : localMetrics.orderCount;
+  const paymentBreakdown = (!payment && serverSummary?.paymentBreakdown) ? serverSummary.paymentBreakdown : localMetrics.paymentBreakdown;
+  const prevWeekSales = serverSummary?.comparison?.netSales ?? 0;
+  const openShiftsCount = serverSummary?.openShiftsCount ?? (activeShift ? 1 : 0);
+  const openTablesCount = serverSummary?.openTablesCount ?? tables.filter(hasTab).length;
+  const creditReceivables = serverSummary?.creditReceivables ?? customers.reduce((s, c) => s + Math.max(0, Number(c.balance || 0)), 0);
+
+  const lowStockItems = useMemo(() => {
+    if (serverSummary && typeof serverSummary.lowStockCount === 'number') return serverSummary.lowStockCount;
+    return inventory.filter(i => {
+      const totalQty = Object.values(i.warehouseQuantities).reduce((a: number, b: number) => a + b, 0);
+      return totalQty <= i.minLevel;
+    }).length;
+  }, [inventory, serverSummary]);
+
+  // Days shown in the sales chart: the selected range (max 62 days), or the last 7 days when all time.
+  const chartDays = useMemo(() => {
+    const to = range.to || todayKey();
+    let cursor = range.from || addDaysToKey(to, -6);
+    const days: string[] = [];
+    while (cursor <= to && days.length < 400) {
+      days.push(cursor);
+      cursor = addDaysToKey(cursor, 1);
+    }
+    return days.slice(-62);
+  }, [range]);
 
   const salesData = useMemo(() => {
-    const dates = Array.from({ length: 7 }, (_, i) => {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      return d.toISOString().split('T')[0];
-    }).reverse();
-
-    return dates.map(date => {
-      const dayTotal = orders
-        .filter(o => o.createdAt.startsWith(date))
-        .reduce((sum: number, o: Order) => sum + o.total, 0);
-      return { 
-        name: new Date(date).toLocaleDateString(language === 'ar' ? 'ar-EG' : 'en-US', { weekday: 'short' }), 
-        total: dayTotal 
+    const totals = new Map<string, number>();
+    orders.forEach((o) => {
+      const key = toDateKey(o.createdAt);
+      totals.set(key, (totals.get(key) || 0) + o.total);
+    });
+    const locale = language === 'ar' ? 'ar-EG' : 'en-US';
+    const short = chartDays.length <= 10;
+    return chartDays.map((date) => {
+      const [y, m, d] = date.split('-').map(Number);
+      const dateObj = new Date(y, m - 1, d);
+      return {
+        name: short
+          ? dateObj.toLocaleDateString(locale, { weekday: 'short' })
+          : dateObj.toLocaleDateString(locale, { day: '2-digit', month: '2-digit' }),
+        total: totals.get(date) || 0,
       };
     });
-  }, [orders, language]);
+  }, [orders, chartDays, language]);
+
+  const chartTitle = !range.from && !range.to ? 'مبيعات آخر ٧ أيام' : 'مبيعات الفترة المحددة';
 
   // تحليل توزيع الأقسام
   const categoryDistribution = useMemo(() => {
@@ -125,33 +191,73 @@ const Dashboard: React.FC = () => {
         </div>
       </div>
 
+      <FilterBar resultCount={orders.length} resultLabel="فاتورة" onReset={resetFilters} dirty={filtersDirty}>
+        <DateRangeFilter label="الفترة" from={range.from} to={range.to} onChange={(from, to) => setRange({ from, to })} />
+        <SelectField
+          label="طريقة الدفع"
+          icon={CreditCard}
+          value={payment}
+          onChange={setPayment}
+          placeholder="كل الطرق"
+          options={PAYMENT_KEYS.map((k) => ({ value: k, label: t(k as any) }))}
+        />
+      </FilterBar>
+
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <StatCard title={t('totalSales')} value={`${totalSales.toLocaleString()} ${currency}`} icon={DollarSign} colorClass="text-accentGreen" subtitle="إجمالي الدخل" />
-        <StatCard title={t('totalOrders')} value={ordersCount} icon={ShoppingBag} colorClass="text-primary" subtitle="عدد الفواتير" />
-        <StatCard title={t('lowStock')} value={lowStockItems} icon={AlertTriangle} colorClass="text-red-500" subtitle="أصناف النواقص" />
-        <StatCard title="متوسط الفاتورة" value={ordersCount > 0 ? (totalSales / ordersCount).toFixed(1) : 0} icon={TrendingUp} colorClass="text-accentBlue" subtitle="معدل صرف العميل" />
+        <StatCard
+          title={t('totalSales')}
+          value={`${totalSales.toLocaleString()} ${currency}`}
+          icon={DollarSign}
+          colorClass="text-accentGreen"
+          subtitle={`${language === 'ar' ? 'الأسبوع الماضي:' : 'Last week:'} ${Number(prevWeekSales).toLocaleString()} ${currency}`}
+          onClick={() => navigate('/invoices/sales')}
+        />
+        <StatCard
+          title={t('totalOrders')}
+          value={ordersCount}
+          icon={ShoppingBag}
+          colorClass="text-primary"
+          subtitle={`${language === 'ar' ? 'نقدي' : 'Cash'}: ${paymentBreakdown.cash.toLocaleString()} · InstaPay: ${paymentBreakdown.instapay.toLocaleString()}`}
+          onClick={() => navigate('/invoices/sales')}
+        />
+        <StatCard
+          title={language === 'ar' ? 'الورديات والطاولات المفتوحة' : 'Open Shifts & Tables'}
+          value={`${openShiftsCount} / ${openTablesCount}`}
+          icon={Clock}
+          colorClass="text-accentBlue"
+          subtitle={language === 'ar' ? 'ورديات مفتوحة / طاولات مشغولة' : 'Open shifts / Busy tables'}
+          onClick={() => navigate('/pos/shifts')}
+        />
+        <StatCard
+          title={language === 'ar' ? 'الآجل والنواقص' : 'Credit & Low Stock'}
+          value={`${Number(creditReceivables).toLocaleString()} ${currency}`}
+          icon={AlertTriangle}
+          colorClass="text-red-500"
+          subtitle={`${language === 'ar' ? 'أصناف نواقص:' : 'Low stock:'} ${lowStockItems}`}
+          onClick={() => navigate(lowStockItems > 0 ? '/inventory/shortage' : '/customers')}
+        />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* شارت المبيعات الرئيسي */}
         <div className="lg:col-span-8 bg-surface p-8 rounded-[40px] border border-cardAccent shadow-sm">
           <div className="flex justify-between items-center mb-8">
-            <h3 className="text-lg font-black text-textPrimary flex items-center gap-3"><TrendingUp className="text-primary" /> مبيعات آخر ٧ أيام</h3>
+            <h3 className="text-lg font-black text-textPrimary flex items-center gap-3"><TrendingUp className="text-primary" /> {chartTitle}</h3>
           </div>
           <div className="h-[320px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={salesData}>
                 <defs>
                   <linearGradient id="colorTotal" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#ff9f43" stopOpacity={0.3}/>
-                    <stop offset="95%" stopColor="#ff9f43" stopOpacity={0}/>
+                    <stop offset="5%" stopColor="var(--color-chart)" stopOpacity={0.28}/>
+                    <stop offset="95%" stopColor="var(--color-chart)" stopOpacity={0}/>
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#ffffff05" vertical={false} />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#9A9A9A', fontSize: 10, fontWeight: 'bold' }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(106, 107, 75, 0.2)" vertical={false} />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: 'var(--color-secondary)', fontSize: 10, fontWeight: 'bold' }} />
                 <YAxis hide />
-                <Tooltip contentStyle={{ backgroundColor: '#1e1e21', border: 'none', borderRadius: '16px', color: '#fff', fontSize: '12px' }} />
-                <Area type="monotone" dataKey="total" stroke="#ff9f43" fillOpacity={1} fill="url(#colorTotal)" strokeWidth={4} />
+                <Tooltip contentStyle={{ backgroundColor: '#1D2A1F', border: 'none', borderRadius: '16px', color: '#F5EDDC', fontSize: '12px' }} />
+                <Area type="monotone" dataKey="total" stroke="var(--color-chart)" fillOpacity={1} fill="url(#colorTotal)" strokeWidth={4} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -182,7 +288,7 @@ const Dashboard: React.FC = () => {
                 </div>
                 <div className="w-full space-y-2 max-h-[140px] overflow-y-auto no-scrollbar">
                     {categoryDistribution.map((item, idx) => (
-                      <div key={idx} className="flex justify-between items-center text-[10px] font-bold bg-background/40 p-2.5 rounded-xl border border-white/5">
+                      <div key={idx} className="flex justify-between items-center text-[10px] font-bold bg-background/40 p-2.5 rounded-xl border border-cardAccent">
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
                             <span className="text-textPrimary font-black truncate">{item.name}</span>
@@ -260,13 +366,13 @@ const Dashboard: React.FC = () => {
            <h3 className="text-lg font-black text-textPrimary mb-6 flex items-center gap-3"><CheckCircle2 className="text-accentGreen" /> سجل العمليات الأخيرة</h3>
            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {orders.slice(0, 3).map(order => (
-                <div key={order.id} className="flex justify-between items-center p-5 bg-background/50 rounded-2xl border border-white/5 group hover:border-primary/20 transition-all">
+                <div key={order.id} className="flex justify-between items-center p-5 bg-background/50 rounded-2xl border border-cardAccent group hover:border-primary/20 transition-all">
                    <div className="flex items-center gap-4">
                       <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary group-hover:bg-primary group-hover:text-background transition-all">
                          <ShoppingBag size={18} />
                       </div>
                       <div>
-                         <p className="text-[10px] font-black text-secondary">فاتورة #{order.id.slice(-4)}</p>
+                         <p className="text-[10px] font-black text-secondary">فاتورة #{getOrderDisplayNumber(order)}</p>
                          <p className="text-xs font-black text-textPrimary">{new Date(order.createdAt).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</p>
                       </div>
                    </div>

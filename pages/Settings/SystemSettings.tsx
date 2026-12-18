@@ -1,5 +1,6 @@
+import { notify } from '../../store/toastStore';
 // الإعدادات - إعدادات النظام
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useData } from '../../context/DataContext';
 import { Settings, Save, Globe, Palette } from 'lucide-react';
@@ -13,8 +14,8 @@ const SystemSettings: React.FC = () => {
         restaurantNameEn: settings.restaurantNameEn || '',
         currencyAr: settings.currencyAr || 'ج.م',
         currencyEn: settings.currencyEn || 'EGP',
-        taxRate: settings.taxRate || 14,
-        serviceRate: settings.serviceRate || 0,
+        taxRate: 0,
+        serviceRate: 0,
         phone: settings.phone || '',
         addressAr: settings.addressAr || '',
         branchNameAr: settings.branchNameAr || '',
@@ -23,9 +24,26 @@ const SystemSettings: React.FC = () => {
         adminPassword: settings.adminPassword || '',
     });
 
+    useEffect(() => {
+        setFormData({
+            restaurantNameAr: settings.restaurantNameAr || '',
+            restaurantNameEn: settings.restaurantNameEn || '',
+            currencyAr: settings.currencyAr || 'ج.م',
+            currencyEn: settings.currencyEn || 'EGP',
+            taxRate: 0,
+            serviceRate: 0,
+            phone: settings.phone || '',
+            addressAr: settings.addressAr || '',
+            branchNameAr: settings.branchNameAr || '',
+            taxId: settings.taxId || '',
+            adminUsername: settings.adminUsername || 'elmashad',
+            adminPassword: settings.adminPassword || '',
+        });
+    }, [settings]);
+
     const handleSave = () => {
-        updateSettings({ ...settings, ...formData });
-        alert(language === 'ar' ? 'تم حفظ الإعدادات' : 'Settings saved');
+        updateSettings({ ...settings, ...formData, taxRate: 0, serviceRate: 0 });
+        notify.success(language === 'ar' ? 'تم حفظ الإعدادات' : 'Settings saved');
     };
 
     return (
@@ -93,17 +111,10 @@ const SystemSettings: React.FC = () => {
                                     value={formData.currencyEn} onChange={e => setFormData({ ...formData, currencyEn: e.target.value })} />
                             </div>
                         </div>
-                        <div className="grid grid-cols-2 gap-4">
-                            <div>
-                                <label className="text-secondary text-xs font-bold block mb-2">{language === 'ar' ? 'نسبة الضريبة %' : 'Tax Rate %'}</label>
-                                <input type="number" className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold"
-                                    value={formData.taxRate} onChange={e => setFormData({ ...formData, taxRate: Number(e.target.value) })} />
-                            </div>
-                            <div>
-                                <label className="text-secondary text-xs font-bold block mb-2">{language === 'ar' ? 'نسبة الخدمة %' : 'Service Rate %'}</label>
-                                <input type="number" className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold"
-                                    value={formData.serviceRate} onChange={e => setFormData({ ...formData, serviceRate: Number(e.target.value) })} />
-                            </div>
+                        <div className="p-4 bg-background border border-cardAccent rounded-2xl text-xs font-bold text-secondary">
+                            {language === 'ar'
+                                ? 'الأسعار شاملة (الضريبة ورسوم الخدمة معطّلتان حاليًا ولا تُضافان للفاتورة).'
+                                : 'Prices are tax-inclusive (tax and service charge are currently disabled).'}
                         </div>
                         <div>
                             <label className="text-secondary text-xs font-bold block mb-2">{language === 'ar' ? 'اسم المستخدم (مدير)' : 'Admin Username'}</label>

@@ -1,4 +1,8 @@
-/* M4D CAFE POS - Main Styles */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Terrèa POS - Main Styles */
 
 /* ===== CSS VARIABLES & BREAKPOINTS ===== */
 :root {
@@ -38,6 +42,25 @@ body {
   font-family: 'Cairo', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+/* Batch 2.3 (D7-3): Enforce minimum 12px readable font size across all screens */
+[class*="text-[7px]"],
+[class*="text-[8px]"],
+[class*="text-[9px]"],
+[class*="text-[10px]"],
+[class*="text-[11px]"] {
+  font-size: 12px !important;
+  line-height: 1.4 !important;
+}
+
+/* Touch-friendly minimum target size on touch / narrow devices */
+@media (pointer: coarse), (max-width: 768px) {
+  button,
+  [role="button"] {
+    min-height: 40px;
+  }
 }
 
 input,
@@ -104,7 +127,7 @@ option {
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: #FF9F43;
+  background: var(--color-primary);
 }
 
 /* ===== ANIMATION UTILITIES ===== */
@@ -134,11 +157,11 @@ option {
 
   0%,
   100% {
-    box-shadow: 0 0 5px rgba(255, 159, 67, 0.4);
+    box-shadow: 0 0 5px rgba(53, 125, 75, 0.35);
   }
 
   50% {
-    box-shadow: 0 0 20px rgba(255, 159, 67, 0.8);
+    box-shadow: 0 0 20px rgba(53, 125, 75, 0.65);
   }
 }
 
@@ -171,7 +194,7 @@ select {
 
 /* ===== SELECTION COLOR ===== */
 ::selection {
-  background: rgba(255, 159, 67, 0.3);
+  background: rgba(53, 125, 75, 0.25);
   color: inherit;
 }
 
@@ -179,7 +202,7 @@ select {
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 2px solid #FF9F43;
+  outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
 
@@ -195,9 +218,9 @@ select:focus-visible {
 
 /* ===== GLASS MORPHISM EFFECT ===== */
 .glass {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--color-surface-rgb), 0.78);
   backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(var(--color-card-accent-rgb), 0.7);
 }
 
 /* ===== SKELETON LOADING ===== */
@@ -258,9 +281,9 @@ select:focus-visible {
 }
 
 .badge-warning {
-  background: rgba(255, 159, 67, 0.15);
-  color: #FF9F43;
-  border: 1px solid rgba(255, 159, 67, 0.3);
+  background: rgba(184, 99, 39, 0.14);
+  color: #B86327;
+  border: 1px solid rgba(184, 99, 39, 0.3);
 }
 
 .badge-danger {
@@ -270,7 +293,7 @@ select:focus-visible {
 }
 
 .badge-info {
-  background: rgba(47, 43, 61, 0.08);
-  color: var(--color-text-primary);
-  border: 1px solid rgba(47, 43, 61, 0.06);
+  background: rgba(var(--color-primary-rgb), 0.12);
+  color: var(--color-primary);
+  border: 1px solid rgba(var(--color-primary-rgb), 0.2);
 }

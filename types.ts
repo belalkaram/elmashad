@@ -22,6 +22,7 @@ export interface ProductVariant {
   nameAr: string;
   nameEn: string;
   price: number;
+  recipeMultiplier?: number;
 }
 
 export interface ProductAddon {
@@ -44,6 +45,7 @@ export interface MenuItem {
   cost: number;
   categoryId: string;
   image: string;
+  barcode?: string;
   available: boolean;
   variants: ProductVariant[];
   addons: ProductAddon[];
@@ -51,6 +53,8 @@ export interface MenuItem {
 }
 
 export interface CartItem extends MenuItem {
+  lineId?: string;
+  lineIds?: Array<{ lineId: string; quantity: number }>;
   quantity: number;
   notes?: string;
   selectedVariant?: ProductVariant;
@@ -60,9 +64,17 @@ export interface CartItem extends MenuItem {
 
 export interface Order {
   id: string;
+  orderNumber?: string;
+  previousOrderNumber?: string;
   items: CartItem[];
   subtotal: number;
   discount: number;
+  loyaltyDiscount?: number;
+  pointsRedeemed?: number;
+  pointsRedeemValue?: number;
+  pointsEarned?: number;
+  loyaltyApplied?: Array<{ id: string; version: number; name: string; amount: number }>;
+  loyaltyMismatch?: boolean;
   tax: number;
   serviceCharge: number;
   total: number;
@@ -71,8 +83,19 @@ export interface Order {
   changeAmount?: number;
   customerId?: string;
   customerName?: string;
-  type: 'takeaway' | 'customer';
-  status: 'pending' | 'preparing' | 'ready' | 'completed' | 'cancelled';
+  type: 'dine-in' | 'takeaway' | 'customer';
+  tableId?: string;
+  tableName?: string;
+  status: 'pending' | 'preparing' | 'ready' | 'completed' | 'cancelled' | 'voided';
+  kitchenStatus?: 'pending' | 'preparing' | 'ready' | 'served';
+  callNumber?: number;
+  discountReason?: string;
+  voidReason?: string;
+  voidedAt?: string;
+  voidedBy?: string;
+  costTotal?: number;
+  businessDate?: string;
+  source?: string;
   createdAt: string;
   completedAt?: string;
   shiftId?: string;
@@ -88,7 +111,10 @@ export interface Shift {
   startBalance: number;
   endBalance?: number;
   expectedBalance?: number;
+  variance?: number;
   totalSales: number;
+  netSales?: number;
+  modifiedAfterClose?: boolean;
   status: 'open' | 'closed';
 }
 
@@ -143,10 +169,14 @@ export interface StockMovement {
   id: string;
   itemId: string;
   warehouseId: string;
-  type: 'purchase' | 'sale' | 'transfer_in' | 'transfer_out' | 'adjustment' | 'production';
+  type: 'opening' | 'purchase' | 'purchase_void' | 'sale' | 'void' | 'transfer' | 'transfer_in' | 'transfer_out' | 'adjustment' | 'production';
   quantity: number;
+  delta?: number;
+  unitCost?: number;
+  referenceId?: string;
   date: string;
   notes?: string;
+  createdAt?: string;
 }
 
 export interface Customer {
@@ -155,6 +185,10 @@ export interface Customer {
   phone: string;
   address?: string;
   balance: number;
+  pointsBalance?: number;
+  ordersCount?: number;
+  totalSpent?: number;
+  lastOrderAt?: string | null;
   createdAt?: string;
 }
 
@@ -184,7 +218,10 @@ export interface Purchase {
   date: string;
   items: PurchaseItem[];
   totalAmount: number;
-  paymentMethod: 'cash' | 'credit';
+  paymentMethod: 'cash' | 'instapay' | 'credit';
+  status?: 'completed' | 'voided';
+  voidReason?: string;
+  voidedAt?: string;
   notes?: string;
   performedBy?: { name: string; role: string };
 }
@@ -192,11 +229,33 @@ export interface Purchase {
 export interface TreasuryTransaction {
   id: string;
   type: 'income' | 'expense';
-  category: 'purchases' | 'salaries' | 'sales' | 'general' | 'debt_payment' | 'rent' | 'maintenance' | 'utilities' | 'other';
+  category:
+    | 'purchases'
+    | 'salaries'
+    | 'sales'
+    | 'general'
+    | 'debt_payment'
+    | 'rent'
+    | 'maintenance'
+    | 'utilities'
+    | 'other'
+    | 'drawer_expense'
+    | 'customer_collection'
+    | 'supplier_payment'
+    | 'sale_void'
+    | 'purchase_void'
+    | 'payment_change'
+    | (string & {});
   amount: number;
   date: string;
   description: string;
   referenceId?: string;
+  account?: 'cash' | 'instapay';
+  shiftId?: string | null;
+  orderId?: string | null;
+  reversalOf?: string | null;
+  isLegacy?: boolean;
+  createdAt?: string;
   performedBy?: {
     name: string;
     role: string;
@@ -245,13 +304,64 @@ export interface Employee {
 // Gaming Session Types (PlayStation & Billiard)
 // =============================================
 
+export type TableShape = 'square' | 'rect' | 'round';
+export type FloorAreaType = 'indoor' | 'outdoor' | 'mixed';
+export type TableAreaType = 'indoor' | 'outdoor';
+export type FloorZoneKind = 'indoor' | 'outdoor' | 'vip' | 'bar' | 'kitchen' | 'entrance' | 'divider';
+
+export interface FloorZone {
+  id: string;
+  labelAr: string;
+  labelEn: string;
+  kind: FloorZoneKind;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color?: string;
+}
+
+export interface Floor {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  sortOrder: number;
+  areaType: FloorAreaType;
+  width: number;
+  height: number;
+  bgColor?: string | null;
+  zones: FloorZone[];
+}
+
 export interface Table {
   id: string;
   name: string;
   capacity: number;
   status: 'available' | 'occupied' | 'reserved';
-  x?: number;
-  y?: number;
+  x?: number | null;
+  y?: number | null;
+  floorId?: string;
+  areaType?: TableAreaType;
+  shape?: TableShape;
+  width?: number;
+  height?: number;
+  rotation?: number;
+  color?: string | null;
+  /** Open, unpaid bill. null clears it on the server; a missing key leaves it as it is. */
+  tab?: TableTab | null;
+}
+
+/** One round of items sent to a table. */
+export interface TableTabBatch {
+  id: string;
+  sentAt: string;
+  lines: CartItem[];
+  status: 'pending' | 'preparing' | 'ready' | 'completed';
+}
+
+export interface TableTab {
+  openedAt: string;
+  batches: TableTabBatch[];
 }
 
 export interface GamingDevice {
@@ -275,7 +385,7 @@ export interface GamingSession {
   status: 'active' | 'completed' | 'paid';
   customerId?: string;
   customerName?: string;
-  paymentMethod?: 'cash' | 'card';
+  paymentMethod?: 'cash' | 'instapay' | 'credit' | 'card';
   timeLimitMinutes?: number;
   targetEndTime?: string;
   notes?: string;

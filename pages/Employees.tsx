@@ -1,3 +1,4 @@
+import { notify } from '../store/toastStore';
 
 import React, { useState } from 'react';
 import { useData } from '../context/DataContext';
@@ -15,7 +16,7 @@ type Tab = 'list' | 'attendance' | 'loans' | 'payroll';
 // Role definitions with Arabic and English labels
 const EMPLOYEE_ROLES = [
   { value: 'admin', labelAr: 'مدير النظام', labelEn: 'Admin', icon: ShieldAlert, color: '#EA5455' },
-  { value: 'manager', labelAr: 'مدير', labelEn: 'Manager', icon: Shield, color: '#FF9F43' },
+  { value: 'manager', labelAr: 'مدير', labelEn: 'Manager', icon: Shield, color: '#2F5D3A' },
   { value: 'accountant', labelAr: 'محاسب', labelEn: 'Accountant', icon: FileText, color: '#374151' },
   { value: 'cashier', labelAr: 'كاشير', labelEn: 'Cashier', icon: Wallet, color: '#28C76F' },
   { value: 'chef', labelAr: 'شيف', labelEn: 'Chef', icon: UserIcon, color: '#7367F0' },
@@ -62,12 +63,12 @@ const Employees: React.FC = () => {
 
   const handleSaveEmployee = () => {
     if (!formEmployee.nameAr || !formEmployee.role) {
-      alert(language === 'ar' ? 'يرجى إكمال البيانات الأساسية' : 'Please complete basic info');
+      notify.warning(language === 'ar' ? 'يرجى إكمال البيانات الأساسية' : 'Please complete basic info');
       return;
     }
 
     if (!formEmployee.username || !formEmployee.password) {
-      alert(language === 'ar' ? 'يرجى إدخال بيانات الدخول (اسم المستخدم وكلمة المرور)' : 'Please enter login credentials');
+      notify.warning(language === 'ar' ? 'يرجى إدخال بيانات الدخول (اسم المستخدم وكلمة المرور)' : 'Please enter login credentials');
       return;
     }
 

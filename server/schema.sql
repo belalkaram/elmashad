@@ -42,6 +42,15 @@ CREATE TABLE IF NOT EXISTS orders (
   completed_at TIMESTAMPTZ,
   shift_id VARCHAR(100),
   performed_by JSONB,
+  table_id VARCHAR(100),
+  table_name VARCHAR(100),
+  order_number VARCHAR(100),
+  void_reason TEXT,
+  voided_at TIMESTAMPTZ,
+  voided_by VARCHAR(100),
+  cost_total DECIMAL(12,2) DEFAULT 0,
+  business_date VARCHAR(20),
+  source VARCHAR(30) DEFAULT 'pos',
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -58,7 +67,7 @@ CREATE TABLE IF NOT EXISTS inventory_items (
   name_en VARCHAR(255) NOT NULL,
   unit VARCHAR(50),
   min_level DECIMAL(12,2) DEFAULT 0,
-  cost_per_unit DECIMAL(12,2) DEFAULT 0,
+  cost_per_unit DECIMAL(14,4) DEFAULT 0,
   warehouse_quantities JSONB DEFAULT '{}',
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -68,9 +77,14 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   item_id VARCHAR(100),
   warehouse_id VARCHAR(100),
   type VARCHAR(50),
-  quantity DECIMAL(12,3),
+  quantity DECIMAL(14,4),
+  delta DECIMAL(14,4),
+  unit_cost DECIMAL(14,4) DEFAULT 0,
+  reference_id VARCHAR(100),
+  user_id VARCHAR(100),
   date DATE,
   notes TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -103,8 +117,18 @@ CREATE TABLE IF NOT EXISTS purchases (
   items JSONB DEFAULT '[]',
   total_amount DECIMAL(12,2) DEFAULT 0,
   payment_method VARCHAR(30),
+  status VARCHAR(20) DEFAULT 'completed',
+  void_reason TEXT,
+  voided_at TIMESTAMPTZ,
+  voided_by VARCHAR(100),
   notes TEXT,
   performed_by JSONB,
+  account VARCHAR(20) DEFAULT 'cash',
+  shift_id VARCHAR(100),
+  order_id VARCHAR(100),
+  reversal_of VARCHAR(100),
+  is_legacy BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -117,6 +141,12 @@ CREATE TABLE IF NOT EXISTS treasury_transactions (
   description TEXT,
   reference_id VARCHAR(100),
   performed_by JSONB,
+  account VARCHAR(20) DEFAULT 'cash',
+  shift_id VARCHAR(100),
+  order_id VARCHAR(100),
+  reversal_of VARCHAR(100),
+  is_legacy BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -171,7 +201,49 @@ CREATE TABLE IF NOT EXISTS shifts (
   end_balance DECIMAL(12,2),
   expected_balance DECIMAL(12,2),
   total_sales DECIMAL(12,2) DEFAULT 0,
+  net_sales DECIMAL(12,2) DEFAULT 0,
+  variance DECIMAL(12,2),
+  modified_after_close BOOLEAN DEFAULT FALSE,
   status VARCHAR(20) DEFAULT 'open',
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_shifts_one_open_per_user ON shifts (user_id) WHERE status = 'open';
+
+CREATE TABLE IF NOT EXISTS cash_movements (
+  id VARCHAR(100) PRIMARY KEY,
+  shift_id VARCHAR(100) NOT NULL,
+  kind VARCHAR(30) NOT NULL,
+  amount DECIMAL(12,2) NOT NULL,
+  reference_id VARCHAR(100),
+  note TEXT,
+  user_id VARCHAR(100),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS party_ledger (
+  id VARCHAR(100) PRIMARY KEY,
+  party_type VARCHAR(20) NOT NULL,
+  party_id VARCHAR(100) NOT NULL,
+  kind VARCHAR(30) NOT NULL,
+  amount DECIMAL(12,2) NOT NULL,
+  balance_after DECIMAL(12,2) NOT NULL,
+  reference_id VARCHAR(100),
+  note TEXT,
+  user_id VARCHAR(100),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS floors (
+  id VARCHAR(100) PRIMARY KEY,
+  name_ar VARCHAR(120) NOT NULL,
+  name_en VARCHAR(120) NOT NULL,
+  sort_order INTEGER DEFAULT 0,
+  area_type VARCHAR(20) DEFAULT 'mixed',
+  width INTEGER DEFAULT 1000,
+  height INTEGER DEFAULT 640,
+  bg_color VARCHAR(40),
+  zones JSONB DEFAULT '[]',
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -182,6 +254,14 @@ CREATE TABLE IF NOT EXISTS tables (
   status VARCHAR(20) DEFAULT 'available',
   x INTEGER,
   y INTEGER,
+  floor_id VARCHAR(100) DEFAULT 'floor-ground',
+  area_type VARCHAR(20) DEFAULT 'indoor',
+  shape VARCHAR(20) DEFAULT 'rect',
+  width INTEGER DEFAULT 120,
+  height INTEGER DEFAULT 100,
+  rotation INTEGER DEFAULT 0,
+  color VARCHAR(30),
+  tab JSONB,
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -236,6 +316,23 @@ CREATE TABLE IF NOT EXISTS app_counters (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS pos_devices (
+  device_key VARCHAR(100) PRIMARY KEY,
+  code VARCHAR(16) UNIQUE NOT NULL,
+  label VARCHAR(100),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS request_log (
+  id VARCHAR(120) PRIMARY KEY,
+  kind VARCHAR(80) NOT NULL,
+  payload_hash VARCHAR(64) NOT NULL,
+  status_code INTEGER DEFAULT 200,
+  response JSONB,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS customer_orders (
   id VARCHAR(100) PRIMARY KEY,
   customer_name VARCHAR(255),
@@ -249,4 +346,43 @@ CREATE TABLE IF NOT EXISTS customer_orders (
   session_token VARCHAR(255),
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS app_users (
+  id VARCHAR(100) PRIMARY KEY,
+  username VARCHAR(80) UNIQUE NOT NULL,
+  name VARCHAR(150) NOT NULL,
+  role VARCHAR(30) NOT NULL,
+  password_hash TEXT NOT NULL,
+  employee_id VARCHAR(100),
+  is_active BOOLEAN DEFAULT TRUE,
+  failed_attempts INTEGER DEFAULT 0,
+  locked_until TIMESTAMPTZ,
+  last_login_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS app_sessions (
+  token_hash VARCHAR(64) PRIMARY KEY,
+  user_id VARCHAR(100) NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  last_seen_at TIMESTAMPTZ DEFAULT NOW(),
+  user_agent TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id VARCHAR(100) PRIMARY KEY,
+  user_id VARCHAR(100),
+  username VARCHAR(80),
+  role VARCHAR(30),
+  action VARCHAR(80) NOT NULL,
+  entity_type VARCHAR(60),
+  entity_id VARCHAR(100),
+  before_state JSONB,
+  after_state JSONB,
+  reason TEXT,
+  details JSONB,
+  created_at TIMESTAMPTZ DEFAULT NOW()
 );

@@ -16,8 +16,7 @@ export const INITIAL_SETTINGS = {
   autoBackup: true,
   defaultAutoPrint: true,
   defaultCompactView: false,
-  adminUsername: "elmashad",
-  adminPassword: "elmashad@123"
+  adminUsername: "elmashad"
 };
 
 export const TRANSLATIONS = {

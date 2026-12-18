@@ -58,5 +58,4 @@ publicDir = "dist"
 [userenv]
 
 [userenv.shared]
-NEON_DATABASE_URL = "postgresql://neondb_owner:npg_1Zlx4CSAMGVW@ep-calm-mouse-alvvs85f.c-3.eu-central-1.aws.neon.tech/neondb?sslmode=require"
 SERVER_PORT = "3001"

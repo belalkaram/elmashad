@@ -11,6 +11,7 @@ import {
     LayoutGrid, List
 } from 'lucide-react';
 import { useToastStore } from '../store/toastStore';
+import { validateVariantPrices } from '../features/pos/pricing.mjs';
 import * as XLSX from 'xlsx';
 
 const Menu: React.FC = () => {
@@ -55,7 +56,7 @@ const Menu: React.FC = () => {
     };
 
     const addVariantField = () => {
-        const newVariant: ProductVariant = { id: Date.now().toString() + Math.random(), nameAr: '', nameEn: '', price: 0 };
+        const newVariant: ProductVariant = { id: Date.now().toString() + Math.random(), nameAr: '', nameEn: '', price: formData.basePrice || 0 };
         setFormData({ ...formData, variants: [...formData.variants, newVariant] });
     };
 
@@ -345,7 +346,7 @@ const Menu: React.FC = () => {
             {/* Import Modal */}
             {showImportModal && (
                 <div className="fixed inset-0 z-[150] flex items-center justify-center bg-background/80 backdrop-blur-md p-4 overflow-y-auto">
-                    <div className="bg-surface rounded-[40px] border border-white/10 w-full max-w-5xl shadow-2xl p-6 md:p-10 my-8 animate-in zoom-in duration-300">
+                    <div className="bg-surface rounded-[40px] border border-cardAccent w-full max-w-5xl shadow-2xl p-6 md:p-10 my-8 animate-in zoom-in duration-300">
                         <div className="flex justify-between items-center mb-8">
                             <h3 className="text-2xl font-black text-textPrimary flex items-center gap-3"><UploadCloud className="text-primary" /> الاستيراد والدمج الذكي</h3>
                             <button onClick={() => setShowImportModal(false)} className="text-secondary hover:text-textPrimary transition-colors" disabled={isProcessing}><XCircle size={32} /></button>
@@ -428,7 +429,7 @@ const Menu: React.FC = () => {
             {/* Add / Edit Modal */}
             {showModal && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-md p-4 overflow-y-auto">
-                    <div className="bg-surface rounded-[40px] border border-white/10 w-full max-w-3xl shadow-2xl p-6 md:p-10 my-8">
+                    <div className="bg-surface rounded-[40px] border border-cardAccent w-full max-w-3xl shadow-2xl p-6 md:p-10 my-8">
                         <div className="flex justify-between items-center mb-8">
                             <h3 className="text-2xl font-black text-textPrimary">{isEdit ? 'تعديل صنف' : t('addItem')}</h3>
                             <button onClick={() => setShowModal(false)} className="text-secondary hover:text-textPrimary transition-colors"><XCircle size={32} /></button>
@@ -530,7 +531,15 @@ const Menu: React.FC = () => {
                             </div>
                         )}
 
-                        <button onClick={() => { if (isEdit) updateMenuItem(formData); else addMenuItem(formData); setShowModal(false); }} className="w-full bg-primary text-background py-5 rounded-2xl font-black text-lg glow-primary mt-6 hover:scale-[1.02] transition-all">
+                        <button onClick={() => {
+                            const check = validateVariantPrices(formData.variants);
+                            if (check.ok === false) {
+                                addToast(check.error, 'error');
+                                return;
+                            }
+                            if (isEdit) updateMenuItem(formData); else addMenuItem(formData);
+                            setShowModal(false);
+                        }} className="w-full bg-primary text-background py-5 rounded-2xl font-black text-lg glow-primary mt-6 hover:scale-[1.02] transition-all">
                             {t('save')}
                         </button>
                     </div>

@@ -1,9 +1,11 @@
+import { confirmAsync } from '../store/confirmStore';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useToastStore } from '../store/toastStore';
 import { createBackup, restoreBackup } from '../utils/backup';
+import { api } from '../services/api';
 import { Save, Printer, Database, Building2, Download, Upload, ShieldCheck, Lock, UserCog, MapPin, Phone, Hash, Store, Calculator, Loader2 } from 'lucide-react';
 
 const Settings: React.FC = () => {
@@ -11,11 +13,14 @@ const Settings: React.FC = () => {
     const { t } = useLanguage();
     const { addToast } = useToastStore();
 
-    const [formData, setFormData] = useState(settings);
+    const [formData, setFormData] = useState({ ...settings, taxRate: 0, serviceRate: 0 });
+    useEffect(() => {
+        setFormData({ ...settings, taxRate: 0, serviceRate: 0 });
+    }, [settings]);
     const [isBackingUp, setIsBackingUp] = useState(false);
     const [isRestoring, setIsRestoring] = useState(false);
     const [securityForm, setSecurityForm] = useState({
-        newUsername: settings.adminUsername || 'elmashad',
+        currentPassword: '',
         newPassword: '',
         confirmPassword: ''
     });
@@ -31,22 +36,22 @@ const Settings: React.FC = () => {
         setSecurityForm({ ...securityForm, [e.target.name]: e.target.value });
     };
 
-    const handleSaveSecurity = () => {
+    const handleSaveSecurity = async () => {
+        if (!securityForm.currentPassword || !securityForm.newPassword) {
+            addToast('أدخل كلمة المرور الحالية والجديدة', 'error');
+            return;
+        }
         if (securityForm.newPassword !== securityForm.confirmPassword) {
             addToast('كلمات المرور غير متطابقة', 'error');
             return;
         }
-
-        const updatedSettings = {
-            ...formData,
-            adminUsername: securityForm.newUsername,
-            adminPassword: securityForm.newPassword || formData.adminPassword
-        };
-
-        updateSettings(updatedSettings);
-        setFormData(updatedSettings);
-        addToast('تم تحديث بيانات الأمان بنجاح', 'success');
-        setSecurityForm({ ...securityForm, newPassword: '', confirmPassword: '' });
+        try {
+            await api.auth.changePassword(securityForm.currentPassword, securityForm.newPassword);
+            addToast('تم تغيير كلمة المرور بنجاح', 'success');
+            setSecurityForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+        } catch (err: any) {
+            addToast(err?.message || 'تعذر تغيير كلمة المرور', 'error');
+        }
     };
 
     const handleSaveGeneral = () => {
@@ -71,7 +76,7 @@ const Settings: React.FC = () => {
     };
 
     const handleRestoreBackup = async () => {
-        if (!confirm('هل أنت متأكد؟ سيتم استبدال البيانات الحالية بالنسخة الاحتياطية.')) {
+        if (!await confirmAsync('هل أنت متأكد؟ سيتم استبدال البيانات الحالية بالنسخة الاحتياطية.')) {
             return;
         }
         setIsRestoring(true);
@@ -146,15 +151,8 @@ const Settings: React.FC = () => {
                         <Calculator className="text-primary" /> إعدادات الضرائب والخدمة
                     </h3>
                     <div className="space-y-4">
-                        <div className="grid grid-cols-2 gap-4">
-                            <div className="space-y-2">
-                                <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">{t('tax')} (%)</label>
-                                <input type="number" step="0.01" name="taxRate" value={formData.taxRate} onChange={handleChange} className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold" />
-                            </div>
-                            <div className="space-y-2">
-                                <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2">رسوم الخدمة (%)</label>
-                                <input type="number" step="0.01" name="serviceRate" value={formData.serviceRate} onChange={handleChange} className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold" />
-                            </div>
+                        <div className="p-4 bg-background border border-cardAccent rounded-2xl text-xs font-bold text-secondary">
+                            الأسعار شاملة (الضريبة ورسوم الخدمة معطّلتان حاليًا ولا تُضافان للفاتورة).
                         </div>
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-2">
@@ -178,23 +176,23 @@ const Settings: React.FC = () => {
                     <div className="space-y-4 relative z-10">
                         <div className="space-y-2">
                             <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2 flex items-center gap-1">
-                                <UserCog size={12} /> اسم مستخدم المدير الجديد
+                                <Lock size={12} /> كلمة المرور الحالية
                             </label>
                             <input
-                                name="newUsername"
-                                value={securityForm.newUsername}
+                                type="password"
+                                name="currentPassword"
+                                value={securityForm.currentPassword}
                                 onChange={handleSecurityChange}
-                                className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-black"
+                                className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold"
                             />
                         </div>
                         <div className="space-y-2">
                             <label className="text-[10px] font-black text-secondary uppercase tracking-widest mr-2 flex items-center gap-1">
-                                <Lock size={12} /> كلمة مرور المدير الجديدة
+                                <Lock size={12} /> كلمة المرور الجديدة
                             </label>
                             <input
                                 type="password"
                                 name="newPassword"
-                                placeholder="اتركه فارغاً للحفاظ على القديمة"
                                 value={securityForm.newPassword}
                                 onChange={handleSecurityChange}
                                 className="w-full p-4 bg-background border border-cardAccent rounded-2xl text-textPrimary font-bold"
@@ -272,9 +270,9 @@ const Settings: React.FC = () => {
                     </p>
                 </div>
                 <button
-                    onClick={() => {
-                        if (confirm('تحذير هام جداً!\n\nهل أنت متأكد تماماً أنك تريد مسح جميع البيانات؟\nلن تتمكن من استرجاع البيانات بعد هذا الإجراء.')) {
-                            if (confirm('تأكيد نهائي: هل تريد حقاً تصفير النظام بالكامل؟')) {
+                    onClick={async () => {
+                        if (await confirmAsync('تحذير هام جداً!\n\nهل أنت متأكد تماماً أنك تريد مسح جميع البيانات؟\nلن تتمكن من استرجاع البيانات بعد هذا الإجراء.')) {
+                            if (await confirmAsync('تأكيد نهائي: هل تريد حقاً تصفير النظام بالكامل؟')) {
                                 localStorage.clear();
                                 window.location.reload();
                             }

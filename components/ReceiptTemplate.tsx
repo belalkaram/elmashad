@@ -3,6 +3,7 @@ import React from 'react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { generateZatcaBase64 } from '../utils/zatca';
 import { Order, AppSettings } from '../types';
+import { getOrderDisplayNumber } from '../services/deviceIdentity';
 
 interface ReceiptTemplateProps {
   order: Order;
@@ -48,7 +49,7 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({ order, setting
             <div className="space-y-1.5 text-xs mb-4 border-b border-gray-200 pb-3">
                 <div className="flex justify-between items-center py-1">
                     <span className="text-sm font-black !text-black">رقم الفاتورة:</span>
-                    <span className="text-4xl font-black !text-black tracking-tighter">#{order.id}</span>
+                    <span className="text-4xl font-black !text-black tracking-tighter">#{getOrderDisplayNumber(order)}</span>
                 </div>
                 <div className="flex justify-between">
                     <span className="!text-gray-600">الموظف المسؤول:</span>
@@ -88,7 +89,9 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({ order, setting
             <div className="space-y-1.5 text-sm mb-6 border-t-2 border-dashed border-black pt-4">
                 <div className="flex justify-between font-bold"><span className="!text-gray-600 text-xs">المجموع قبل الضريبة:</span><span className="!text-black">{order.subtotal.toFixed(2)}</span></div>
                 {order.serviceCharge > 0 && <div className="flex justify-between"><span className="!text-gray-600 text-xs">رسوم الخدمة (12%):</span><span className="!text-black">{order.serviceCharge.toFixed(2)}</span></div>}
-                <div className="flex justify-between font-bold"><span className="!text-gray-600 text-xs">ضريبة القيمة المضافة (شاملة):</span><span className="!text-black">{order.tax.toFixed(2)}</span></div>
+                {order.tax > 0 && (
+                    <div className="flex justify-between font-bold"><span className="!text-gray-600 text-xs">ضريبة القيمة المضافة:</span><span className="!text-black">{order.tax.toFixed(2)}</span></div>
+                )}
                 
                 <div className="flex justify-between text-2xl font-black pt-3 border-t-2 border-black mt-2">
                     <span className="!text-black">إجمالي الفاتورة:</span>
@@ -105,7 +108,9 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({ order, setting
                     </div>
                 </div>
                 {changeAmount > 0 && <div className="flex justify-between font-bold"><span className="!text-gray-600 text-xs">الباقي للعميل:</span><span className="!text-black">{changeAmount.toFixed(2)} {currency}</span></div>}
-                <p className="text-[10px] text-center !text-gray-500 font-bold">* جميع الأسعار تشمل ضريبة القيمة المضافة {(settings.taxRate * 100)}%</p>
+                {order.tax > 0 && (
+                    <p className="text-[10px] text-center !text-gray-500 font-bold">* جميع الأسعار تشمل ضريبة القيمة المضافة {settings.taxRate > 1 ? settings.taxRate : settings.taxRate * 100}%</p>
+                )}
             </div>
 
             {/* QR Code Section */}
@@ -116,7 +121,7 @@ export const ReceiptTemplate: React.FC<ReceiptTemplateProps> = ({ order, setting
             {/* Footer */}
             <div className="text-center mt-6 space-y-1 border-t border-gray-100 pt-4 italic">
                 <p className="text-[12px] font-black !text-black">{t('thankYou')}</p>
-                <p className="text-[8px] !text-gray-400 font-bold uppercase tracking-widest">Powered by M4D CAFE Systems</p>
+                <p className="text-[8px] !text-gray-400 font-bold uppercase tracking-widest">Powered by Terrèa</p>
             </div>
         </div>
     );

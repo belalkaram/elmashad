@@ -1,17 +1,28 @@
-import { api, SyncQueueItem, isOnline } from './api';
+import { api, SyncQueueItem, isOnline, SaleRequestPayload } from './api';
 import {
   idbGetAllSyncQueue, idbAddToSyncQueue, idbRemoveFromSyncQueue,
-  idbGetMeta, idbSetMeta, idbBulkPut, saveAllToOfflineDB
+  idbGetMeta, idbSetMeta, idbBulkPut, saveAllToOfflineDB, idbPut, idbDelete
 } from './offlineDB';
+import {
+  applyMutationToQueue,
+  createSyncDrainRunner,
+  getRecordKey,
+  hasQueuedRecord,
+  migrateLegacyQueueItems,
+  processQueueItems,
+  reassignQueuedOrderId,
+} from './syncQueueLogic.mjs';
 
-const MAX_RETRIES = 5;
-let isSyncing = false;
+const inFlightRecordKeys = new Set<string>();
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let consecutiveTransientFailures = 0;
 let syncListeners: Array<(status: SyncStatus) => void> = [];
 
 export interface SyncStatus {
   online: boolean;
   syncing: boolean;
   pendingCount: number;
+  needsReviewCount: number;
   lastSyncAt: string | null;
   error: string | null;
 }
@@ -20,6 +31,7 @@ let currentStatus: SyncStatus = {
   online: navigator.onLine,
   syncing: false,
   pendingCount: 0,
+  needsReviewCount: 0,
   lastSyncAt: null,
   error: null,
 };
@@ -28,6 +40,103 @@ function notifyListeners() {
   for (const listener of syncListeners) {
     listener({ ...currentStatus });
   }
+}
+
+function updateCountsFromQueue(queue: SyncQueueItem[]) {
+  currentStatus.pendingCount = queue.filter(i => i.status !== 'needs_review').length;
+  currentStatus.needsReviewCount = queue.filter(i => i.status === 'needs_review').length;
+}
+
+function scheduleRetry() {
+  if (retryTimer) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+  if (!isOnline() || currentStatus.pendingCount === 0) return;
+  const delayMs = Math.min(60000, 2000 * Math.pow(2, Math.min(consecutiveTransientFailures, 5)));
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (isOnline()) void processSyncQueue();
+  }, delayMs);
+}
+
+export const getSyncStatus = (): SyncStatus => currentStatus;
+
+export async function getSyncQueueItems(): Promise<SyncQueueItem[]> {
+  const queue = await idbGetAllSyncQueue();
+  return [...queue].sort((a, b) => a.timestamp - b.timestamp);
+}
+
+export async function retryQueueItem(id: string): Promise<void> {
+  const queue = await idbGetAllSyncQueue();
+  const item = queue.find(q => q.id === id);
+  if (!item) return;
+  await idbAddToSyncQueue({
+    ...item,
+    status: 'pending',
+    lastError: undefined,
+    lastStatus: undefined,
+    lastCode: undefined,
+  });
+  const updated = await idbGetAllSyncQueue();
+  updateCountsFromQueue(updated);
+  notifyListeners();
+  if (isOnline()) {
+    await processSyncQueue();
+  }
+}
+
+export async function reassignOrderNumberAndRetry(
+  queueItemId: string,
+  newId: string,
+  newOrderNumber: string
+): Promise<{ oldOrderId: string; newOrder: Record<string, unknown> } | null> {
+  const queue = await idbGetAllSyncQueue();
+  const res = await reassignQueuedOrderId(queue, queueItemId, newId, newOrderNumber, {
+    save: item => idbAddToSyncQueue(item),
+  });
+  if (!res) return null;
+
+  await idbDelete('orders', res.oldOrderId);
+  await idbPut('orders', res.newOrder as { id: string });
+
+  const updatedQueue = await idbGetAllSyncQueue();
+  updateCountsFromQueue(updatedQueue);
+  notifyListeners();
+  if (isOnline()) {
+    await processSyncQueue();
+  }
+  return res;
+}
+
+export async function dismissQueuedTreasuryForOrder(orderId: string): Promise<void> {
+  const queue = await idbGetAllSyncQueue();
+  for (const q of queue) {
+    if (
+      q.entity === 'treasury' &&
+      q.operation === 'create' &&
+      q.data &&
+      typeof q.data === 'object' &&
+      (q.data as { referenceId?: string }).referenceId === orderId
+    ) {
+      await idbRemoveFromSyncQueue(q.id);
+    }
+  }
+  const updated = await idbGetAllSyncQueue();
+  updateCountsFromQueue(updated);
+  notifyListeners();
+}
+
+export async function hasPendingOrReviewForRecord(entity: string, id: string): Promise<boolean> {
+  const queue = await idbGetAllSyncQueue();
+  return hasQueuedRecord(queue, `${entity}:${id}`);
+}
+
+export async function dismissQueueItem(id: string): Promise<void> {
+  await idbRemoveFromSyncQueue(id);
+  const updated = await idbGetAllSyncQueue();
+  updateCountsFromQueue(updated);
+  notifyListeners();
 }
 
 export function onSyncStatusChange(fn: (status: SyncStatus) => void) {
@@ -41,69 +150,115 @@ export function onSyncStatusChange(fn: (status: SyncStatus) => void) {
 export async function queueOperation(
   entity: string,
   operation: 'create' | 'update' | 'delete',
-  data: unknown
+  data: unknown,
+  options?: { skipImmediateSync?: boolean }
 ): Promise<void> {
-  const item: SyncQueueItem = {
-    id: `sq-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    entity,
-    operation,
-    data,
-    timestamp: Date.now(),
-    retries: 0,
-  };
-  await idbAddToSyncQueue(item);
+  const existing = await idbGetAllSyncQueue();
+  const ownerUserId = typeof localStorage !== 'undefined' ? (localStorage.getItem('userId') || undefined) : undefined;
+  await applyMutationToQueue(
+    existing,
+    { entity, operation, data, ownerUserId },
+    {
+      save: item => idbAddToSyncQueue(item),
+      remove: id => idbRemoveFromSyncQueue(id),
+    },
+    inFlightRecordKeys
+  );
   const queue = await idbGetAllSyncQueue();
   currentStatus.online = isOnline();
-  currentStatus.pendingCount = queue.length;
+  updateCountsFromQueue(queue);
   notifyListeners();
 
-  if (isOnline()) {
+  if (isOnline() && !options?.skipImmediateSync) {
     void processSyncQueue();
   }
 }
 
-export async function processSyncQueue(): Promise<void> {
-  if (isSyncing || !isOnline()) return;
-  isSyncing = true;
-  currentStatus.syncing = true;
-  currentStatus.error = null;
-  notifyListeners();
+export async function migrateLegacySyncQueue(): Promise<void> {
+  const queue = await idbGetAllSyncQueue();
+  await migrateLegacyQueueItems(queue, {
+    save: (item) => idbAddToSyncQueue(item),
+    remove: (id) => idbRemoveFromSyncQueue(id),
+  });
+}
 
-  try {
-    const queue = await idbGetAllSyncQueue();
-    if (queue.length === 0) {
-      currentStatus.pendingCount = 0;
-      return;
-    }
-
-    const sorted = [...queue].sort((a, b) => a.timestamp - b.timestamp);
-
-    for (const item of sorted) {
-      try {
-        await executeQueueItem(item);
-        await idbRemoveFromSyncQueue(item.id);
-      } catch (err) {
-        item.retries += 1;
-        if (item.retries >= MAX_RETRIES) {
-          console.error(`Dropping sync item after ${MAX_RETRIES} retries:`, item.entity, item.operation);
-          await idbRemoveFromSyncQueue(item.id);
-        } else {
-          await idbAddToSyncQueue(item);
-        }
-      }
-    }
-
-    const remaining = await idbGetAllSyncQueue();
-    currentStatus.pendingCount = remaining.length;
-    currentStatus.lastSyncAt = new Date().toISOString();
-    await idbSetMeta('lastSyncAt', currentStatus.lastSyncAt);
-  } catch (err) {
-    currentStatus.error = (err as Error).message;
-  } finally {
-    isSyncing = false;
-    currentStatus.syncing = false;
+const syncDrainRunner = createSyncDrainRunner({
+  isOnline,
+  runPass: async () => {
+    currentStatus.syncing = true;
+    currentStatus.error = null;
     notifyListeners();
-  }
+
+    try {
+      await migrateLegacySyncQueue();
+      const queue = await idbGetAllSyncQueue();
+      if (queue.length === 0) {
+        currentStatus.pendingCount = 0;
+        currentStatus.needsReviewCount = 0;
+        consecutiveTransientFailures = 0;
+        return { processed: 0, transientFailures: 0, pendingCount: 0, needsReviewCount: 0 };
+      }
+
+      const result = await processQueueItems(
+        queue,
+        async item => {
+          const key = getRecordKey(item);
+          inFlightRecordKeys.add(key);
+          try {
+            await executeQueueItem(item);
+          } finally {
+            inFlightRecordKeys.delete(key);
+          }
+        },
+        {
+          all: () => idbGetAllSyncQueue(),
+          save: item => idbAddToSyncQueue(item),
+          remove: id => idbRemoveFromSyncQueue(id),
+        },
+        typeof localStorage !== 'undefined'
+          ? { userId: localStorage.getItem('userId') || undefined, role: localStorage.getItem('userRole') || undefined }
+          : null
+      );
+
+      currentStatus.pendingCount = result.pendingCount;
+      currentStatus.needsReviewCount = result.needsReviewCount;
+      if (result.stoppedOnAuth) {
+        currentStatus.error = 'يجب تسجيل الدخول لاستكمال المزامنة';
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('cafe:auth-required'));
+        }
+      } else {
+        currentStatus.lastSyncAt = new Date().toISOString();
+        await idbSetMeta('lastSyncAt', currentStatus.lastSyncAt);
+      }
+
+      if (result.processed > 0) {
+        consecutiveTransientFailures = 0;
+      }
+      return result;
+    } catch (err) {
+      currentStatus.error = (err as Error).message;
+      return {
+        processed: 0,
+        transientFailures: 1,
+        pendingCount: currentStatus.pendingCount,
+        needsReviewCount: currentStatus.needsReviewCount,
+      };
+    } finally {
+      currentStatus.syncing = false;
+      notifyListeners();
+    }
+  },
+  onTransientFailure: result => {
+    if (result.pendingCount > 0) {
+      consecutiveTransientFailures += 1;
+      scheduleRetry();
+    }
+  },
+});
+
+export async function processSyncQueue(): Promise<void> {
+  await syncDrainRunner.trigger();
 }
 
 async function executeQueueItem(item: SyncQueueItem): Promise<void> {
@@ -120,13 +275,9 @@ async function executeQueueItem(item: SyncQueueItem): Promise<void> {
       update: (d) => api.menu.update(d as Parameters<typeof api.menu.update>[0]),
       delete: (d) => api.menu.remove((d as { id: string }).id),
     },
-    orders: {
-      create: (d) => api.orders.create(d as Parameters<typeof api.orders.create>[0]),
-      update: (d) => {
-        const o = d as { id: string } & Record<string, unknown>;
-        return api.orders.update(o.id, o);
-      },
-      delete: (d) => api.orders.remove((d as { id: string }).id),
+    orders: {},
+    sales: {
+      create: (d) => api.sales.create(d as SaleRequestPayload),
     },
     warehouses: {
       create: (d) => api.warehouses.create(d as Parameters<typeof api.warehouses.create>[0]),
@@ -138,10 +289,7 @@ async function executeQueueItem(item: SyncQueueItem): Promise<void> {
       update: (d) => api.inventory.update(d as Parameters<typeof api.inventory.update>[0]),
       delete: (d) => api.inventory.remove((d as { id: string }).id),
     },
-    stockMovements: {
-      create: (d) => api.stockMovements.create(d as Parameters<typeof api.stockMovements.create>[0]),
-      delete: (d) => api.stockMovements.remove((d as { id: string }).id),
-    },
+    stockMovements: {},
     customers: {
       create: (d) => api.customers.create(d as Parameters<typeof api.customers.create>[0]),
       update: (d) => api.customers.update(d as Parameters<typeof api.customers.update>[0]),
@@ -154,7 +302,6 @@ async function executeQueueItem(item: SyncQueueItem): Promise<void> {
     },
     purchases: {
       create: (d) => api.purchases.create(d as Parameters<typeof api.purchases.create>[0]),
-      delete: (d) => api.purchases.remove((d as { id: string }).id),
     },
     treasury: {
       create: (d) => api.treasury.create(d as Parameters<typeof api.treasury.create>[0]),
@@ -176,8 +323,7 @@ async function executeQueueItem(item: SyncQueueItem): Promise<void> {
       delete: (d) => api.loans.remove((d as { id: string }).id),
     },
     shifts: {
-      create: (d) => api.shifts.create(d as Parameters<typeof api.shifts.create>[0]),
-      update: (d) => api.shifts.update(d as Parameters<typeof api.shifts.update>[0]),
+      open: (d) => api.shifts.open(d as Parameters<typeof api.shifts.open>[0]),
     },
     tables: {
       create: (d) => api.tables.create(d as Parameters<typeof api.tables.create>[0]),
@@ -253,8 +399,8 @@ export async function pullServerChanges(): Promise<boolean> {
 }
 
 export function initSyncService() {
-  idbGetAllSyncQueue().then(q => {
-    currentStatus.pendingCount = q.length;
+  void migrateLegacySyncQueue().then(() => idbGetAllSyncQueue()).then(q => {
+    updateCountsFromQueue(q);
     currentStatus.online = navigator.onLine;
     notifyListeners();
   });

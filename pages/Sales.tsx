@@ -1,8 +1,13 @@
+import { toDateKey } from '../utils/dateRange';
+import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
+import { confirmAsync } from '../store/confirmStore';
 
 import React, { useState, useMemo } from 'react';
+import { ORDER_TYPES, orderTypeLabel } from '../utils/orderType';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import { useFeatures } from '../context/FeaturesContext';
 import {
   Calendar, Printer, FileDown, Eye, Search,
   Filter, RotateCcw, User, FileText, Edit3,
@@ -13,9 +18,12 @@ import { Order } from '../types';
 import { ReceiptTemplate } from '../components/ReceiptTemplate';
 import { Input, Button } from '../components/ui/Atoms';
 import { Modal } from '../components/ui/Modal';
+import { notify } from '../store/toastStore';
 import * as XLSX from 'xlsx';
 import { printTaxInvoiceA4, printThermalReceipt } from '../utils/printService';
 import { generateZatcaBase64 } from '../utils/zatca';
+import { getOrderDisplayNumber } from '../services/deviceIdentity';
+import { isCountedSale } from '../core/salePayload.mjs';
 
 const SALES_EDITS_KEY = 'elmashad-sales-invoice-edits';
 
@@ -67,14 +75,16 @@ const statusConfig: Record<string, { label: string; cls: string }> = {
   paid: { label: 'مدفوع', cls: 'text-accentGreen bg-accentGreen/10' },
   pending: { label: 'معلق', cls: 'text-orange-400 bg-orange-400/10' },
   cancelled: { label: 'ملغي', cls: 'text-red-400 bg-red-400/10' },
+  voided: { label: 'ملغي', cls: 'text-red-400 bg-red-400/10' },
   preparing: { label: 'قيد التحضير', cls: 'text-accentBlue bg-accentBlue/10' },
   ready: { label: 'جاهز', cls: 'text-primary bg-primary/10' },
 };
 
 const Sales: React.FC = () => {
-  const { orders, settings, updateOrder, deleteOrder } = useData();
+  const { orders, customers, settings, voidSale, changeSalePaymentMethod, unsyncedOrdersMap, activeShift } = useData();
   const { t, language } = useLanguage();
   const { userRole, user } = useAuth();
+  const { isOn } = useFeatures();
   const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
 
   const [showFilters, setShowFilters] = useState(false);
@@ -86,32 +96,28 @@ const Sales: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState('all');
 
   const [viewOrder, setViewOrder] = useState<Order | null>(null);
-  const [editOrder, setEditOrder] = useState<Order | null>(null);
-  const [editForm, setEditForm] = useState<Partial<Order>>({});
   const [showEditsModal, setShowEditsModal] = useState(false);
   const [invoiceEditLogs, setInvoiceEditLogs] = useState<InvoiceEditLog[]>(() => readSalesEdits());
+  const [voidTarget, setVoidTarget] = useState<Order | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [voidRestock, setVoidRestock] = useState(false);
+  const [pmTarget, setPmTarget] = useState<Order | null>(null);
+  const [pmNext, setPmNext] = useState<'cash' | 'instapay' | 'credit'>('cash');
+  const [pmCustomerId, setPmCustomerId] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
 
   const filteredOrders = useMemo(() => {
-    let fromDate = dateFrom;
-    let toDate = dateTo;
-    
-    // For cashiers, auto-limit to current month only
-    if (userRole === 'cashier') {
-      const now = new Date();
-      const year = now.getFullYear();
-      const month = String(now.getMonth() + 1).padStart(2, '0');
-      const firstDay = `${year}-${month}-01`;
-      const lastDay = new Date(year, now.getMonth() + 1, 0).toISOString().split('T')[0];
-      
-      fromDate = dateFrom || firstDay;
-      toDate = dateTo || lastDay;
-    }
+    if (userRole === 'cashier' && !activeShift) return [];
+    const fromDate = dateFrom;
+    const toDate = dateTo;
     
     return [...orders]
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .filter(order => {
+        const q = searchQuery.toLowerCase();
         const matchesSearch =
-          order.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          getOrderDisplayNumber(order).toLowerCase().includes(q) ||
+          order.id.toLowerCase().includes(q) ||
           (order.customerName || '').includes(searchQuery) ||
           (order.performedBy?.name || '').includes(searchQuery);
         const matchesType = typeFilter === 'all' || order.type === typeFilter;
@@ -122,10 +128,11 @@ const Sales: React.FC = () => {
         const matchesDateTo = !toDate || orderDate <= toDate;
         return matchesSearch && matchesType && matchesPayment && matchesStatus && matchesDateFrom && matchesDateTo;
       });
-  }, [orders, searchQuery, typeFilter, paymentFilter, statusFilter, dateFrom, dateTo, userRole]);
+  }, [orders, searchQuery, typeFilter, paymentFilter, statusFilter, dateFrom, dateTo, userRole, activeShift]);
 
-  const totalGross = filteredOrders.reduce((a, o) => a + o.total, 0);
-  const totalTax = filteredOrders.reduce((a, o) => a + o.tax, 0);
+  const countedOrders = useMemo(() => filteredOrders.filter(isCountedSale), [filteredOrders]);
+  const totalGross = countedOrders.reduce((a, o) => a + o.total, 0);
+  const totalTax = countedOrders.reduce((a, o) => a + o.tax, 0);
   const totalNet = totalGross - totalTax;
 
   const resetFilters = () => {
@@ -139,45 +146,6 @@ const Sales: React.FC = () => {
     else printThermalReceipt({ order, settings, currency, language, qrValue });
   };
 
-  const handleOpenEdit = (order: Order) => {
-    setEditOrder(order);
-    setEditForm({
-      customerName: order.customerName || '',
-      paymentMethod: order.paymentMethod,
-      status: order.status,
-      type: order.type,
-    });
-  };
-
-  const handleSaveEdit = () => {
-    if (!editOrder) return;
-    const changed: string[] = [];
-    if (editForm.customerName !== undefined && editForm.customerName !== editOrder.customerName) changed.push(`العميل: ${editOrder.customerName || '—'} -> ${editForm.customerName || '—'}`);
-    if (editForm.paymentMethod !== undefined && editForm.paymentMethod !== editOrder.paymentMethod) changed.push(`الدفع: ${paymentLabel(editOrder.paymentMethod)} -> ${paymentLabel(editForm.paymentMethod as any)}`);
-    if (editForm.status !== undefined && editForm.status !== editOrder.status) changed.push(`الحالة: ${statusConfig[editOrder.status]?.label || editOrder.status} -> ${statusConfig[editForm.status as string]?.label || String(editForm.status)}`);
-    if (editForm.type !== undefined && editForm.type !== editOrder.type) changed.push(`نوع الخدمة: ${editOrder.type === 'takeaway' ? 'تيك أواي' : 'عميل'} -> ${editForm.type === 'takeaway' ? 'تيك أواي' : 'عميل'}`);
-
-    if (typeof updateOrder === 'function') {
-      updateOrder(editOrder.id, editForm);
-    }
-
-    if (changed.length > 0) {
-      const newLog: InvoiceEditLog = {
-        id: `edit_${Date.now()}`,
-        orderId: editOrder.id,
-        editedBy: user || 'مستخدم',
-        editedByRole: userRole || 'cashier',
-        editedAt: new Date().toISOString(),
-        changesSummary: changed.join(' | '),
-      };
-      const nextLogs = [newLog, ...invoiceEditLogs];
-      setInvoiceEditLogs(nextLogs);
-      writeSalesEdits(nextLogs);
-    }
-
-    setEditOrder(null);
-  };
-
   const visibleInvoiceEditLogs = useMemo(() => {
     if (userRole === 'cashier') {
       return invoiceEditLogs.filter(log => log.editedBy === (user || ''));
@@ -186,19 +154,51 @@ const Sales: React.FC = () => {
   }, [invoiceEditLogs, userRole, user]);
 
   const handleDeleteOrder = (order: Order) => {
-    if (window.confirm(`حذف فاتورة #${order.id}؟`)) {
-      deleteOrder(order.id);
+    setVoidTarget(order);
+    setVoidReason('');
+    setVoidRestock(false);
+  };
+
+  const handleConfirmVoid = async () => {
+    if (!voidTarget || !voidReason.trim()) return;
+    setActionBusy(true);
+    try {
+      await voidSale(voidTarget.id, voidReason.trim(), voidRestock);
+      notify.success(`تم إلغاء الفاتورة #${getOrderDisplayNumber(voidTarget)}`);
+      setVoidTarget(null);
+    } catch (err: any) {
+      notify.error(err?.message || 'تعذر إلغاء الفاتورة');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleConfirmPmChange = async () => {
+    if (!pmTarget) return;
+    if (pmNext === 'credit' && !pmCustomerId) {
+      notify.error('اختر العميل أولاً للتحويل إلى آجل');
+      return;
+    }
+    setActionBusy(true);
+    try {
+      await changeSalePaymentMethod(pmTarget.id, pmNext, pmNext === 'credit' ? pmCustomerId : undefined);
+      notify.success('تم تغيير طريقة الدفع بنجاح');
+      setPmTarget(null);
+    } catch (err: any) {
+      notify.error(err?.message || 'تعذر تغيير طريقة الدفع');
+    } finally {
+      setActionBusy(false);
     }
   };
 
   const handleExportExcel = () => {
     const data = filteredOrders.map(o => ({
-      'رقم الطلب': o.id,
+      'رقم الطلب': getOrderDisplayNumber(o),
       'التاريخ': new Date(o.createdAt).toLocaleDateString('ar-EG'),
       'الوقت': new Date(o.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
       'المسؤول': o.performedBy?.name || '',
       'تفاصيل الطلب': o.items.map(i => `${i.nameAr || i.nameEn} x${i.quantity}`).join(' | '),
-      'نوع الخدمة': o.type === 'takeaway' ? 'تيك أواي' : 'عميل',
+      'نوع الخدمة': orderTypeLabel(o),
       'اسم العميل': o.customerName || '',
       'طريقة الدفع': paymentLabel(o.paymentMethod),
       'الإجمالي': o.total,
@@ -254,8 +254,11 @@ const Sales: React.FC = () => {
                 value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
               />
             </div>
-            <input type="date" className="px-3 py-2.5 bg-background border border-cardAccent rounded-xl text-sm font-bold text-textPrimary outline-none focus:border-primary" value={dateFrom} onChange={e => setDateFrom(e.target.value)} />
-            <input type="date" className="px-3 py-2.5 bg-background border border-cardAccent rounded-xl text-sm font-bold text-textPrimary outline-none focus:border-primary" value={dateTo} onChange={e => setDateTo(e.target.value)} />
+            <DateRangeFilter
+              from={dateFrom}
+              to={dateTo}
+              onChange={(f, t) => { setDateFrom(f); setDateTo(t); }}
+            />
             <button onClick={resetFilters} className="flex items-center justify-center gap-2 px-3 py-2.5 border border-dashed border-cardAccent rounded-xl text-secondary hover:text-red-400 font-black text-sm transition-all">
               <RotateCcw size={14} /> مسح الفلاتر
             </button>
@@ -263,7 +266,7 @@ const Sales: React.FC = () => {
           <div className="flex flex-wrap gap-3 pt-3 border-t border-cardAccent">
             {/* Type */}
             <div className="flex bg-background p-1 rounded-xl border border-cardAccent gap-0.5">
-              {[['all', 'الكل'], ['takeaway', 'تيك أواي'], ['customer', 'عميل']].map(([v, l]) => (
+              {[['all', 'الكل'], ['dine-in', 'صالة'], ['takeaway', 'تيك أواي'], ['customer', 'عميل']].map(([v, l]) => (
                 <button key={v} onClick={() => setTypeFilter(v)} className={`px-3 py-1.5 rounded-lg text-[10px] font-black transition-all ${typeFilter === v ? 'bg-primary text-white' : 'text-secondary hover:text-textPrimary'}`}>{l}</button>
               ))}
             </div>
@@ -275,7 +278,7 @@ const Sales: React.FC = () => {
             </div>
             {/* Status */}
             <div className="flex bg-background p-1 rounded-xl border border-cardAccent gap-0.5">
-              {[['all', 'كل الحالات'], ['completed', 'مكتمل'], ['pending', 'معلق'], ['cancelled', 'ملغي']].map(([v, l]) => (
+              {[['all', 'كل الحالات'], ['completed', 'مكتمل'], ['pending', 'معلق'], ['voided', 'ملغي']].map(([v, l]) => (
                 <button key={v} onClick={() => setStatusFilter(v)} className={`px-3 py-1.5 rounded-lg text-[10px] font-black transition-all ${statusFilter === v ? 'bg-accentGreen text-white' : 'text-secondary hover:text-textPrimary'}`}>{l}</button>
               ))}
             </div>
@@ -322,29 +325,49 @@ const Sales: React.FC = () => {
                   <td colSpan={7} className="py-24 text-center">
                     <div className="flex flex-col items-center opacity-25">
                       <Package size={48} className="mb-3" />
-                      <p className="font-black text-textPrimary">لا توجد فواتير مطابقة</p>
+                      <p className="font-black text-textPrimary">
+                        {userRole === 'cashier' && !activeShift ? 'افتح وردية عشان تشوف فواتيرها' : 'لا توجد فواتير مطابقة'}
+                      </p>
                       <button onClick={resetFilters} className="mt-3 text-xs text-primary font-bold hover:underline">مسح الفلاتر</button>
                     </div>
                   </td>
                 </tr>
               ) : filteredOrders.map(order => {
                 const sc = statusConfig[order.status] || { label: order.status, cls: 'text-secondary bg-cardAccent' };
+                const syncState = unsyncedOrdersMap[order.id];
                 return (
                   <tr key={order.id} className="hover:bg-background/50 transition-colors group">
 
                     {/* Order Number */}
                     <td className="px-5 py-4">
                       <div className="space-y-1">
-                        <span className="bg-primary/10 text-primary px-2.5 py-1 rounded-lg font-black text-xs">#{order.id}</span>
+                        <span className="bg-primary/10 text-primary px-2.5 py-1 rounded-lg font-black text-xs">#{getOrderDisplayNumber(order)}</span>
+                        {order.previousOrderNumber && (
+                          <div className="text-[9px] text-secondary font-bold">
+                            السابق: #{order.previousOrderNumber}
+                          </div>
+                        )}
                         <div className="flex items-center gap-1 text-[9px] text-secondary font-bold">
                           <Calendar size={9} />
                           {new Date(order.createdAt).toLocaleDateString('ar-EG')}
                           {' '}
                           {new Date(order.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}
                         </div>
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black ${sc.cls}`}>
-                          {sc.label}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black ${sc.cls}`}>
+                            {sc.label}
+                          </span>
+                          {syncState === 'needs_review' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black bg-red-500/15 text-red-400 border border-red-500/30">
+                              لم تُرسل
+                            </span>
+                          )}
+                          {syncState === 'pending' && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                              بانتظار المزامنة
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </td>
 
@@ -383,7 +406,7 @@ const Sales: React.FC = () => {
                     <td className="px-5 py-4 text-center">
                       <span className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[10px] font-black ${order.type === 'takeaway' ? 'bg-primary/10 text-primary border-primary/20' : 'bg-accentBlue/10 text-accentBlue border-accentBlue/20'}`}>
                         {order.type === 'takeaway' ? <ShoppingBag size={10} /> : <User size={10} />}
-                        {order.type === 'takeaway' ? 'تيك أواي' : 'عميل'}
+                        {orderTypeLabel(order)}
                       </span>
                     </td>
 
@@ -420,17 +443,23 @@ const Sales: React.FC = () => {
                         >
                           <Eye size={15} />
                         </button>
-                        <button
-                          onClick={() => handleOpenEdit(order)}
-                          title="تعديل"
-                          className="p-2 bg-background border border-cardAccent text-secondary hover:text-accentBlue hover:border-accentBlue/30 rounded-xl transition-all"
-                        >
-                          <Edit3 size={15} />
-                        </button>
-                        {userRole !== 'cashier' && (
+                        {userRole !== 'cashier' && isOn('cap:sales.payment_change') && order.status === 'completed' && (
+                          <button
+                            onClick={() => {
+                              setPmTarget(order);
+                              setPmNext(order.paymentMethod || 'cash');
+                              setPmCustomerId(order.customerId || '');
+                            }}
+                            title="تغيير طريقة الدفع"
+                            className="p-2 bg-background border border-cardAccent text-secondary hover:text-primary hover:border-primary/30 rounded-xl transition-all"
+                          >
+                            <CreditCard size={15} />
+                          </button>
+                        )}
+                        {userRole !== 'cashier' && (isOn('cap:sales.void') || isOn('cap:sales.delete')) && order.status !== 'voided' && (
                           <button
                             onClick={() => handleDeleteOrder(order)}
-                            title="حذف"
+                            title="إلغاء فاتورة"
                             className="p-2 bg-background border border-cardAccent text-secondary hover:text-red-500 hover:border-red-500/30 rounded-xl transition-all"
                           >
                             <Trash2 size={15} />
@@ -458,7 +487,7 @@ const Sales: React.FC = () => {
       {viewOrder && (
         <Modal isOpen={!!viewOrder} onClose={() => setViewOrder(null)}>
           <Modal.Header
-            title={`فاتورة #${viewOrder.id}`}
+            title={`فاتورة #${getOrderDisplayNumber(viewOrder)}`}
             subtitle={`${new Date(viewOrder.createdAt).toLocaleString('ar-EG')} · ${paymentLabel(viewOrder.paymentMethod)}`}
           />
           <Modal.Body>
@@ -529,64 +558,6 @@ const Sales: React.FC = () => {
         </Modal>
       )}
 
-      {/* Edit Order Modal */}
-      {editOrder && (
-        <Modal isOpen={!!editOrder} onClose={() => setEditOrder(null)}>
-          <Modal.Header title={`تعديل فاتورة #${editOrder.id}`} />
-          <Modal.Body>
-            <div className="space-y-4">
-              <div>
-                <label className="text-[10px] font-black text-secondary uppercase block mb-1.5">اسم العميل</label>
-                <input
-                  className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold outline-none focus:border-primary text-sm"
-                  value={editForm.customerName || ''}
-                  onChange={e => setEditForm(p => ({ ...p, customerName: e.target.value }))}
-                />
-              </div>
-              <div>
-                <label className="text-[10px] font-black text-secondary uppercase block mb-1.5">طريقة الدفع</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[['cash', 'نقدي', 'text-accentGreen'], ['instapay', 'InstaPay', 'text-accentBlue'], ['credit', 'آجل', 'text-orange-400']].map(([v, l, c]) => (
-                    <button key={v} onClick={() => setEditForm(p => ({ ...p, paymentMethod: v as any }))}
-                      className={`py-2.5 rounded-xl border-2 text-xs font-black transition-all ${editForm.paymentMethod === v ? `border-current ${c} bg-current/5` : 'border-cardAccent text-secondary'}`}>
-                      {l}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label className="text-[10px] font-black text-secondary uppercase block mb-1.5">نوع الخدمة</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {[['takeaway', 'تيك أواي'], ['customer', 'عميل']].map(([v, l]) => (
-                    <button key={v} onClick={() => setEditForm(p => ({ ...p, type: v as any }))}
-                      className={`py-2.5 rounded-xl border-2 text-xs font-black transition-all ${editForm.type === v ? 'border-primary text-primary bg-primary/5' : 'border-cardAccent text-secondary'}`}>
-                      {l}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label className="text-[10px] font-black text-secondary uppercase block mb-1.5">حالة الطلب</label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[['completed', 'مكتمل'], ['pending', 'معلق'], ['cancelled', 'ملغي']].map(([v, l]) => (
-                    <button key={v} onClick={() => setEditForm(p => ({ ...p, status: v as any }))}
-                      className={`py-2.5 rounded-xl border-2 text-xs font-black transition-all ${editForm.status === v ? 'border-accentGreen text-accentGreen bg-accentGreen/5' : 'border-cardAccent text-secondary'}`}>
-                      {l}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </Modal.Body>
-          <Modal.Footer>
-            <div className="grid grid-cols-2 gap-2">
-              <Button variant="outline" onClick={() => setEditOrder(null)}>إلغاء</Button>
-              <Button onClick={handleSaveEdit} className="gap-1"><Save size={14} /> حفظ التعديلات</Button>
-            </div>
-          </Modal.Footer>
-        </Modal>
-      )}
-
       {showEditsModal && (
         <Modal isOpen={showEditsModal} onClose={() => setShowEditsModal(false)}>
           <Modal.Header title="سجل تعديلات الفواتير" subtitle={userRole === 'cashier' ? 'تعديلاتك فقط' : 'كل التعديلات'} />
@@ -610,6 +581,74 @@ const Sales: React.FC = () => {
           </Modal.Body>
           <Modal.Footer>
             <Button fullWidth onClick={() => setShowEditsModal(false)}>إغلاق</Button>
+          </Modal.Footer>
+        </Modal>
+      )}
+
+      {voidTarget && (
+        <Modal isOpen={!!voidTarget} onClose={() => setVoidTarget(null)}>
+          <Modal.Header title={`إلغاء فاتورة #${getOrderDisplayNumber(voidTarget)}`} subtitle="سيتم عكس القيود المالية تلقائيًا" />
+          <Modal.Body>
+            <div className="space-y-4">
+              <div>
+                <label className="text-xs font-black text-secondary block mb-1">سبب الإلغاء (إجباري)</label>
+                <Input
+                  value={voidReason}
+                  onChange={e => setVoidReason(e.target.value)}
+                  placeholder="اكتب سبب الإلغاء..."
+                />
+              </div>
+              <label className="flex items-center gap-2 text-sm font-bold text-textPrimary cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={voidRestock}
+                  onChange={e => setVoidRestock(e.target.checked)}
+                  className="rounded"
+                />
+                <span>إرجاع كميات الخامات للمخزون (Restock)</span>
+              </label>
+            </div>
+          </Modal.Body>
+          <Modal.Footer>
+            <div className="flex gap-2 justify-end">
+              <Button variant="outline" onClick={() => setVoidTarget(null)}>تراجع</Button>
+              <Button variant="danger" disabled={actionBusy || !voidReason.trim()} onClick={handleConfirmVoid}>تأكيد الإلغاء</Button>
+            </div>
+          </Modal.Footer>
+        </Modal>
+      )}
+
+      {pmTarget && (
+        <Modal isOpen={!!pmTarget} onClose={() => setPmTarget(null)}>
+          <Modal.Header title={`تغيير طريقة الدفع #${getOrderDisplayNumber(pmTarget)}`} />
+          <Modal.Body>
+            <div className="space-y-4">
+              <select
+                className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold text-sm"
+                value={pmNext}
+                onChange={e => setPmNext(e.target.value as 'cash' | 'instapay' | 'credit')}
+              >
+                <option value="cash">نقدي</option>
+                <option value="instapay">InstaPay</option>
+                <option value="credit">آجل</option>
+              </select>
+              {pmNext === 'credit' && (
+                <select
+                  className="w-full p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold text-sm"
+                  value={pmCustomerId}
+                  onChange={e => setPmCustomerId(e.target.value)}
+                >
+                  <option value="">اختر العميل</option>
+                  {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              )}
+            </div>
+          </Modal.Body>
+          <Modal.Footer>
+            <div className="flex gap-2 justify-end">
+              <Button variant="outline" onClick={() => setPmTarget(null)}>إلغاء</Button>
+              <Button disabled={actionBusy} onClick={handleConfirmPmChange}>حفظ</Button>
+            </div>
           </Modal.Footer>
         </Modal>
       )}

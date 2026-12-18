@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useNavigate } from 'react-router-dom';
-import { Lock, User, Terminal } from 'lucide-react';
+import { Lock, User } from 'lucide-react';
 
 const Login: React.FC = () => {
   const [username, setUsername] = useState('');
@@ -26,8 +26,8 @@ const Login: React.FC = () => {
       } else {
         setError('خطأ في اسم المستخدم أو كلمة المرور');
       }
-    } catch (err) {
-      setError('حدث خطأ أثناء تسجيل الدخول');
+    } catch (err: any) {
+      setError(err?.message || 'حدث خطأ أثناء تسجيل الدخول');
     } finally {
       setLoading(false);
     }
@@ -39,12 +39,12 @@ const Login: React.FC = () => {
       <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-primary/5 rounded-full blur-[100px] pointer-events-none" />
       <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-accentBlue/5 rounded-full blur-[100px] pointer-events-none" />
 
-      <div className="bg-surface rounded-[28px] border border-white/5 w-full max-w-[420px] sm:max-w-[480px] overflow-hidden shadow-2xl relative z-10">
+      <div className="bg-surface rounded-[28px] border border-cardAccent w-full max-w-[420px] sm:max-w-[480px] overflow-hidden shadow-2xl relative z-10">
         <div className="p-8 sm:p-12 text-center">
-          <div className="w-20 h-20 bg-primary/10 rounded-[24px] flex items-center justify-center mx-auto mb-8 text-primary shadow-xl border border-primary/20 glow-primary">
-            <Terminal size={40} />
+          <div className="w-28 h-28 rounded-3xl overflow-hidden shadow-xl border border-cardAccent mx-auto mb-6 bg-background">
+            <img src="/terrea-logo.jpg" alt="Terrèa" className="w-full h-full object-cover" />
           </div>
-          <h2 className="text-3xl sm:text-4xl font-black text-white mb-2 tracking-tight">M4D CAFE</h2>
+          <h2 className="text-3xl sm:text-4xl font-black text-textPrimary mb-2 tracking-tight">Terrèa</h2>
           <p className="text-secondary font-bold text-sm uppercase tracking-widest">{t('signInMsg')}</p>
         </div>
 
@@ -63,7 +63,7 @@ const Login: React.FC = () => {
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                className="w-full pr-12 pl-4 py-4 bg-background border border-white/5 rounded-2xl focus:outline-none focus:ring-1 focus:ring-primary/50 transition-all font-bold text-white placeholder:text-secondary/50"
+                className="w-full pr-12 pl-4 py-4 bg-background border border-cardAccent rounded-2xl focus:outline-none focus:ring-1 focus:ring-primary/50 transition-all font-bold text-textPrimary placeholder:text-secondary/50"
                 placeholder="أدخل اسم المستخدم"
               />
             </div>
@@ -77,7 +77,7 @@ const Login: React.FC = () => {
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full pr-12 pl-4 py-4 bg-background border border-white/5 rounded-2xl focus:outline-none focus:ring-1 focus:ring-primary/50 transition-all font-bold text-white placeholder:text-secondary/50"
+                className="w-full pr-12 pl-4 py-4 bg-background border border-cardAccent rounded-2xl focus:outline-none focus:ring-1 focus:ring-primary/50 transition-all font-bold text-textPrimary placeholder:text-secondary/50"
                 placeholder="••••••••"
               />
             </div>
@@ -85,7 +85,7 @@ const Login: React.FC = () => {
 
           <button
             disabled={loading}
-            className={`w-full bg-primary text-background py-4 sm:py-5 rounded-2xl font-black text-lg shadow-xl glow-primary hover:scale-[1.02] transition-all active:scale-95 mt-6 ${loading ? 'opacity-70 cursor-wait' : ''}`}
+            className={`w-full bg-primary text-[#FFF8F0] py-4 sm:py-5 rounded-2xl font-black text-lg shadow-xl glow-primary hover:scale-[1.02] transition-all active:scale-95 mt-6 ${loading ? 'opacity-70 cursor-wait' : ''}`}
           >
             {loading ? '...' : t('signIn')}
           </button>

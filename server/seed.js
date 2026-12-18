@@ -6,8 +6,8 @@ async function seedDatabase() {
     INSERT INTO app_settings (id, data) VALUES (1, $1)
     ON CONFLICT (id) DO NOTHING
   `, [JSON.stringify({
-    restaurantNameEn: "M4D CAFE",
-    restaurantNameAr: "M4D CAFE",
+    restaurantNameEn: "Terrèa",
+    restaurantNameAr: "Terrèa",
     branchNameAr: "الفرع الرئيسي",
     taxId: "123-456-789",
     addressAr: "15 شارع الجمهورية، القاهرة",
@@ -21,8 +21,7 @@ async function seedDatabase() {
     autoBackup: true,
     defaultAutoPrint: true,
     defaultCompactView: false,
-    adminUsername: "elmashad",
-    adminPassword: "elmashad@123"
+    adminUsername: "elmashad"
   })]);
 
   // Categories
@@ -77,14 +76,14 @@ async function seedDatabase() {
 
   // Menu Items
   const menuItems = [
-    { id: 'menu-001', nameAr: 'قهوة عربية', nameEn: 'Arabic Coffee', basePrice: 25, cost: 8, categoryId: 'cat-001', available: true, variants: [{ id: 'v1', nameAr: 'صغير', nameEn: 'Small', price: 0 }, { id: 'v2', nameAr: 'كبير', nameEn: 'Large', price: 10 }], addons: [], recipe: [{ inventoryItemId: 'inv-001', quantity: 0.02 }] },
-    { id: 'menu-002', nameAr: 'لاتيه', nameEn: 'Latte', basePrice: 35, cost: 12, categoryId: 'cat-001', available: true, variants: [{ id: 'v1', nameAr: 'صغير', nameEn: 'Small', price: 0 }, { id: 'v2', nameAr: 'كبير', nameEn: 'Large', price: 12 }], addons: [{ id: 'a1', nameAr: 'شوكولاتة', nameEn: 'Chocolate', price: 5 }], recipe: [{ inventoryItemId: 'inv-001', quantity: 0.015 }, { inventoryItemId: 'inv-002', quantity: 0.2 }] },
+    { id: 'menu-001', nameAr: 'قهوة عربية', nameEn: 'Arabic Coffee', basePrice: 25, cost: 8, categoryId: 'cat-001', available: true, variants: [{ id: 'v1', nameAr: 'صغير', nameEn: 'Small', price: 25 }, { id: 'v2', nameAr: 'كبير', nameEn: 'Large', price: 35 }], addons: [], recipe: [{ inventoryItemId: 'inv-001', quantity: 0.02 }] },
+    { id: 'menu-002', nameAr: 'لاتيه', nameEn: 'Latte', basePrice: 35, cost: 12, categoryId: 'cat-001', available: true, variants: [{ id: 'v1', nameAr: 'صغير', nameEn: 'Small', price: 35 }, { id: 'v2', nameAr: 'كبير', nameEn: 'Large', price: 47 }], addons: [{ id: 'a1', nameAr: 'شوكولاتة', nameEn: 'Chocolate', price: 5 }], recipe: [{ inventoryItemId: 'inv-001', quantity: 0.015 }, { inventoryItemId: 'inv-002', quantity: 0.2 }] },
     { id: 'menu-003', nameAr: 'كابتشينو', nameEn: 'Cappuccino', basePrice: 32, cost: 11, categoryId: 'cat-001', available: true, variants: [], addons: [{ id: 'a1', nameAr: 'كريمة', nameEn: 'Cream', price: 8 }], recipe: [{ inventoryItemId: 'inv-001', quantity: 0.015 }, { inventoryItemId: 'inv-002', quantity: 0.15 }] },
     { id: 'menu-004', nameAr: 'شاي بالحليب', nameEn: 'Milk Tea', basePrice: 18, cost: 5, categoryId: 'cat-001', available: true, variants: [], addons: [], recipe: [{ inventoryItemId: 'inv-013', quantity: 0.01 }, { inventoryItemId: 'inv-002', quantity: 0.1 }] },
     { id: 'menu-005', nameAr: 'عصير برتقال', nameEn: 'Orange Juice', basePrice: 28, cost: 10, categoryId: 'cat-002', available: true, variants: [], addons: [], recipe: [] },
     { id: 'menu-006', nameAr: 'سموذي فراولة', nameEn: 'Strawberry Smoothie', basePrice: 38, cost: 15, categoryId: 'cat-002', available: true, variants: [], addons: [], recipe: [{ inventoryItemId: 'inv-002', quantity: 0.2 }] },
     { id: 'menu-007', nameAr: 'ساندويتش دجاج', nameEn: 'Chicken Sandwich', basePrice: 45, cost: 18, categoryId: 'cat-003', available: true, variants: [], addons: [{ id: 'a1', nameAr: 'جبنة إضافية', nameEn: 'Extra Cheese', price: 10 }], recipe: [{ inventoryItemId: 'inv-004', quantity: 0.15 }, { inventoryItemId: 'inv-006', quantity: 1 }, { inventoryItemId: 'inv-007', quantity: 0.03 }] },
-    { id: 'menu-008', nameAr: 'برجر لحم', nameEn: 'Beef Burger', basePrice: 65, cost: 28, categoryId: 'cat-003', available: true, variants: [{ id: 'v1', nameAr: 'عادي', nameEn: 'Regular', price: 0 }, { id: 'v2', nameAr: 'دبل', nameEn: 'Double', price: 25 }], addons: [{ id: 'a1', nameAr: 'بيض', nameEn: 'Egg', price: 8 }], recipe: [{ inventoryItemId: 'inv-005', quantity: 0.15 }, { inventoryItemId: 'inv-006', quantity: 1 }] },
+    { id: 'menu-008', nameAr: 'برجر لحم', nameEn: 'Beef Burger', basePrice: 65, cost: 28, categoryId: 'cat-003', available: true, variants: [{ id: 'v1', nameAr: 'عادي', nameEn: 'Regular', price: 65 }, { id: 'v2', nameAr: 'دبل', nameEn: 'Double', price: 90 }], addons: [{ id: 'a1', nameAr: 'بيض', nameEn: 'Egg', price: 8 }], recipe: [{ inventoryItemId: 'inv-005', quantity: 0.15 }, { inventoryItemId: 'inv-006', quantity: 1 }] },
     { id: 'menu-009', nameAr: 'مشاوي مشكلة', nameEn: 'Mixed Grill', basePrice: 150, cost: 65, categoryId: 'cat-004', available: true, variants: [], addons: [], recipe: [{ inventoryItemId: 'inv-004', quantity: 0.2 }, { inventoryItemId: 'inv-005', quantity: 0.2 }, { inventoryItemId: 'inv-011', quantity: 0.15 }] },
     { id: 'menu-010', nameAr: 'فتة دجاج', nameEn: 'Chicken Fattah', basePrice: 85, cost: 35, categoryId: 'cat-004', available: true, variants: [], addons: [], recipe: [{ inventoryItemId: 'inv-004', quantity: 0.25 }, { inventoryItemId: 'inv-011', quantity: 0.2 }] },
     { id: 'menu-011', nameAr: 'سلطة خضراء', nameEn: 'Green Salad', basePrice: 25, cost: 8, categoryId: 'cat-006', available: true, variants: [], addons: [], recipe: [{ inventoryItemId: 'inv-008', quantity: 0.1 }, { inventoryItemId: 'inv-009', quantity: 0.1 }] },
@@ -99,16 +98,16 @@ async function seedDatabase() {
 
   // Employees
   const employees = [
-    { id: 'emp-001', nameAr: 'أحمد محمد علي', nameEn: 'Ahmed Mohamed Ali', role: 'manager', baseSalary: 12000, penaltyDays: 0, absenceDays: 1, bonuses: 500, insurance: 800, status: 'active', joinDate: '2023-01-15', shiftStart: '08:00', shiftEnd: '17:00', phone: '01012345678', username: 'ahmed', password: '123456' },
-    { id: 'emp-002', nameAr: 'محمد أحمد سالم', nameEn: 'Mohamed Ahmed Salem', role: 'cashier', baseSalary: 6000, penaltyDays: 1, absenceDays: 2, bonuses: 200, insurance: 400, status: 'active', joinDate: '2023-03-01', shiftStart: '09:00', shiftEnd: '18:00', phone: '01123456789', username: 'mohamed', password: '123456' },
-    { id: 'emp-003', nameAr: 'علي حسن إبراهيم', nameEn: 'Ali Hassan Ibrahim', role: 'chef', baseSalary: 8000, penaltyDays: 0, absenceDays: 0, bonuses: 300, insurance: 500, status: 'active', joinDate: '2023-02-10', shiftStart: '07:00', shiftEnd: '16:00', phone: '01234567890', username: 'ali', password: '123456' },
-    { id: 'emp-004', nameAr: 'خالد عبدالله محمود', nameEn: 'Khaled Abdullah Mahmoud', role: 'cashier', baseSalary: 5500, penaltyDays: 2, absenceDays: 3, bonuses: 0, insurance: 350, status: 'active', joinDate: '2023-06-15', shiftStart: '14:00', shiftEnd: '23:00', phone: '01098765432', username: 'khaled', password: '123456' },
-    { id: 'emp-005', nameAr: 'حسام الدين عمر', nameEn: 'Hossam El-Din Omar', role: 'accountant', baseSalary: 9000, penaltyDays: 0, absenceDays: 1, bonuses: 400, insurance: 600, status: 'active', joinDate: '2023-04-01', shiftStart: '09:00', shiftEnd: '17:00', phone: '01156789012', username: 'hossam', password: '123456' },
+    { id: 'emp-001', nameAr: 'أحمد محمد علي', nameEn: 'Ahmed Mohamed Ali', role: 'manager', baseSalary: 12000, penaltyDays: 0, absenceDays: 1, bonuses: 500, insurance: 800, status: 'active', joinDate: '2023-01-15', shiftStart: '08:00', shiftEnd: '17:00', phone: '01012345678', username: 'ahmed' },
+    { id: 'emp-002', nameAr: 'محمد أحمد سالم', nameEn: 'Mohamed Ahmed Salem', role: 'cashier', baseSalary: 6000, penaltyDays: 1, absenceDays: 2, bonuses: 200, insurance: 400, status: 'active', joinDate: '2023-03-01', shiftStart: '09:00', shiftEnd: '18:00', phone: '01123456789', username: 'mohamed' },
+    { id: 'emp-003', nameAr: 'علي حسن إبراهيم', nameEn: 'Ali Hassan Ibrahim', role: 'chef', baseSalary: 8000, penaltyDays: 0, absenceDays: 0, bonuses: 300, insurance: 500, status: 'active', joinDate: '2023-02-10', shiftStart: '07:00', shiftEnd: '16:00', phone: '01234567890', username: 'ali' },
+    { id: 'emp-004', nameAr: 'خالد عبدالله محمود', nameEn: 'Khaled Abdullah Mahmoud', role: 'cashier', baseSalary: 5500, penaltyDays: 2, absenceDays: 3, bonuses: 0, insurance: 350, status: 'active', joinDate: '2023-06-15', shiftStart: '14:00', shiftEnd: '23:00', phone: '01098765432', username: 'khaled' },
+    { id: 'emp-005', nameAr: 'حسام الدين عمر', nameEn: 'Hossam El-Din Omar', role: 'accountant', baseSalary: 9000, penaltyDays: 0, absenceDays: 1, bonuses: 400, insurance: 600, status: 'active', joinDate: '2023-04-01', shiftStart: '09:00', shiftEnd: '17:00', phone: '01156789012', username: 'hossam' },
   ];
   for (const e of employees) {
     await query(
-      'INSERT INTO employees (id, name_ar, name_en, role, base_salary, penalty_days, absence_days, bonuses, insurance, status, join_date, shift_start, shift_end, phone, username, password) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT DO NOTHING',
-      [e.id, e.nameAr, e.nameEn, e.role, e.baseSalary, e.penaltyDays, e.absenceDays, e.bonuses, e.insurance, e.status, e.joinDate, e.shiftStart, e.shiftEnd, e.phone, e.username, e.password]
+      'INSERT INTO employees (id, name_ar, name_en, role, base_salary, penalty_days, absence_days, bonuses, insurance, status, join_date, shift_start, shift_end, phone, username, password) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NULL) ON CONFLICT DO NOTHING',
+      [e.id, e.nameAr, e.nameEn, e.role, e.baseSalary, e.penaltyDays, e.absenceDays, e.bonuses, e.insurance, e.status, e.joinDate, e.shiftStart, e.shiftEnd, e.phone, e.username]
     );
   }
 

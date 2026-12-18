@@ -1,12 +1,32 @@
 const router = require('express').Router();
 const { query } = require('../db');
 
+const normalizeItem = item => {
+  const quantity = Number(item?.quantity || 1);
+  const note = item?.notes ?? item?.note ?? item?.specialRequest ?? item?.specialInstructions ?? '';
+  const lineTotal = Number(
+    item?.totalItemPrice ??
+    item?.lineTotal ??
+    item?.total ??
+    item?.price ??
+    item?.basePrice ??
+    0
+  );
+
+  return {
+    ...item,
+    quantity,
+    notes: note,
+    totalItemPrice: lineTotal,
+  };
+};
+
 const toClient = r => ({
   id: r.id,
   customerName: r.customer_name,
   customerPhone: r.customer_phone,
   tableNumber: r.table_number,
-  items: r.items || [],
+  items: Array.isArray(r.items) ? r.items.map(normalizeItem) : [],
   subtotal: parseFloat(r.subtotal || 0),
   tax: parseFloat(r.tax || 0),
   total: parseFloat(r.total || 0),

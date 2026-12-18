@@ -1,21 +1,50 @@
 require('dotenv').config();
 const express = require('express');
-const cors = require('cors');
 const { query } = require('./db');
 const fs = require('fs');
 const path = require('path');
 
 const app = express();
-app.use(cors());
+
+// Enforce application/json on /api write requests that carry a body
+app.use('/api', (req, res, next) => {
+  if (['POST', 'PUT', 'PATCH'].includes(req.method)) {
+    const len = Number(req.headers['content-length'] || 0);
+    const hasBody = len > 0 || Boolean(req.headers['transfer-encoding']);
+    if (hasBody && !req.is('application/json')) {
+      return res.status(415).json({ ok: false, code: 'UNSUPPORTED_MEDIA_TYPE', error: 'Content-Type must be application/json' });
+    }
+  }
+  next();
+});
 app.use(express.json({ limit: '10mb' }));
 
+// ── Super admin, module control & user auth/RBAC ─────────
+const { publicFeatures, featureGuard } = require('./platform/guard');
+const { requireUser, enforceRbac } = require('./lib/rbac');
+const { ensureUserAuthSchema } = require('./lib/userAuth');
+const authRoutes = require('./routes/auth');
+
+app.use('/api/platform', require('./routes/platform'));
+app.get('/api/features', publicFeatures);
+app.use('/api', requireUser);
+app.use('/api', featureGuard);
+app.use('/api', enforceRbac);
+
 // ── Routes ──────────────────────────────────────────────
+app.use('/api/auth', authRoutes.router);
+app.use('/api/audit-logs', authRoutes.auditRouter);
+app.use('/api/public', require('./routes/public'));
 app.use('/api/categories', require('./routes/categories'));
 app.use('/api/menu', require('./routes/menu'));
-app.use('/api/orders', require('./routes/orders'));
+const ordersRouter = require('./routes/orders');
+app.use('/api/orders', ordersRouter);
+app.use('/api/sales', require('./routes/sales'));
+app.use('/api/cash', require('./routes/cash'));
 app.use('/api/warehouses', require('./routes/warehouses'));
 app.use('/api/inventory', require('./routes/inventory'));
 app.use('/api/stock-movements', require('./routes/stockMovements'));
+app.use('/api/stock', require('./routes/stock'));
 app.use('/api/customers', require('./routes/customers'));
 app.use('/api/suppliers', require('./routes/suppliers'));
 app.use('/api/purchases', require('./routes/purchases'));
@@ -28,9 +57,11 @@ app.use('/api/settings', require('./routes/settings'));
 app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/tables', require('./routes/tables'));
 app.use('/api/gaming', require('./routes/gaming'));
-app.use('/api/counters', require('./routes/counters'));
+app.use('/api/devices', require('./routes/devices'));
 app.use('/api/sync', require('./routes/syncRoute'));
 app.use('/api/customer-orders', require('./routes/customerOrders'));
+app.use('/api/reports', require('./routes/reports'));
+app.use('/api/loyalty', require('./routes/loyalty'));
 
 // ── Health ───────────────────────────────────────────────
 app.get('/api/health', async (_req, res) => {
@@ -47,6 +78,10 @@ app.use('/api', (_req, res) => {
 });
 
 app.use((err, _req, res, _next) => {
+  // Expected refusals from the super admin area carry their own status and message.
+  if (err.status && err.code) {
+    return res.status(err.status).json({ ok: false, code: err.code, error: err.message, fields: err.fields });
+  }
   console.error('API error:', err);
   res.status(500).json({ ok: false, error: err.message || 'Database/API error' });
 });
@@ -62,6 +97,7 @@ async function initDB() {
   for (const stmt of statements) {
     await query(stmt);
   }
+  await ordersRouter.ensureOrdersSchema();
   console.log('✅ Database schema initialized');
 
   // Seed if empty
@@ -70,11 +106,13 @@ async function initDB() {
     await require('./seed').seedDatabase();
     console.log('✅ Database seeded with initial data');
   }
+  await ensureUserAuthSchema();
+  await require('./lib/d4Schema').ensureD4Schema();
 }
 
 const PORT = process.env.SERVER_PORT || 3001;
 
-if (process.env.NODE_ENV !== 'production' || process.env.VERCEL !== '1') {
+if (process.env.SKIP_LISTEN !== '1' && (process.env.NODE_ENV !== 'production' || process.env.VERCEL !== '1')) {
   app.listen(PORT, '0.0.0.0', async () => {
     console.log(`🚀 API server running on port ${PORT}`);
     try {

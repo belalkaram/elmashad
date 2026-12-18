@@ -1,19 +1,24 @@
 const { Pool } = require('pg');
-const Database = require('better-sqlite3');
 const path = require('path');
-const fs = require('fs');
 const os = require('os');
+const { openSqlite, runQuery } = require('./sqlite');
 
 let usePostgres = false;
+let usePglite = false;
 let useSQLite = false;
 let pool = null;
 let db = null;
+let pglitePromise = null;
+let pgliteMutex = Promise.resolve();
+let sqliteMutex = Promise.resolve();
 
 // Check if PostgreSQL credentials are available (Neon/URI or DATABASE_URL)
 const hasValidPostgresConfig = !!(process.env.NEON_DATABASE_URL || process.env.DATABASE_URL);
+const pgliteDataDir = !hasValidPostgresConfig && process.env.PGLITE_DATA_DIR
+  ? String(process.env.PGLITE_DATA_DIR).trim()
+  : '';
 
 if (hasValidPostgresConfig) {
-  // Use PostgreSQL when DATABASE_URL is properly configured
   usePostgres = true;
   pool = new Pool({
     connectionString: process.env.NEON_DATABASE_URL || process.env.DATABASE_URL,
@@ -28,52 +33,106 @@ if (hasValidPostgresConfig) {
   });
 
   console.log('🌐 PostgreSQL mode (Online)');
+} else if (pgliteDataDir) {
+  usePostgres = true;
+  usePglite = true;
+  pglitePromise = (async () => {
+    const { PGlite } = await import('@electric-sql/pglite');
+    const instance = pgliteDataDir === 'memory://'
+      ? new PGlite()
+      : new PGlite(path.resolve(pgliteDataDir));
+    await instance.waitReady;
+    return instance;
+  })();
+  console.log('🐘 PGlite mode (Test PostgreSQL)');
 } else {
-  // Use SQLite for local/offline mode
   useSQLite = true;
-  const dataDir = path.join(os.homedir(), '.elmashad');
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
-  }
-
-  db = new Database(path.join(dataDir, 'elmashad.db'));
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
+  db = openSqlite(process.env.LOCAL_DB_PATH
+    ? path.resolve(process.env.LOCAL_DB_PATH)
+    : path.join(os.homedir(), '.elmashad', 'elmashad.db'));
 
   console.log('💾 SQLite mode (Offline - Local database)');
 }
 
+function enqueuePglite(fn) {
+  const next = pgliteMutex.then(fn, fn);
+  pgliteMutex = next.catch(() => {});
+  return next;
+}
+
+function enqueueSqlite(fn) {
+  const next = sqliteMutex.then(fn, fn);
+  sqliteMutex = next.catch(() => {});
+  return next;
+}
+
+async function runPgliteQuery(text, params = []) {
+  const client = await pglitePromise;
+  const res = await client.query(text, params);
+  return {
+    rows: res.rows || [],
+    rowCount: res.affectedRows ?? (res.rows ? res.rows.length : 0),
+  };
+}
+
 // Unified query interface
 const query = async (text, params = []) => {
+  if (usePglite) {
+    return enqueuePglite(() => runPgliteQuery(text, params));
+  }
   if (usePostgres) {
     return pool.query(text, params);
-  } else if (useSQLite) {
-    // Convert PostgreSQL syntax to SQLite
-    let sqliteText = text
-      .replace(/\$(\d+)/g, '?') // Replace $1, $2 with ?
-      .replace(/NOW\(\)/g, "datetime('now')")
-      .replace(/ON CONFLICT.*DO UPDATE SET/g, 'ON CONFLICT DO UPDATE SET')
-      .replace(/RETURNING \*/g, ''); // Remove RETURNING clause for SQLite
-
-    try {
-      const stmt = db.prepare(sqliteText);
-      const result = stmt.all(...params);
-      return { rows: result };
-    } catch (err) {
-      throw err;
-    }
   }
+  return enqueueSqlite(() => runQuery(db, text, params));
 };
 
-const getClient = () => {
-  if (usePostgres) {
-    return pool.connect();
-  } else {
-    return Promise.resolve({
-      query,
-      release: () => {}
+/**
+ * Runs `fn({ query })` inside an ACID transaction on PostgreSQL, PGlite, or SQLite.
+ * Serializes SQLite and PGlite queries so concurrent requests never interleave inside a tx.
+ */
+async function withTransaction(fn) {
+  if (usePglite) {
+    return enqueuePglite(async () => {
+      await runPgliteQuery('BEGIN');
+      try {
+        const result = await fn({ query: runPgliteQuery });
+        await runPgliteQuery('COMMIT');
+        return result;
+      } catch (err) {
+        await runPgliteQuery('ROLLBACK').catch(() => {});
+        throw err;
+      }
     });
   }
-};
 
-module.exports = { query, getClient, pool, db, usePostgres, useSQLite };
+  if (usePostgres) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await fn({ query: (text, params = []) => client.query(text, params) });
+      await client.query('COMMIT');
+      return result;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  return enqueueSqlite(async () => {
+    runQuery(db, 'BEGIN IMMEDIATE');
+    try {
+      const result = await fn({
+        query: async (text, params = []) => runQuery(db, text, params),
+      });
+      runQuery(db, 'COMMIT');
+      return result;
+    } catch (err) {
+      try { runQuery(db, 'ROLLBACK'); } catch { /* ignore */ }
+      throw err;
+    }
+  });
+}
+
+module.exports = { query, withTransaction, pool, db, usePostgres, usePglite, useSQLite };

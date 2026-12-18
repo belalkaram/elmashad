@@ -2,19 +2,20 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, ShoppingCart, Settings,
-  LogOut, Menu as MenuIcon, Users,
-  Truck, X, PanelLeftClose, PanelLeft, ShieldCheck,
-  Search, ChevronDown, Sun, Moon,
-  Receipt, Package, Gamepad2, CircleDot,
-  BarChart, History, UtensilsCrossed, AlertTriangle, Activity, LayoutGrid
+  LogOut, Menu as MenuIcon, X, PanelLeftClose, PanelLeft, Search, Sun, Moon, KeyRound
 } from 'lucide-react';
+import { api } from '../services/api';
+import { notify } from '../store/toastStore';
 import { useLanguage } from '../context/LanguageContext';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { useFeatures } from '../context/FeaturesContext';
+import { moduleIcon } from './moduleIcons';
 import { Button, Input } from './ui/Atoms';
 import { Modal } from './ui/Modal';
+import { SyncQueueControl } from './SyncQueueControl';
+import { executeShiftClose } from '../core/shiftCloseFlow.mjs';
 
 interface SubMenuItem {
   path: string;
@@ -39,81 +40,6 @@ interface MenuGroup {
   labelEn?: string;
   items: MenuItem[];
 }
-
-const MENU_GROUPS: MenuGroup[] = [
-  {
-    id: 'main',
-    items: [
-      { id: 'dashboard', labelAr: 'لوحة التحكم', labelEn: 'Dashboard', icon: LayoutDashboard, path: '/' },
-    ]
-  },
-  {
-    id: 'pos-group',
-    labelAr: 'نقطة البيع',
-    labelEn: 'Point of Sale',
-    items: [
-      { id: 'pos', path: '/pos', labelAr: 'شاشة البيع', labelEn: 'Sales Screen', icon: ShoppingCart },
-      { id: 'tables', path: '/tables', labelAr: 'إدارة الطاولات', labelEn: 'Tables Management', icon: LayoutGrid },
-      { id: 'shifts', path: '/pos/shifts', labelAr: 'الورديات', labelEn: 'Shifts', icon: History },
-      { id: 'reports', path: '/pos/reports', labelAr: 'تقارير البيع', labelEn: 'POS Reports', icon: BarChart },
-    ]
-  },
-  {
-    id: 'catalog',
-    labelAr: 'الكتالوج',
-    labelEn: 'Catalog',
-    items: [
-      { id: 'menu-items', path: '/menu', labelAr: 'أصناف المنيو', labelEn: 'Menu Items', icon: Package },
-      { id: 'categories', path: '/categories', labelAr: 'التصنيفات', labelEn: 'Categories', icon: UtensilsCrossed },
-    ]
-  },
-  {
-    id: 'parties',
-    labelAr: 'الأطراف',
-    labelEn: 'Parties',
-    items: [
-      { id: 'customers', labelAr: 'العملاء', labelEn: 'Customers', icon: Users, path: '/customers' },
-      { id: 'suppliers', labelAr: 'الموردون', labelEn: 'Suppliers', icon: Truck, path: '/suppliers' },
-    ]
-  },
-  {
-    id: 'invoices-group',
-    labelAr: 'الفواتير',
-    labelEn: 'Invoices',
-    items: [
-      { id: 'sales-invoices', labelAr: 'فواتير البيع', labelEn: 'Sales Invoices', icon: Receipt, path: '/invoices/sales' },
-    ]
-  },
-  {
-    id: 'inventory-group',
-    labelAr: 'المخزون',
-    labelEn: 'Inventory',
-    items: [
-      { id: 'stock-balances', path: '/inventory', labelAr: 'أرصدة المخزن', labelEn: 'Stock Balances', icon: Package },
-      { id: 'stock-movement', path: '/inventory/movement', labelAr: 'حركة المخزن', labelEn: 'Stock Movement', icon: BarChart },
-      { id: 'stock-shortage', path: '/inventory/shortage', labelAr: 'نواقص المخزون', labelEn: 'Stock Shortage', icon: AlertTriangle },
-    ]
-  },
-  {
-    id: 'gaming-group',
-    labelAr: 'الترفيه',
-    labelEn: 'Entertainment',
-    items: [
-      { id: 'playstation', labelAr: 'البلايستيشن', labelEn: 'PlayStation', icon: Gamepad2, path: '/gaming/playstation', color: '#FF9F43' },
-      { id: 'billiard', labelAr: 'البينج', labelEn: 'Billiard', icon: CircleDot, path: '/gaming/billiard', color: '#374151' },
-    ]
-  },
-  {
-    id: 'settings-group',
-    labelAr: 'النظام',
-    labelEn: 'System',
-    items: [
-      { id: 'system-settings', path: '/settings/system', labelAr: 'إعدادات النظام', labelEn: 'System Settings', icon: Settings },
-      { id: 'users', path: '/settings/users', labelAr: 'إدارة المستخدمين', labelEn: 'Users', icon: ShieldCheck },
-      { id: 'audit', path: '/settings/audit', labelAr: 'سجل المراقبة', labelEn: 'Audit Logs', icon: Activity },
-    ]
-  },
-];
 
 // Command Menu
 const CommandMenu = ({ isOpen, onClose, menuStructure }: { isOpen: boolean; onClose: () => void; menuStructure: MenuItem[] }) => {
@@ -265,6 +191,7 @@ const Layout: React.FC = () => {
   const { settings, activeShift, closeShift } = useData();
   const { logout, user, userRole } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const { nav } = useFeatures();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -274,32 +201,23 @@ const Layout: React.FC = () => {
   const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
   const [showCloseShiftModal, setShowCloseShiftModal] = useState(false);
   const [closingBalance, setClosingBalance] = useState('');
+  const [isClosingShift, setIsClosingShift] = useState(false);
+  const [closeShiftError, setCloseShiftError] = useState('');
+  const [closeSummary, setCloseSummary] = useState<Awaited<ReturnType<typeof closeShift>>>(null);
+  const [showPassModal, setShowPassModal] = useState(false);
+  const [passForm, setPassForm] = useState({ current: '', next: '', confirm: '' });
+  const [passBusy, setPassBusy] = useState(false);
 
-  const effectiveRole = userRole === 'cashier' ? 'cashier' : 'admin';
-  const cashierAllowedPaths = useMemo(
-    () => new Set(['/pos', '/tables', '/invoices/sales', '/gaming/playstation', '/gaming/billiard', '/inventory']),
-    []
-  );
-
-  const visibleMenuGroups = useMemo(() => {
-    if (effectiveRole === 'admin') return MENU_GROUPS;
-
-    return MENU_GROUPS
-      .map(group => {
-        const items = group.items
-          .map(item => {
-            if (item.subItems && item.subItems.length > 0) {
-              const subItems = item.subItems.filter(sub => cashierAllowedPaths.has(sub.path));
-              return subItems.length > 0 ? { ...item, subItems } : null;
-            }
-            return item.path && cashierAllowedPaths.has(item.path) ? item : null;
-          })
-          .filter(Boolean) as MenuItem[];
-
-        return { ...group, items };
-      })
-      .filter(group => group.items.length > 0);
-  }, [effectiveRole, cashierAllowedPaths]);
+  const effectiveRole = (userRole === 'admin' || userRole === 'manager') ? 'admin' : 'cashier';
+  // Built from core/modules.mjs plus whatever the super admin switched off, renamed or moved.
+  const visibleMenuGroups = useMemo<MenuGroup[]>(() => nav(effectiveRole).map(group => ({
+    id: group.id,
+    labelAr: group.id === 'main' ? undefined : group.labelAr,
+    labelEn: group.id === 'main' ? undefined : group.labelEn,
+    items: group.items.map(page => ({
+      id: page.id, path: page.path, labelAr: page.labelAr, labelEn: page.labelEn, icon: moduleIcon(page.icon),
+    })),
+  })), [nav, effectiveRole]);
 
   const visibleMenuStructure = useMemo(() => visibleMenuGroups.flatMap(g => g.items), [visibleMenuGroups]);
 
@@ -317,18 +235,6 @@ const Layout: React.FC = () => {
     const current = visibleMenuStructure.find(m => m.subItems?.some(s => location.pathname.startsWith(s.path)));
     if (current && !expandedMenus.includes(current.id)) setExpandedMenus(prev => [...prev, current.id]);
   }, [location.pathname, visibleMenuStructure, expandedMenus]);
-
-  useEffect(() => {
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (effectiveRole === 'cashier' && activeShift) {
-        event.preventDefault();
-        event.returnValue = '';
-      }
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [effectiveRole, activeShift]);
 
   const toggleMenu = (menuId: string) =>
     setExpandedMenus(prev => prev.includes(menuId) ? prev.filter(id => id !== menuId) : [...prev, menuId]);
@@ -351,7 +257,8 @@ const Layout: React.FC = () => {
 
   const handleLogoutClick = () => {
     if (effectiveRole === 'cashier' && activeShift) {
-      setClosingBalance(String(activeShift.startBalance + activeShift.totalSales));
+      setClosingBalance('');
+      setCloseShiftError('');
       setShowCloseShiftModal(true);
       return;
     }
@@ -359,12 +266,30 @@ const Layout: React.FC = () => {
     logout();
   };
 
-  const handleCloseShiftAndLogout = () => {
-    const numericBalance = Number(closingBalance);
-    closeShift(Number.isFinite(numericBalance) ? numericBalance : 0);
-    setShowCloseShiftModal(false);
-    setClosingBalance('');
-    logout();
+  const handleCloseShiftAndLogout = async () => {
+    setCloseShiftError('');
+    await executeShiftClose({
+      rawBalance: closingBalance,
+      isSubmitting: isClosingShift,
+      setIsSubmitting: setIsClosingShift,
+      closeShift,
+      ar: language === 'ar',
+      onEmptyError: msg => {
+        setCloseShiftError(msg);
+        notify.error(msg);
+      },
+      onError: msg => {
+        setCloseShiftError(msg);
+        notify.error(msg);
+      },
+      onSuccess: summary => {
+        setShowCloseShiftModal(false);
+        setClosingBalance('');
+        setCloseShiftError('');
+        if (summary) setCloseSummary(summary);
+      },
+      onLogout: logout,
+    });
   };
 
   return (
@@ -376,7 +301,7 @@ const Layout: React.FC = () => {
       {/* Sidebar */}
       <aside
         aria-hidden={!isSidebarOpen && window.innerWidth < 768}
-        className={`fixed inset-y-0 right-0 z-50 bg-surface border-l border-cardAccent flex flex-col shadow-2xl transition-all duration-300 md:static md:translate-x-0
+        className={`dark-chrome fixed inset-y-0 right-0 z-50 bg-surface border-l border-cardAccent flex flex-col shadow-2xl transition-all duration-300 md:static md:translate-x-0
           ${isSidebarOpen ? 'translate-x-0' : 'translate-x-full'}`}
         style={{ width: isCollapsed ? '5rem' : '16rem', minWidth: isCollapsed ? '5rem' : '16rem' }}
         role="navigation"
@@ -384,13 +309,13 @@ const Layout: React.FC = () => {
         {/* Sidebar Header */}
         <div className={`h-16 flex items-center border-b border-cardAccent shrink-0 ${isCollapsed ? 'justify-center' : 'justify-between px-4'}`}>
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 bg-primary rounded-xl flex items-center justify-center text-white font-black text-base shadow-lg shrink-0">ك</div>
+            <img src="/terrea-logo.jpg" alt="Terrèa" className="w-10 h-10 rounded-xl object-cover border border-cardAccent shadow-md shrink-0" />
             {!isCollapsed && (
               <div className="min-w-0">
                 <h1 className="font-black text-xs text-textPrimary truncate max-w-[120px]">
                   {language === 'ar' ? settings.restaurantNameAr : settings.restaurantNameEn}
                 </h1>
-                <p className="text-[8px] text-secondary font-bold uppercase tracking-widest">Cafeteria POS</p>
+                <p className="text-[8px] text-secondary font-bold uppercase tracking-widest">Terrèa POS</p>
               </div>
             )}
           </div>
@@ -432,8 +357,14 @@ const Layout: React.FC = () => {
           ))}
         </nav>
 
-        {/* Logout */}
-        <div className={`p-3 border-t border-cardAccent ${isCollapsed ? 'flex justify-center' : ''}`}>
+        {/* Password & Logout */}
+        <div className={`p-3 border-t border-cardAccent space-y-2 ${isCollapsed ? 'flex flex-col items-center space-y-2' : ''}`}>
+          <button onClick={() => setShowPassModal(true)}
+            title={language === 'ar' ? 'تغيير كلمة المرور' : 'Change Password'}
+            className={`flex items-center justify-center gap-2 px-3 py-2 w-full bg-background text-secondary hover:text-primary rounded-xl transition-all text-xs font-black border border-cardAccent ${isCollapsed ? 'px-0 w-10 h-10' : ''}`}>
+            <KeyRound size={14} />
+            {!isCollapsed && <span>{language === 'ar' ? 'تغيير كلمة المرور' : 'Change Password'}</span>}
+          </button>
           <button onClick={handleLogoutClick}
             className={`flex items-center justify-center gap-2 px-3 py-2.5 w-full bg-background text-red-400 hover:bg-red-500/10 rounded-xl transition-all text-sm font-black border border-cardAccent ${isCollapsed ? 'px-0 w-10 h-10' : ''}`}>
             <LogOut size={16} />
@@ -445,7 +376,7 @@ const Layout: React.FC = () => {
       {/* Main Content */}
       <div className="flex-1 flex flex-col h-screen overflow-hidden">
         {/* Top Header */}
-        <header className="h-14 flex items-center justify-between px-3 sm:px-4 bg-surface z-30 shrink-0 border-b border-cardAccent">
+        <header className="h-14 flex items-center justify-between px-3 sm:px-4 bg-surface dark-chrome z-30 shrink-0 border-b border-cardAccent">
           <div className="flex items-center gap-2.5 flex-1">
             <button className="md:hidden p-2 text-textPrimary bg-background rounded-lg border border-cardAccent" onClick={() => setIsSidebarOpen(true)}>
               <MenuIcon size={20} />
@@ -463,6 +394,7 @@ const Layout: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5">
+            <SyncQueueControl compact />
             <button onClick={toggleTheme} className="p-2 rounded-lg bg-background text-secondary hover:text-primary transition-colors border border-cardAccent">
               {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
             </button>
@@ -488,31 +420,113 @@ const Layout: React.FC = () => {
       </div>
 
       {showCloseShiftModal && activeShift && (
-        <Modal isOpen onClose={() => setShowCloseShiftModal(false)}>
+        <Modal isOpen onClose={() => { if (!isClosingShift) { setShowCloseShiftModal(false); setCloseShiftError(''); } }}>
           <Modal.Header title="إغلاق الوردية" subtitle={`وردية: ${activeShift.userName}`} />
           <Modal.Body>
             <div className="space-y-4">
-              <div className="bg-background border border-cardAccent rounded-2xl p-3 space-y-1.5">
-                <p className="text-[10px] font-black text-secondary uppercase">العهدة المتوقعة</p>
-                <p className="text-2xl font-black text-primary">{(activeShift.startBalance + activeShift.totalSales).toFixed(2)} <span className="text-xs opacity-50">{language === 'ar' ? settings.currencyAr : settings.currencyEn}</span></p>
-              </div>
               <div>
                 <label className="text-[10px] font-black text-secondary uppercase block mb-1.5">العهدة الفعلية عند الإغلاق</label>
                 <Input
                   autoFocus
                   type="number"
                   value={closingBalance}
-                  onChange={e => setClosingBalance(e.target.value)}
+                  disabled={isClosingShift}
+                  onChange={e => { setClosingBalance(e.target.value); if (closeShiftError) setCloseShiftError(''); }}
                   className="h-12 text-base text-center font-black"
                   placeholder="أدخل قيمة العهدة"
                 />
+              </div>
+              {closeShiftError && (
+                <p className="text-xs font-bold text-red-500 text-center" role="alert">{closeShiftError}</p>
+              )}
+            </div>
+          </Modal.Body>
+          <Modal.Footer>
+            <div className="grid grid-cols-2 gap-2 w-full">
+              <Button variant="outline" disabled={isClosingShift} onClick={() => { setShowCloseShiftModal(false); setCloseShiftError(''); }}>إلغاء</Button>
+              <Button variant="danger" disabled={isClosingShift} onClick={handleCloseShiftAndLogout}>
+                {isClosingShift ? 'جاري الإغلاق...' : 'إغلاق الوردية وتسجيل الخروج'}
+              </Button>
+            </div>
+          </Modal.Footer>
+        </Modal>
+      )}
+
+      {closeSummary && (
+        <Modal isOpen onClose={() => { setCloseSummary(null); logout(); }}>
+          <Modal.Header title="تقرير إغلاق الوردية" subtitle={`وردية: ${closeSummary.userName}`} />
+          <Modal.Body>
+            <div className="space-y-2 text-sm">
+              {[
+                ['رصيد البداية', closeSummary.startBalance],
+                ['مبيعات نقدي', closeSummary.cashSales],
+                ['مبيعات InstaPay', closeSummary.instapaySales],
+                ['مبيعات آجل', closeSummary.creditSales],
+                ['التحصيلات', closeSummary.collections],
+                ['المصروفات', closeSummary.expenses],
+                ['المرتجعات / الملغي', closeSummary.voids],
+                ['الرصيد المتوقع', closeSummary.expectedBalance ?? 0],
+                ['الرصيد الفعلي', closeSummary.endBalance ?? 0],
+              ].map(([label, val]) => (
+                <div key={String(label)} className="flex justify-between items-center bg-background px-3 py-2 rounded-xl border border-cardAccent font-bold">
+                  <span className="text-secondary">{label}</span>
+                  <span className="text-textPrimary">{Number(val || 0).toFixed(2)} {language === 'ar' ? settings.currencyAr : settings.currencyEn}</span>
+                </div>
+              ))}
+              {(() => {
+                const variance = Number((closeSummary as any).variance ?? ((closeSummary.endBalance ?? 0) - (closeSummary.expectedBalance ?? 0)));
+                return (
+                  <div className={`flex justify-between items-center px-3 py-2.5 rounded-xl border font-black ${variance < 0 ? 'bg-red-500/10 border-red-500/30 text-red-500' : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500'}`}>
+                    <span>العجز / الزيادة</span>
+                    <span>{variance.toFixed(2)} {language === 'ar' ? settings.currencyAr : settings.currencyEn}</span>
+                  </div>
+                );
+              })()}
+            </div>
+          </Modal.Body>
+          <Modal.Footer>
+            <Button className="w-full" onClick={() => { setCloseSummary(null); logout(); }}>تسجيل الخروج</Button>
+          </Modal.Footer>
+        </Modal>
+      )}
+
+      {showPassModal && (
+        <Modal isOpen onClose={() => setShowPassModal(false)}>
+          <Modal.Header title="تغيير كلمة المرور" />
+          <Modal.Body>
+            <div className="space-y-3">
+              <div>
+                <label className="text-[10px] font-black text-secondary uppercase block mb-1">كلمة المرور الحالية</label>
+                <Input type="password" value={passForm.current} onChange={e => setPassForm(p => ({ ...p, current: e.target.value }))} />
+              </div>
+              <div>
+                <label className="text-[10px] font-black text-secondary uppercase block mb-1">كلمة المرور الجديدة</label>
+                <Input type="password" value={passForm.next} onChange={e => setPassForm(p => ({ ...p, next: e.target.value }))} />
+              </div>
+              <div>
+                <label className="text-[10px] font-black text-secondary uppercase block mb-1">تأكيد كلمة المرور</label>
+                <Input type="password" value={passForm.confirm} onChange={e => setPassForm(p => ({ ...p, confirm: e.target.value }))} />
               </div>
             </div>
           </Modal.Body>
           <Modal.Footer>
             <div className="grid grid-cols-2 gap-2 w-full">
-              <Button variant="outline" onClick={() => setShowCloseShiftModal(false)}>إلغاء</Button>
-              <Button variant="danger" onClick={handleCloseShiftAndLogout}>إغلاق الوردية وتسجيل الخروج</Button>
+              <Button variant="outline" onClick={() => setShowPassModal(false)}>إلغاء</Button>
+              <Button disabled={passBusy} onClick={async () => {
+                if (!passForm.current || !passForm.next) { notify.error('أدخل كلمة المرور الحالية والجديدة'); return; }
+                if (passForm.next !== passForm.confirm) { notify.error('كلمات المرور غير متطابقة'); return; }
+                setPassBusy(true);
+                try {
+                  await api.auth.changePassword(passForm.current, passForm.next);
+                  notify.success('تم تغيير كلمة المرور بنجاح');
+                  setPassForm({ current: '', next: '', confirm: '' });
+                  setShowPassModal(false);
+                } catch (err: any) {
+                  notify.error(err?.message || 'تعذر تغيير كلمة المرور');
+                } finally {
+                  setPassBusy(false);
+                }
+              }}>حفظ</Button>
             </div>
           </Modal.Footer>
         </Modal>

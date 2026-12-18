@@ -8,7 +8,11 @@ import {
     Volume2, VolumeX, Maximize2, Minimize2, AlertTriangle, RotateCcw
 } from 'lucide-react';
 import { Order } from '../types';
+import { orderTypeLabel } from '../utils/orderType';
+import { setBatchStatus } from '../features/pos/tableTabs';
+import { api } from '../services/api';
 import { EmptyState } from '../components/ui/Atoms';
+import { getOrderDisplayNumber } from '../services/deviceIdentity';
 
 const NEW_ORDER_SOUND = "https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3";
 
@@ -58,11 +62,11 @@ const KitchenTicket = React.memo(({
                 <div className="flex justify-between items-start mb-3">
                     <div className="space-y-0.5">
                         <div className="flex items-center gap-1.5">
-                            <span className={`${isCompact ? 'text-lg' : 'text-xl'} font-black text-white`}>#{order.id.slice(-4)}</span>
+                            <span className={`${isCompact ? 'text-lg' : 'text-xl'} font-black text-textPrimary`}>#{order.orderNumber || order.id.slice(-4)}</span>
                             {isLate && <AlertTriangle size={14} className="text-red-500" />}
                         </div>
                         <p className="text-[9px] font-black text-secondary uppercase tracking-widest truncate max-w-[80px]">
-                            {order.type === 'customer' ? (order.customerName || 'عميل') : 'تيك أواي'}
+                            {order.type === 'customer' ? (order.customerName || 'عميل') : orderTypeLabel(order)}
                         </p>
                     </div>
                     <div className={`px-1.5 py-0.5 rounded-lg text-[9px] font-black flex items-center gap-1 text-white shadow-sm ${getBadgeColor()}`}>
@@ -72,11 +76,11 @@ const KitchenTicket = React.memo(({
 
                 <div className="space-y-1.5">
                     {order.items.map((item, idx) => (
-                        <div key={idx} className="bg-background/40 p-1.5 rounded-lg border border-white/5">
+                        <div key={idx} className="bg-background/40 p-1.5 rounded-lg border border-cardAccent">
                             <div className="flex gap-2 items-center">
                                 <span className="text-xs font-black text-primary">{item.quantity}x</span>
                                 <div className="min-w-0">
-                                    <span className="text-[11px] font-black text-white block truncate">{item.nameAr}</span>
+                                    <span className="text-[11px] font-black text-textPrimary block truncate">{item.nameAr}</span>
                                     {item.selectedVariant && (
                                         <span className="text-[7px] font-bold text-accentBlue block leading-none">
                                             {item.selectedVariant.nameAr}
@@ -89,7 +93,7 @@ const KitchenTicket = React.memo(({
                 </div>
             </div>
 
-            <div className="p-2 bg-background/80 border-t border-white/5">
+            <div className="p-2 bg-background/80 border-t border-cardAccent">
                 {order.status === 'pending' && (
                     <button onClick={() => onUpdateStatus(order.id, 'preparing')} className="w-full py-2 bg-blue-600 text-white rounded-lg font-black text-[10px] hover:bg-blue-700 transition-all">بدء التحضير</button>
                 )}
@@ -105,17 +109,42 @@ const KitchenTicket = React.memo(({
 });
 
 const Kitchen: React.FC = () => {
-    const { orders, updateOrderStatus, tables, recallLastOrder, lastCompletedOrderId, categories } = useData();
+    const { orders, tables, updateTable, refreshTables, categories } = useData();
     const [stationFilter, setStationFilter] = useState('all');
     const [prevOrdersCount, setPrevOrdersCount] = useState(0);
     const [isMuted, setIsMuted] = useState(false);
     const [isCompact, setIsCompact] = useState(true);
 
     const activeOrders = useMemo(() => {
-        return orders
-            .filter(o => o.status !== 'completed' && o.status !== 'cancelled')
+        const rounds = tables.flatMap(table => (table.tab?.batches ?? []).map(b => ({
+            id: b.id, tableBatch: true, items: b.lines, status: b.status, createdAt: b.sentAt, type: 'dine-in', tableId: table.id, tableName: table.name,
+        })));
+        const kitchenOrders = orders
+            .filter(o => o.status !== 'voided' && o.status !== 'cancelled' && (o.kitchenStatus || 'pending') !== 'served')
+            .map(o => ({ ...o, tableBatch: false, status: o.kitchenStatus || 'pending' }));
+        return [...kitchenOrders, ...rounds]
+            .filter(o => o.status !== 'completed' && o.status !== 'cancelled' && o.status !== 'served')
             .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-    }, [orders]);
+    }, [orders, tables]);
+
+    useEffect(() => {
+        const interval = setInterval(() => void refreshTables(), 5000);
+        return () => clearInterval(interval);
+    }, [refreshTables]);
+
+    const handleStatus = async (id: string, status: string) => {
+        const target = activeOrders.find(o => o.id === id);
+        if (!target) return;
+        if (target.tableBatch) {
+            const table = (await refreshTables()).find(t => t.tab?.batches.some(b => b.id === id));
+            if (table) updateTable(setBatchStatus(table, id, status as any));
+            return;
+        }
+        const mapped = status === 'completed' ? 'served' : status;
+        if (mapped === 'pending' || mapped === 'preparing' || mapped === 'ready' || mapped === 'served') {
+            await api.orders.updateKitchenStatus(id, mapped).catch(() => {});
+        }
+    };
 
     useEffect(() => {
         if (activeOrders.length > prevOrdersCount && !isMuted) {
@@ -138,13 +167,13 @@ const Kitchen: React.FC = () => {
 
     return (
         <div className="h-full bg-background font-cairo overflow-hidden flex flex-col gap-3">
-            <div className="flex flex-col xl:flex-row justify-between items-center gap-3 bg-surface p-3 rounded-2xl border border-white/5">
+            <div className="flex flex-col xl:flex-row justify-between items-center gap-3 bg-surface p-3 rounded-2xl border border-cardAccent">
                 <div className="flex items-center gap-3">
                     <div className="w-8 h-8 bg-orange-600 rounded-lg flex items-center justify-center text-white shadow-lg">
                         <Flame size={16} />
                     </div>
                     <div>
-                        <h2 className="text-lg font-black text-white leading-tight">المطبخ</h2>
+                        <h2 className="text-lg font-black text-textPrimary leading-tight">المطبخ</h2>
                         <div className="flex items-center gap-2 mt-0.5">
                              <button onClick={() => setIsMuted(!isMuted)} className={`text-[8px] font-black uppercase ${isMuted ? 'text-red-500' : 'text-accentGreen'}`}>
                                 {isMuted ? 'صامت' : 'تنبيه مفعل'}
@@ -154,12 +183,7 @@ const Kitchen: React.FC = () => {
                 </div>
 
                 <div className="flex gap-2">
-                    {lastCompletedOrderId && (
-                        <button onClick={recallLastOrder} className="flex items-center gap-1.5 bg-purple-600/20 text-purple-400 border border-purple-600/30 px-3 py-1.5 rounded-xl font-black text-[9px] hover:bg-purple-600 hover:text-white transition-all">
-                            <RotateCcw size={12} /> تراجع
-                        </button>
-                    )}
-                    <div className="flex bg-background p-1 rounded-xl border border-white/10">
+                    <div className="flex bg-background p-1 rounded-xl border border-cardAccent">
                         <button onClick={() => setStationFilter('all')} className={`px-3 py-1 rounded-lg font-black text-[9px] transition-all ${stationFilter === 'all' ? 'bg-primary text-background shadow-sm' : 'text-secondary'}`}>الكل</button>
                         {categories.slice(0, 3).map(cat => (
                              <button key={cat.id} onClick={() => setStationFilter(cat.id)} className={`px-3 py-1 rounded-lg font-black text-[9px] transition-all ${stationFilter === cat.id ? 'bg-primary text-background shadow-sm' : 'text-secondary'}`}>{cat.nameAr}</button>
@@ -170,7 +194,7 @@ const Kitchen: React.FC = () => {
 
             {/* تصغير مربعات إجمالي المطلوب الآن */}
             {consolidatedItems.length > 0 && (
-                <div className="bg-surface/30 p-2 rounded-xl border border-white/5 overflow-x-auto no-scrollbar">
+                <div className="bg-surface/30 p-2 rounded-xl border border-cardAccent overflow-x-auto no-scrollbar">
                     <div className="flex gap-2 min-w-max">
                         <div className="flex items-center gap-1 px-2 text-primary">
                             <ListOrdered size={12} />
@@ -179,7 +203,7 @@ const Kitchen: React.FC = () => {
                         {consolidatedItems.map((item, idx) => (
                             <div key={idx} className="bg-background px-3 py-1.5 rounded-lg border border-primary/10 flex items-center gap-2 shadow-sm">
                                 <span className="text-sm font-black text-primary leading-none">{item.qty}</span>
-                                <span className="text-[9px] font-black text-white truncate max-w-[70px]">{item.name}</span>
+                                <span className="text-[9px] font-black text-textPrimary truncate max-w-[70px]">{item.name}</span>
                             </div>
                         ))}
                     </div>
@@ -192,7 +216,7 @@ const Kitchen: React.FC = () => {
                 <div className="flex-1 overflow-y-auto custom-scrollbar pb-4">
                     <div className="grid gap-3 grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-7 2xl:grid-cols-8">
                         {activeOrders.map(order => (
-                            <KitchenTicket key={order.id} order={order} onUpdateStatus={updateOrderStatus} tables={tables} isCompact={isCompact} />
+                            <KitchenTicket key={order.id} order={order} onUpdateStatus={handleStatus} tables={tables} isCompact={isCompact} />
                         ))}
                     </div>
                 </div>

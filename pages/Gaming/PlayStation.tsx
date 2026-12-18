@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import { confirmAsync } from '../../store/confirmStore';
+import React, { useState, useEffect, useRef } from 'react';
 import { useData } from '../../context/DataContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToastStore } from '../../store/toastStore';
@@ -12,6 +13,8 @@ import {
 import { Modal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui/Atoms';
 import { api } from '../../services/api';
+import { allocateOrderIdentity } from '../../services/deviceIdentity';
+import { calcGamingSessionCharge } from '../../core/salePayload.mjs';
 import { idbPut, idbDelete } from '../../services/offlineDB';
 import { queueOperation } from '../../services/syncService';
 import { isOnline } from '../../services/api';
@@ -44,7 +47,7 @@ const writeGamingEdits = (logs: GamingEditLog[]) => {
 };
 
 const PlayStation: React.FC = () => {
-  const { customers, settings, orders, gamingDevices, setGamingDevices, gamingSessions, setGamingSessions, addOrder, updateOrder, deleteOrder } = useData();
+  const { customers, settings, gamingDevices, setGamingDevices, gamingSessions, setGamingSessions, createSale, voidSale, activeShift } = useData();
   const { user, userRole } = useAuth();
   const { language } = useLanguage();
   const { addToast } = useToastStore();
@@ -72,7 +75,8 @@ const PlayStation: React.FC = () => {
 
   const [showEndModal, setShowEndModal] = useState(false);
   const [endSession, setEndSession] = useState<GamingSession | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card'>('cash');
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'instapay' | 'credit'>('cash');
+  const [creditCustomerId, setCreditCustomerId] = useState('');
   const [editInvoiceSession, setEditInvoiceSession] = useState<GamingSession | null>(null);
   const [editInvoiceAmount, setEditInvoiceAmount] = useState('');
   const [editInvoiceDuration, setEditInvoiceDuration] = useState('');
@@ -141,35 +145,42 @@ const PlayStation: React.FC = () => {
     setShowDeviceModal(true);
   };
 
-  const handleSaveDevice = () => {
+  const handleSaveDevice = async () => {
     if (!deviceForm.name.trim()) { addToast('يرجى إدخال اسم الجهاز', 'error'); return; }
-    if (editDevice) {
-      const updated: GamingDevice = { ...editDevice, name: deviceForm.name, hourlyRate: deviceForm.hourlyRate };
-      setGamingDevices(prev => prev.map(d => d.id === editDevice.id ? updated : d));
-      void syncDevice('update', updated);
-      addToast('تم تحديث الجهاز', 'success');
-    } else {
-      const newDevice: GamingDevice = { id: `ps_${Date.now()}`, name: deviceForm.name, type: 'playstation', hourlyRate: deviceForm.hourlyRate, status: 'available' };
-      setGamingDevices(prev => [...prev, newDevice]);
-      void syncDevice('create', newDevice);
-      addToast('تم إضافة الجهاز', 'success');
+    try {
+      if (editDevice) {
+        const updated: GamingDevice = { ...editDevice, name: deviceForm.name, hourlyRate: deviceForm.hourlyRate };
+        await syncDevice('update', updated);
+        setGamingDevices(prev => prev.map(d => d.id === editDevice.id ? updated : d));
+        addToast('تم تحديث الجهاز', 'success');
+      } else {
+        const newDevice: GamingDevice = { id: `ps_${Date.now()}`, name: deviceForm.name, type: 'playstation', hourlyRate: deviceForm.hourlyRate, status: 'available' };
+        await syncDevice('create', newDevice);
+        setGamingDevices(prev => [...prev, newDevice]);
+        addToast('تم إضافة الجهاز', 'success');
+      }
+      setShowDeviceModal(false);
+    } catch (err: any) {
+      addToast(err?.message || 'تعذر حفظ الجهاز', 'error');
     }
-    setShowDeviceModal(false);
   };
 
-  const handleDeleteDevice = (deviceId: string) => {
+  const handleDeleteDevice = async (deviceId: string) => {
     if (gamingDevices.find(d => d.id === deviceId)?.status === 'in_session') {
       addToast('لا يمكن حذف جهاز في جلسة نشطة', 'error'); return;
     }
     const device = gamingDevices.find(d => d.id === deviceId);
-    if (device) {
+    if (!device) return;
+    try {
+      await syncDevice('delete', device);
       setGamingDevices(prev => prev.filter(d => d.id !== deviceId));
-      void syncDevice('delete', device);
+      addToast('تم حذف الجهاز', 'info');
+    } catch (err: any) {
+      addToast(err?.message || 'تعذر حذف الجهاز', 'error');
     }
-    addToast('تم حذف الجهاز', 'info');
   };
 
-  const handleStartSession = () => {
+  const handleStartSession = async () => {
     if (!startDevice) return;
     const session: GamingSession = {
       id: `pss_${Date.now()}`,
@@ -184,30 +195,51 @@ const PlayStation: React.FC = () => {
       notes: startNotes || undefined,
     };
     const updatedDevice: GamingDevice = { ...startDevice, status: 'in_session' };
-    setGamingSessions(prev => [...prev, session]);
-    setGamingDevices(prev => prev.map(d => d.id === startDevice.id ? updatedDevice : d));
-    void syncSession('create', session);
-    void syncDevice('update', updatedDevice);
-    addToast(`بدأت جلسة ${startDevice.name}`, 'success');
-    setShowStartModal(false);
-    setStartCustomerId(''); setStartCustomerName(''); setStartNotes('');
+    try {
+      await syncSession('create', session);
+      setGamingSessions(prev => [...prev, session]);
+      setGamingDevices(prev => prev.map(d => d.id === startDevice.id ? updatedDevice : d));
+      addToast(`بدأت جلسة ${startDevice.name}`, 'success');
+      setShowStartModal(false);
+      setStartCustomerId(''); setStartCustomerName(''); setStartNotes('');
+    } catch (err: any) {
+      addToast(err?.message || 'تعذر بدء الجلسة', 'error');
+    }
   };
 
   const handleOpenEndModal = (session: GamingSession) => {
     setEndSession(session);
     setPaymentMethod('cash');
+    setCreditCustomerId(session.customerId || '');
     setShowEndModal(true);
   };
 
-  const handleEndSession = () => {
-    if (!endSession) return;
-    const endTime = new Date().toISOString();
-    const seconds = getElapsedSeconds(endSession.startTime);
-    const minutes = getElapsedMinutes(endSession.startTime);
-    const amount = parseFloat(calcAmount(seconds, endSession.hourlyRate).toFixed(2));
+  const endSessionLockRef = useRef(false);
+
+  const handleEndSession = async () => {
+    if (!endSession || endSessionLockRef.current) return;
+    if (!activeShift?.id) {
+      addToast('يجب فتح وردية قبل تحصيل الجلسة', 'error');
+      return;
+    }
+    endSessionLockRef.current = true;
+    try {
+      const endTime = new Date().toISOString();
+      const { durationMinutes: minutes, totalAmount: amount } = calcGamingSessionCharge(endSession.startTime, endTime, endSession.hourlyRate);
     const updatedSession: GamingSession = { ...endSession, endTime, durationMinutes: minutes, totalAmount: amount, status: 'paid', paymentMethod };
+    let orderNumber = `GAME-${endSession.id}`;
+    try {
+      orderNumber = allocateOrderIdentity().orderNumber;
+    } catch {
+      // Fallback to GAME-${endSession.id} if device not yet registered
+    }
+    if (paymentMethod === 'credit' && !creditCustomerId) {
+      addToast('اختر العميل أولاً للبيع الآجل', 'error');
+      return;
+    }
     const order: Order = {
       id: `GAME-${endSession.id}`,
+      orderNumber,
       items: [{
         id: `item-${endSession.id}`,
         nameAr: `جلسة بلايستيشن - ${endSession.deviceName}`,
@@ -228,86 +260,63 @@ const PlayStation: React.FC = () => {
       tax: 0,
       serviceCharge: 0,
       total: amount,
-      paymentMethod: paymentMethod === 'card' ? 'credit' : 'cash',
+      paymentMethod,
       amountReceived: amount,
       changeAmount: 0,
-      customerId: endSession.customerId,
-      customerName: endSession.customerName || 'عميل ألعاب',
+      customerId: paymentMethod === 'credit' ? creditCustomerId : endSession.customerId,
+      customerName: (paymentMethod === 'credit' ? customers.find(c => c.id === creditCustomerId)?.name : endSession.customerName) || 'عميل ألعاب',
       type: 'customer',
       status: 'completed',
       createdAt: endTime,
       completedAt: endTime,
       performedBy: { name: user || 'المستخدم', role: userRole || 'cashier' },
     };
-    const updatedDevice = gamingDevices.find(d => d.id === endSession.deviceId);
-    if (updatedDevice) {
-      const freeDevice: GamingDevice = { ...updatedDevice, status: 'available' };
-      setGamingDevices(prev => prev.map(d => d.id === endSession.deviceId ? freeDevice : d));
-      void syncDevice('update', freeDevice);
-    }
-    setGamingSessions(prev => prev.map(s => s.id === endSession.id ? updatedSession : s));
-    addOrder(order);
-    void syncSession('update', updatedSession);
-    addToast(`انتهت جلسة ${endSession.deviceName} — ${amount.toFixed(2)} ${currency}`, 'success');
-    setShowEndModal(false);
-    setEndSession(null);
-  };
-
-  const handleOpenEditInvoice = (session: GamingSession) => {
-    setEditInvoiceSession(session);
-    setEditInvoiceAmount((session.totalAmount || 0).toString());
-    setEditInvoiceDuration((session.durationMinutes || 0).toString());
-  };
-
-  const handleSaveInvoice = () => {
-    if (!editInvoiceSession) return;
-    const amount = Math.max(0, parseFloat(editInvoiceAmount) || 0);
-    const duration = Math.max(0, parseInt(editInvoiceDuration) || 0);
-
-    const changed: string[] = [];
-    if (amount !== editInvoiceSession.totalAmount) changed.push(`الإجمالي: ${editInvoiceSession.totalAmount} -> ${amount}`);
-    if (duration !== editInvoiceSession.durationMinutes) changed.push(`المدة: ${editInvoiceSession.durationMinutes || 0} دقيقة -> ${duration} دقيقة`);
-
-    const updatedSession = { ...editInvoiceSession, totalAmount: amount, durationMinutes: duration };
-    setGamingSessions(prev => prev.map(s => s.id === editInvoiceSession.id ? updatedSession : s));
-    updateOrder(`GAME-${editInvoiceSession.id}`, {
-      subtotal: amount,
-      total: amount,
-      amountReceived: amount,
-      items: (orders.find(o => o.id === `GAME-${editInvoiceSession.id}`)?.items || []).map(item => ({
-        ...item,
-        nameAr: `جلسة ${editInvoiceSession.deviceType === 'playstation' ? 'بلايستيشن' : 'بينج'} - ${editInvoiceSession.deviceName} (${formatDuration(duration)})`,
-        nameEn: `Gaming session - ${editInvoiceSession.deviceName} (${formatDuration(duration)})`,
-        basePrice: amount,
-        totalItemPrice: amount
-      }))
-    });
-    void syncSession('update', updatedSession);
-
-    if (changed.length > 0) {
-      const newLog: GamingEditLog = {
-        id: `edit_${Date.now()}`,
-        sessionId: editInvoiceSession.id,
-        deviceName: editInvoiceSession.deviceName,
-        deviceType: 'playstation',
-        editedBy: user || 'مستخدم',
-        editedByRole: userRole || 'cashier',
-        editedAt: new Date().toISOString(),
-        changesSummary: changed.join(' | '),
+      const { order: savedSale, syncState } = await createSale({
+        id: `GAME-${endSession.id}`,
+        orderNumber,
+        createdAt: endTime,
+        source: 'gaming',
+        gamingSessionId: endSession.id,
+        endTime,
+        payment: { method: paymentMethod, received: amount },
+        customerId: paymentMethod === 'credit' ? creditCustomerId : endSession.customerId,
+        orderType: 'gaming',
+        shiftId: activeShift?.id || '',
+      }, order);
+      const finalAmount = typeof savedSale?.total === 'number' ? savedSale.total : amount;
+      const finalMinutes = (savedSale?.items?.[0] as any)?.durationMinutes ?? minutes;
+      const finalSession: GamingSession = {
+        ...updatedSession,
+        status: 'completed',
+        totalAmount: finalAmount,
+        durationMinutes: finalMinutes,
       };
-      const nextLogs = [newLog, ...gamingEditLogs];
-      setGamingEditLogs(nextLogs);
-      writeGamingEdits(nextLogs);
+      const updatedDevice = gamingDevices.find(d => d.id === endSession.deviceId);
+      if (updatedDevice) {
+        const freeDevice: GamingDevice = { ...updatedDevice, status: 'available' };
+        setGamingDevices(prev => prev.map(d => d.id === endSession.deviceId ? freeDevice : d));
+        if (syncState === 'queued') void idbPut('gamingDevices', freeDevice);
+      }
+      setGamingSessions(prev => prev.map(s => s.id === endSession.id ? finalSession : s));
+      if (syncState === 'queued') void idbPut('gamingSessions', finalSession);
+      addToast(`انتهت جلسة ${endSession.deviceName} — ${finalAmount.toFixed(2)} ${currency}`, 'success');
+      setShowEndModal(false);
+      setEndSession(null);
+    } catch (err: any) {
+      addToast(err?.message || 'تعذر حفظ الفاتورة', 'error');
+    } finally {
+      endSessionLockRef.current = false;
     }
-
-    addToast('تم تعديل فاتورة الجلسة', 'success');
-    setEditInvoiceSession(null);
   };
 
-  const handleDeleteInvoice = (session: GamingSession) => {
-    if (!window.confirm(`حذف فاتورة ${session.deviceName}؟`)) return;
-    deleteOrder(`GAME-${session.id}`);
-    addToast('تم حذف فاتورة الجلسة', 'info');
+  const handleVoidInvoice = async (session: GamingSession) => {
+    if (!await confirmAsync(`إلغاء فاتورة ${session.deviceName}؟`)) return;
+    try {
+      await voidSale(`GAME-${session.id}`, 'إلغاء فاتورة جلسة بلايستيشن', false);
+      addToast('تم إلغاء فاتورة الجلسة', 'info');
+    } catch (err: any) {
+      addToast(err?.message || 'تعذر إلغاء فاتورة الجلسة', 'error');
+    }
   };
 
   const completedSessions = sessions.filter(s => s.status !== 'active').sort((a, b) => (b.endTime || '').localeCompare(a.endTime || ''));
@@ -416,15 +425,12 @@ const PlayStation: React.FC = () => {
                     <td className="py-2.5 text-secondary text-sm">{s.customerName || '—'}</td>
                     <td className="py-2.5 text-sm font-bold">{s.durationMinutes ? formatDuration(s.durationMinutes) : '—'}</td>
                     <td className="py-2.5 font-black text-primary">{s.totalAmount?.toFixed(2)} {currency}</td>
-                    <td className="py-2.5 text-sm">{s.paymentMethod === 'cash' ? 'نقدي' : 'بطاقة'}</td>
+                    <td className="py-2.5 text-sm">{s.paymentMethod === 'cash' ? 'نقدي' : s.paymentMethod === 'credit' ? 'آجل' : 'InstaPay'}</td>
                     <td className="py-2.5 text-secondary text-[10px]">{s.endTime ? new Date(s.endTime).toLocaleString('ar-EG') : ''}</td>
                     <td className="py-2.5">
                       <div className="flex items-center justify-center gap-1">
-                        <button onClick={() => handleOpenEditInvoice(s)} className="p-2 bg-background border border-cardAccent text-secondary hover:text-primary rounded-xl">
-                          <Edit3 size={14} />
-                        </button>
                         {userRole !== 'cashier' && (
-                          <button onClick={() => handleDeleteInvoice(s)} className="p-2 bg-background border border-cardAccent text-secondary hover:text-red-500 rounded-xl">
+                          <button onClick={() => handleVoidInvoice(s)} title="إلغاء الفاتورة" className="p-2 bg-background border border-cardAccent text-secondary hover:text-red-500 rounded-xl">
                             <Trash2 size={14} />
                           </button>
                         )}
@@ -500,14 +506,27 @@ const PlayStation: React.FC = () => {
               </div>
               <div>
                 <label className="text-xs font-black text-secondary uppercase block mb-2">طريقة الدفع</label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <button onClick={() => setPaymentMethod('cash')} className={`flex items-center justify-center gap-2 py-3 rounded-xl font-black text-sm border-2 transition-all ${paymentMethod === 'cash' ? 'border-accentGreen bg-accentGreen/10 text-accentGreen' : 'border-cardAccent text-secondary'}`}>
                     <Banknote size={16} /> نقدي
                   </button>
-                  <button onClick={() => setPaymentMethod('card')} className={`flex items-center justify-center gap-2 py-3 rounded-xl font-black text-sm border-2 transition-all ${paymentMethod === 'card' ? 'border-accentBlue bg-accentBlue/10 text-accentBlue' : 'border-cardAccent text-secondary'}`}>
-                    <CreditCard size={16} /> بطاقة
+                  <button onClick={() => setPaymentMethod('instapay')} className={`flex items-center justify-center gap-2 py-3 rounded-xl font-black text-sm border-2 transition-all ${paymentMethod === 'instapay' ? 'border-accentBlue bg-accentBlue/10 text-accentBlue' : 'border-cardAccent text-secondary'}`}>
+                    <CreditCard size={16} /> InstaPay
+                  </button>
+                  <button onClick={() => setPaymentMethod('credit')} className={`flex items-center justify-center gap-2 py-3 rounded-xl font-black text-sm border-2 transition-all ${paymentMethod === 'credit' ? 'border-orange-400 bg-orange-400/10 text-orange-400' : 'border-cardAccent text-secondary'}`}>
+                    <User size={16} /> آجل
                   </button>
                 </div>
+                {paymentMethod === 'credit' && (
+                  <select
+                    className="w-full mt-3 p-3 bg-background border border-cardAccent rounded-xl text-textPrimary font-bold text-sm"
+                    value={creditCustomerId}
+                    onChange={e => setCreditCustomerId(e.target.value)}
+                  >
+                    <option value="">اختر العميل</option>
+                    {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                )}
               </div>
             </div>
           )}
@@ -517,37 +536,6 @@ const PlayStation: React.FC = () => {
         </Modal.Footer>
       </Modal>
 
-      <Modal isOpen={!!editInvoiceSession} onClose={() => setEditInvoiceSession(null)}>
-        <Modal.Header title={`تعديل فاتورة ${editInvoiceSession?.deviceName || ''}`} />
-        <Modal.Body>
-          <div>
-              <label className="text-xs font-black text-secondary uppercase block mb-1.5">إجمالي الفاتورة ({currency})</label>
-              <input
-                autoFocus
-                type="number"
-                className="w-full p-4 bg-background border border-cardAccent rounded-xl text-textPrimary font-black text-xl text-center outline-none focus:border-primary"
-                value={editInvoiceAmount}
-                onChange={e => setEditInvoiceAmount(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="text-xs font-black text-secondary uppercase block mb-1.5">إجمالي المدة (بالدقائق)</label>
-              <input
-                type="number"
-                className="w-full p-4 bg-background border border-cardAccent rounded-xl text-textPrimary font-black text-xl text-center outline-none focus:border-primary"
-                value={editInvoiceDuration}
-                onChange={e => setEditInvoiceDuration(e.target.value)}
-              />
-            </div>
-        </Modal.Body>
-        <Modal.Footer>
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" onClick={() => setEditInvoiceSession(null)}>إلغاء</Button>
-            <Button onClick={handleSaveInvoice}>حفظ التعديل</Button>
-          </div>
-        </Modal.Footer>
-      </Modal>
-    
       {showEditsModal && (
         <Modal isOpen={showEditsModal} onClose={() => setShowEditsModal(false)}>
           <Modal.Header title="سجل التعديلات" subtitle={userRole === 'cashier' ? 'تعديلاتك فقط' : 'كل التعديلات'} />

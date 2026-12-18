@@ -17,6 +17,7 @@ interface PosDB extends DBSchema {
   loans: { key: string; value: Record<string, unknown> };
   shifts: { key: string; value: Record<string, unknown> };
   tables: { key: string; value: Record<string, unknown> };
+  floors: { key: string; value: Record<string, unknown> };
   notifications: { key: string; value: Record<string, unknown> };
   gamingDevices: { key: string; value: Record<string, unknown> };
   gamingSessions: { key: string; value: Record<string, unknown> };
@@ -26,7 +27,7 @@ interface PosDB extends DBSchema {
 }
 
 const DB_NAME = 'elmashad-cafe-offline';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise: Promise<IDBPDatabase<PosDB>> | null = null;
 
@@ -37,7 +38,7 @@ function getDB(): Promise<IDBPDatabase<PosDB>> {
         const stores: Array<keyof PosDB> = [
           'categories', 'menuItems', 'orders', 'warehouses', 'inventory',
           'stockMovements', 'customers', 'suppliers', 'purchases', 'treasury',
-          'employees', 'attendance', 'loans', 'shifts', 'tables', 'notifications',
+          'employees', 'attendance', 'loans', 'shifts', 'tables', 'floors', 'notifications',
           'gamingDevices', 'gamingSessions', 'settings', 'syncQueue', 'meta'
         ];
         for (const store of stores) {
@@ -115,7 +116,7 @@ export async function getAllOfflineData() {
   const [
     categories, menuItems, orders, warehouses, inventory, stockMovements,
     customers, suppliers, purchases, treasury, employees, attendance,
-    loans, shifts, tables, notifications, gamingDevices, gamingSessions,
+    loans, shifts, tables, floors, notifications, gamingDevices, gamingSessions,
   ] = await Promise.all([
     idbGetAll('categories'),
     idbGetAll('menuItems'),
@@ -132,6 +133,7 @@ export async function getAllOfflineData() {
     idbGetAll('loans'),
     idbGetAll('shifts'),
     idbGetAll('tables'),
+    idbGetAll('floors'),
     idbGetAll('notifications'),
     idbGetAll('gamingDevices'),
     idbGetAll('gamingSessions'),
@@ -139,13 +141,12 @@ export async function getAllOfflineData() {
 
   const settingsArr = await idbGetAll<Record<string, unknown>>('settings');
   const settings = settingsArr[0] || null;
-  const nextOrderNumber = (await idbGetMeta('nextOrderNumber') as number) || 1;
 
   return {
     categories, menuItems, orders, warehouses, inventory, stockMovements,
     customers, suppliers, purchases, treasury, employees, attendance,
-    loans, shifts, tables, notifications, gamingDevices, gamingSessions,
-    settings, nextOrderNumber,
+    loans, shifts, tables, floors, notifications, gamingDevices, gamingSessions,
+    settings,
   };
 }
 
@@ -165,11 +166,11 @@ export async function saveAllToOfflineDB(data: {
   loans?: unknown[];
   shifts?: unknown[];
   tables?: unknown[];
+  floors?: unknown[];
   notifications?: unknown[];
   gamingDevices?: unknown[];
   gamingSessions?: unknown[];
   settings?: unknown;
-  nextOrderNumber?: number;
 }): Promise<void> {
   const saves: Promise<void>[] = [];
 
@@ -195,6 +196,7 @@ export async function saveAllToOfflineDB(data: {
     bulkSave('loans', data.loans),
     bulkSave('shifts', data.shifts),
     bulkSave('tables', data.tables),
+    bulkSave('floors', data.floors),
     bulkSave('notifications', data.notifications),
     bulkSave('gamingDevices', data.gamingDevices),
     bulkSave('gamingSessions', data.gamingSessions),
@@ -202,9 +204,6 @@ export async function saveAllToOfflineDB(data: {
 
   if (data.settings) {
     saves.push(idbPut('settings', { ...(data.settings as object), id: 'main' }));
-  }
-  if (data.nextOrderNumber !== undefined) {
-    saves.push(idbSetMeta('nextOrderNumber', data.nextOrderNumber));
   }
 
   await Promise.all(saves);
