@@ -20,7 +20,7 @@ import {
   Plus, Minus, ShoppingBag, Printer, LayoutGrid, CheckCircle2, Settings2, Trash2, PauseCircle, MessageSquare,
   Coins, DoorOpen, DoorClosed, Clock, User, FileText, Search, UserPlus, X, Smartphone, Banknote, Play, Pencil,
   ArrowLeftRight, Combine, Send, SplitSquareHorizontal, Menu as MenuIcon, Sun, Moon, LogOut, Globe, Delete, Utensils,
-  Coffee, CupSoda, Pizza, Sandwich, CakeSlice, Salad, Beef, Map as MapIcon
+  Coffee, CupSoda, Pizza, Sandwich, CakeSlice, Salad, Beef, Map as MapIcon, Gift
 } from 'lucide-react';
 import { printTaxInvoiceA4, printThermalReceipt } from '../utils/printService';
 import { generateZatcaBase64 } from '../utils/zatca';
@@ -186,6 +186,12 @@ const POS: React.FC = () => {
   const [newCustomerName, setNewCustomerName] = useState('');
   const [newCustomerPhone, setNewCustomerPhone] = useState('');
 
+  // Loyalty (Batch L §2.3)
+  const loyaltyOn = isOn('page:loyalty');
+  const canRedeemLoyalty = isOn('cap:loyalty.redeem');
+  const [redeemPoints, setRedeemPoints] = useState<number>(0);
+  const [loyaltyQuote, setLoyaltyQuote] = useState<any>(null);
+
   // Shift
   const [showShiftModal, setShowShiftModal] = useState(!activeShift && userRole === 'cashier');
   const [shiftStartBalance, setShiftStartBalance] = useState(0);
@@ -203,7 +209,34 @@ const POS: React.FC = () => {
 
   const { subtotal, serviceCharge, tax, total } = useCartCalculation(billLines, settings, orderType);
   const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
-  const tender = cashTender(cashReceived, total);
+
+  useEffect(() => {
+    setRedeemPoints(0);
+  }, [selectedCustomerId]);
+
+  useEffect(() => {
+    if (!loyaltyOn || !selectedCustomerId) {
+      setLoyaltyQuote(null);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      api.loyalty.quote({
+        customerId: selectedCustomerId,
+        subtotal,
+        source: selectedTable ? 'table' : 'pos',
+        redeemPoints,
+      })
+        .then(res => { if (active) setLoyaltyQuote(res); })
+        .catch(() => { if (active) setLoyaltyQuote(null); });
+    }, 120);
+    return () => { active = false; clearTimeout(timer); };
+  }, [loyaltyOn, selectedCustomerId, subtotal, selectedTable, redeemPoints]);
+
+  const loyaltyDiscount = loyaltyOn && selectedCustomerId ? Number(loyaltyQuote?.evaluation?.loyaltyDiscount || 0) : 0;
+  const loyaltyRedeemValue = loyaltyOn && selectedCustomerId ? Number(loyaltyQuote?.evaluation?.redeemValue || 0) : 0;
+  const payableTotal = Math.max(0, Math.round((total - loyaltyDiscount - loyaltyRedeemValue) * 100) / 100);
+  const tender = cashTender(cashReceived, payableTotal);
 
   const getCategoryColor = (catId: string) => {
     if (catId === 'all') return '#FF9F43';
@@ -562,8 +595,10 @@ const POS: React.FC = () => {
         }
         const itemsToBill = tableCtx && hasTab(tableCtx) ? tabLines(tableCtx) : [...billLines];
         const billSubtotal = tableCtx && hasTab(tableCtx) ? linesTotal(itemsToBill) : subtotal;
-        const billTotal = tableCtx && hasTab(tableCtx) ? billSubtotal : total;
-        const order: Order & { tableSignature?: string } = {
+        const billTotal = tableCtx && hasTab(tableCtx)
+          ? Math.max(0, Math.round((billSubtotal - loyaltyDiscount - loyaltyRedeemValue) * 100) / 100)
+          : payableTotal;
+        const order: Order & { tableSignature?: string; loyalty?: { redeemPoints?: number; rulesVersion?: number; clientLoyaltyDiscount?: number } } = {
           id: identity.id,
           orderNumber: identity.orderNumber,
           items: itemsToBill,
@@ -574,6 +609,13 @@ const POS: React.FC = () => {
           source: tableCtx ? 'table' : 'pos',
           type: orderType,
           ...(tableCtx ? { ...tableFields(tableCtx), tableSignature: hasTab(tableCtx) ? tabSignature(tableCtx) : '' } : {}),
+          ...(loyaltyOn && selectedCustomerId ? {
+            loyalty: {
+              redeemPoints: Number(redeemPoints || 0),
+              rulesVersion: 1,
+              clientLoyaltyDiscount: loyaltyDiscount,
+            },
+          } : {}),
           customerId: selectedCustomerId || undefined,
           customerName: selectedCustomerName || undefined,
           status: 'completed',
@@ -623,6 +665,7 @@ const POS: React.FC = () => {
   const resetPOS = () => {
     clearCart(); setCashReceived('');
     setSelectedCustomerId(''); setSelectedCustomerName(''); setCustomerSearch('');
+    setRedeemPoints(0); setLoyaltyQuote(null);
     setShowSuccessModal(false);
     setCashIsPreset(false);
     // after a split payment the rest of the bill is still on the table: stay on it
@@ -949,6 +992,76 @@ const POS: React.FC = () => {
           )}
         </div>
 
+        {loyaltyOn && selectedCustomerId && loyaltyQuote?.customer && (
+          <div className="rounded-xl bg-primary/10 border border-primary/30 px-3 py-2 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-black text-primary flex items-center gap-1">
+                <Gift size={14} />
+                {ar ? `نقاط: ${loyaltyQuote.customer.pointsBalance}` : `Points: ${loyaltyQuote.customer.pointsBalance}`}
+                <span className="text-secondary font-bold">
+                  ({(Number(loyaltyQuote.customer.pointsBalance || 0) * Number(loyaltyQuote.settings?.pointValue || 0.5)).toFixed(2)} {currency})
+                </span>
+              </span>
+              <span className="text-secondary font-bold">
+                {ar ? `طلبات: ${loyaltyQuote.customer.ordersCount}` : `Orders: ${loyaltyQuote.customer.ordersCount}`}
+              </span>
+            </div>
+            {loyaltyDiscount > 0 && (
+              <div className="flex items-center justify-between text-emerald-500 font-black">
+                <span>{ar ? `خصم ولاء (${loyaltyQuote.evaluation?.applied?.[0]?.name || 'تلقائي'})` : 'Loyalty discount'}</span>
+                <span>-{loyaltyDiscount.toFixed(2)} {currency}</span>
+              </div>
+            )}
+            {loyaltyQuote.evaluation?.nextReward && (
+              <p className="text-secondary font-bold">
+                {ar
+                  ? `فاضل ${loyaltyQuote.evaluation.nextReward.ordersLeft} طلب على «${loyaltyQuote.evaluation.nextReward.ruleName}»`
+                  : `${loyaltyQuote.evaluation.nextReward.ordersLeft} orders left for "${loyaltyQuote.evaluation.nextReward.ruleName}"`}
+              </p>
+            )}
+            {canRedeemLoyalty && Number(loyaltyQuote.evaluation?.maxRedeemablePoints || 0) > 0 && (
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-primary/20">
+                {redeemPoints > 0 ? (
+                  <>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-black text-textPrimary">{ar ? 'استبدال:' : 'Redeem:'}</span>
+                      <input
+                        type="number"
+                        min={loyaltyQuote.settings?.minRedeem || 20}
+                        max={loyaltyQuote.evaluation.maxRedeemablePoints}
+                        value={redeemPoints}
+                        onChange={e => {
+                          const v = Math.max(0, Math.min(Number(loyaltyQuote.evaluation.maxRedeemablePoints), Math.floor(Number(e.target.value) || 0)));
+                          setRedeemPoints(v);
+                        }}
+                        className="w-16 px-2 py-1 text-center font-black text-xs rounded-lg"
+                      />
+                      <span className="text-emerald-500 font-black">(-{loyaltyRedeemValue.toFixed(2)})</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRedeemPoints(0)}
+                      className="text-red-500 font-black px-2 py-1 rounded-lg bg-background border border-cardAccent"
+                    >
+                      {ar ? 'إلغاء' : 'Clear'}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setRedeemPoints(Number(loyaltyQuote.evaluation.maxRedeemablePoints))}
+                    className="w-full py-1.5 rounded-lg bg-primary text-white font-black text-xs"
+                  >
+                    {ar
+                      ? `استخدم النقاط (${loyaltyQuote.evaluation.maxRedeemablePoints} نقطة = ${(loyaltyQuote.evaluation.maxRedeemablePoints * Number(loyaltyQuote.settings?.pointValue || 0.5)).toFixed(2)} ${currency})`
+                      : `Use Points (${loyaltyQuote.evaluation.maxRedeemablePoints} pts)`}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="pos-lines custom-scrollbar">
           {selectedTable && onTable.length > 0 && (
             <div className="pos-on-table">
@@ -985,11 +1098,18 @@ const POS: React.FC = () => {
         <div className="pos-total">
           <div>
             <span className="font-black text-sm">{ar ? `الإجمالي (${currency})` : `Total (${currency})`}</span>
-            {(tax > 0 || serviceCharge > 0) && (
-              <small>{[tax > 0 && `${ar ? 'ضريبة' : 'Tax'} ${tax.toFixed(2)}`, serviceCharge > 0 && `${ar ? 'خدمة' : 'Service'} ${serviceCharge.toFixed(2)}`].filter(Boolean).join(' · ')}</small>
+            {(tax > 0 || serviceCharge > 0 || loyaltyDiscount > 0 || loyaltyRedeemValue > 0) && (
+              <small>
+                {[
+                  loyaltyDiscount > 0 && `${ar ? 'ولاء' : 'Loyalty'} -${loyaltyDiscount.toFixed(2)}`,
+                  loyaltyRedeemValue > 0 && `${ar ? 'نقاط' : 'Points'} -${loyaltyRedeemValue.toFixed(2)}`,
+                  tax > 0 && `${ar ? 'ضريبة' : 'Tax'} ${tax.toFixed(2)}`,
+                  serviceCharge > 0 && `${ar ? 'خدمة' : 'Service'} ${serviceCharge.toFixed(2)}`,
+                ].filter(Boolean).join(' · ')}
+              </small>
             )}
           </div>
-          <strong>{total.toFixed(2)}</strong>
+          <strong>{payableTotal.toFixed(2)}</strong>
         </div>
 
         {canCash && (

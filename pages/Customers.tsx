@@ -4,15 +4,22 @@ import { notify } from '../store/toastStore';
 import React, { useState } from 'react';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
-import { Plus, Trash2, Phone, DollarSign, MapPin, XCircle, UserPlus, Search, LayoutGrid, List, FileDown, FileText } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { useFeatures } from '../context/FeaturesContext';
+import { Plus, Trash2, Phone, DollarSign, MapPin, XCircle, UserPlus, Search, LayoutGrid, List, FileDown, FileText, Gift } from 'lucide-react';
 import { Customer } from '../types';
-import { PartyLedgerEntry } from '../services/api';
+import { api, PartyLedgerEntry } from '../services/api';
 import * as XLSX from 'xlsx';
 
 const Customers: React.FC = () => {
-    const { customers, addCustomer, deleteCustomer, collectCustomerBalance, getCustomerStatement, settings } = useData();
+    const { customers, addCustomer, deleteCustomer, collectCustomerBalance, getCustomerStatement, refreshData, settings } = useData();
     const { t, language } = useLanguage();
-    const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
+    const { userRole } = useAuth();
+    const { isOn } = useFeatures();
+    const ar = language === 'ar';
+    const loyaltyOn = isOn('page:loyalty');
+    const canAdjustPoints = loyaltyOn && isOn('cap:loyalty.adjust') && userRole !== 'cashier';
+    const currency = ar ? settings.currencyAr : settings.currencyEn;
 
     const [showModal, setShowModal] = useState(false);
     const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -25,6 +32,11 @@ const Customers: React.FC = () => {
     const [payMethod, setPayMethod] = useState<'cash' | 'instapay'>('cash');
     const [payBusy, setPayBusy] = useState(false);
     const [statementModal, setStatementModal] = useState<{ customer: Customer; entries: PartyLedgerEntry[] } | null>(null);
+    const [pointsModal, setPointsModal] = useState<{ customer: Customer; data: any } | null>(null);
+    const [adjPoints, setAdjPoints] = useState<string>('');
+    const [adjReason, setAdjReason] = useState<string>('');
+    const [adjType, setAdjType] = useState<'adjust' | 'opening'>('adjust');
+    const [adjBusy, setAdjBusy] = useState(false);
 
     const handleAdd = () => {
         if (!formCustomer.name) {
@@ -91,6 +103,45 @@ const Customers: React.FC = () => {
             setStatementModal(stmt);
         } catch (err: any) {
             notify.error(err?.message || 'تعذر تحميل كشف الحساب');
+        }
+    };
+
+    const handleOpenPoints = async (c: Customer) => {
+        try {
+            const data = await api.loyalty.getCustomerPoints(c.id);
+            setPointsModal({ customer: c, data });
+            setAdjPoints('');
+            setAdjReason('');
+            setAdjType('adjust');
+        } catch (err: any) {
+            notify.error(err?.message || (ar ? 'تعذر تحميل كشف النقاط' : 'Failed to load points'));
+        }
+    };
+
+    const handleAdjustPoints = async () => {
+        if (!pointsModal || adjBusy) return;
+        const pts = Math.trunc(Number(adjPoints));
+        if (!adjPoints.trim() || !Number.isFinite(pts) || pts === 0) {
+            notify.error(ar ? 'أدخل عدد نقاط صحيح غير صفر (+ أو -)' : 'Enter a non-zero integer');
+            return;
+        }
+        if (!adjReason.trim()) {
+            notify.error(ar ? 'سبب التعديل إجباري' : 'Reason is required');
+            return;
+        }
+        setAdjBusy(true);
+        try {
+            await api.loyalty.adjustCustomerPoints(pointsModal.customer.id, { points: pts, reason: adjReason.trim(), type: adjType });
+            notify.success(ar ? 'تم تعديل نقاط العميل' : 'Points adjusted');
+            const fresh = await api.loyalty.getCustomerPoints(pointsModal.customer.id);
+            setPointsModal({ customer: pointsModal.customer, data: fresh });
+            setAdjPoints('');
+            setAdjReason('');
+            void refreshData();
+        } catch (err: any) {
+            notify.error(err?.message || (ar ? 'تعذر تعديل النقاط' : 'Failed to adjust points'));
+        } finally {
+            setAdjBusy(false);
         }
     };
 
@@ -161,18 +212,32 @@ const Customers: React.FC = () => {
                                     </div>
                                 </div>
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <button onClick={() => setPayModal({ show: true, customer: c })} className="p-2.5 bg-background border border-white/5 text-accentGreen rounded-xl hover:bg-accentGreen hover:text-background transition-all"><DollarSign size={16} /></button>
-                                    <button onClick={() => deleteCustomer(c.id)} className="p-2.5 bg-background border border-white/5 text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all"><Trash2 size={16} /></button>
+                                    {loyaltyOn && (
+                                        <button onClick={() => void handleOpenPoints(c)} title="كشف النقاط" aria-label="كشف النقاط" className="p-2.5 bg-background border border-cardAccent text-primary rounded-xl hover:bg-primary hover:text-white transition-all"><Gift size={16} /></button>
+                                    )}
+                                    <button onClick={() => void handleOpenStatement(c)} title="كشف حساب" aria-label="كشف حساب" className="p-2.5 bg-background border border-cardAccent text-primary rounded-xl hover:bg-primary hover:text-white transition-all"><FileText size={16} /></button>
+                                    <button onClick={() => setPayModal({ show: true, customer: c })} title="تحصيل" aria-label="تحصيل" className="p-2.5 bg-background border border-cardAccent text-accentGreen rounded-xl hover:bg-accentGreen hover:text-white transition-all"><DollarSign size={16} /></button>
+                                    <button onClick={() => deleteCustomer(c.id)} title="حذف" aria-label="حذف" className="p-2.5 bg-background border border-cardAccent text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all"><Trash2 size={16} /></button>
                                 </div>
                             </div>
 
-                            <div className="bg-background rounded-2xl p-4 border border-white/5 relative z-10">
-                                <p className="text-[10px] text-secondary font-black uppercase tracking-widest mb-1">{t('balance')}</p>
+                            <div className="bg-background rounded-2xl p-4 border border-cardAccent relative z-10 space-y-2">
+                                <p className="text-xs text-secondary font-black uppercase tracking-widest mb-1">{t('balance')}</p>
                                 <div className="flex items-center justify-between">
                                     <span className={`text-xl font-black ${c.balance > 0 ? 'text-red-500' : 'text-accentGreen'}`}>
                                         {c.balance.toLocaleString()} <span className="text-xs">{currency}</span>
                                     </span>
-                                    <MapPin size={16} className="text-secondary opacity-30" />
+                                    {loyaltyOn ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => void handleOpenPoints(c)}
+                                            className="px-2.5 py-1 rounded-lg bg-primary/15 text-primary text-xs font-black flex items-center gap-1"
+                                        >
+                                            <Gift size={13} /> {Number(c.pointsBalance || 0)} {ar ? 'نقطة' : 'pts'}
+                                        </button>
+                                    ) : (
+                                        <MapPin size={16} className="text-secondary opacity-30" />
+                                    )}
                                 </div>
                             </div>
                             <div className="absolute top-0 right-0 w-24 h-24 bg-primary/5 rounded-full blur-3xl -mr-12 -mt-12 pointer-events-none group-hover:bg-primary/10 transition-colors" />
@@ -219,7 +284,10 @@ const Customers: React.FC = () => {
                                     </td>
                                     <td className="p-5">
                                         <div className="flex justify-center gap-2">
-                                            <button onClick={() => handleOpenStatement(c)} title="كشف حساب" className="p-2.5 bg-background border border-cardAccent text-primary rounded-lg hover:bg-primary hover:text-background transition-all"><FileText size={14} /></button>
+                                            {loyaltyOn && (
+                                                <button onClick={() => void handleOpenPoints(c)} title="كشف النقاط" aria-label="كشف النقاط" className="p-2.5 bg-background border border-cardAccent text-primary rounded-lg hover:bg-primary hover:text-white transition-all"><Gift size={14} /></button>
+                                            )}
+                                            <button onClick={() => handleOpenStatement(c)} title="كشف حساب" aria-label="كشف حساب" className="p-2.5 bg-background border border-cardAccent text-primary rounded-lg hover:bg-primary hover:text-background transition-all"><FileText size={14} /></button>
                                             <button onClick={() => setPayModal({ show: true, customer: c })} title="تحصيل" className="p-2.5 bg-background border border-cardAccent text-accentGreen rounded-lg hover:bg-accentGreen hover:text-white transition-all"><DollarSign size={14} /></button>
                                             <button onClick={() => deleteCustomer(c.id)} title="حذف" className="p-2.5 bg-background border border-cardAccent text-red-500 rounded-lg hover:bg-red-500 hover:text-white transition-all"><Trash2 size={14} /></button>
                                         </div>
@@ -321,6 +389,87 @@ const Customers: React.FC = () => {
                                     <div className="text-left">
                                         <p className={`font-black ${e.amount >= 0 ? 'text-red-400' : 'text-accentGreen'}`}>{e.amount >= 0 ? '+' : ''}{e.amount.toLocaleString()} {currency}</p>
                                         <p className="text-[10px] text-secondary">الرصيد: {e.balanceAfter.toLocaleString()}</p>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {pointsModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-md p-6">
+                    <div className="bg-surface rounded-[32px] border border-cardAccent w-full max-w-xl shadow-2xl p-8 space-y-4 max-h-[85vh] overflow-y-auto">
+                        <div className="flex justify-between items-center">
+                            <div>
+                                <h3 className="text-xl font-black text-textPrimary flex items-center gap-2">
+                                    <Gift className="text-primary" size={20} />
+                                    {ar ? `نقاط العميل: ${pointsModal.customer.name}` : `Points: ${pointsModal.customer.name}`}
+                                </h3>
+                                <p className="text-xs text-secondary font-bold mt-1">
+                                    {ar
+                                        ? `الرصيد: ${pointsModal.data.pointsBalance} نقطة · الطلبات: ${pointsModal.data.ordersCount} · إجمالي الصرف: ${Number(pointsModal.data.totalSpent || 0).toLocaleString()} ${currency}`
+                                        : `Balance: ${pointsModal.data.pointsBalance} pts · Orders: ${pointsModal.data.ordersCount}`}
+                                </p>
+                            </div>
+                            <button onClick={() => setPointsModal(null)} aria-label="إغلاق" className="text-secondary hover:text-textPrimary"><XCircle size={24} /></button>
+                        </div>
+
+                        {canAdjustPoints && (
+                            <div className="p-4 bg-background rounded-2xl border border-cardAccent space-y-3">
+                                <p className="text-xs font-black text-primary">{ar ? 'تعديل النقاط يدويًا (للمدير)' : 'Manual Points Adjustment'}</p>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                    <input
+                                        type="number"
+                                        placeholder={ar ? 'النقاط (+ أو -)' : 'Points (+/-)'}
+                                        value={adjPoints}
+                                        disabled={adjBusy}
+                                        onChange={e => setAdjPoints(e.target.value)}
+                                        className="px-3 py-2 text-sm font-black text-center"
+                                    />
+                                    <select
+                                        value={adjType}
+                                        disabled={adjBusy}
+                                        onChange={e => setAdjType(e.target.value as 'adjust' | 'opening')}
+                                        className="px-3 py-2 text-sm font-bold"
+                                    >
+                                        <option value="adjust">{ar ? 'تعديل يدوي' : 'Adjustment'}</option>
+                                        <option value="opening">{ar ? 'نقاط افتتاحية' : 'Opening points'}</option>
+                                    </select>
+                                    <input
+                                        type="text"
+                                        placeholder={ar ? 'السبب (إجباري)' : 'Reason (required)'}
+                                        value={adjReason}
+                                        disabled={adjBusy}
+                                        onChange={e => setAdjReason(e.target.value)}
+                                        className="px-3 py-2 text-sm font-bold"
+                                    />
+                                </div>
+                                <button
+                                    type="button"
+                                    disabled={adjBusy}
+                                    onClick={() => void handleAdjustPoints()}
+                                    className="w-full py-2.5 rounded-xl bg-primary text-white font-black text-sm disabled:opacity-50"
+                                >
+                                    {adjBusy ? (ar ? 'جاري الحفظ...' : 'Saving...') : (ar ? 'تأكيد تعديل النقاط' : 'Apply Adjustment')}
+                                </button>
+                            </div>
+                        )}
+
+                        <div className="space-y-2">
+                            {(pointsModal.data.entries || []).length === 0 ? (
+                                <p className="text-secondary text-sm font-bold text-center py-6">{ar ? 'لا توجد حركات نقاط مسجلة' : 'No points history yet'}</p>
+                            ) : pointsModal.data.entries.map((e: any) => (
+                                <div key={e.id} className="flex justify-between items-center p-3 bg-background rounded-xl border border-cardAccent text-sm">
+                                    <div>
+                                        <p className="font-black text-textPrimary">{e.reason || e.type}</p>
+                                        <p className="text-xs text-secondary">{new Date(e.createdAt).toLocaleString('ar-EG')}</p>
+                                    </div>
+                                    <div className="text-left">
+                                        <p className={`font-black ${e.points >= 0 ? 'text-emerald-500' : 'text-red-500'}`}>
+                                            {e.points >= 0 ? '+' : ''}{e.points} {ar ? 'نقطة' : 'pts'}
+                                        </p>
+                                        <p className="text-xs text-secondary">{ar ? 'الرصيد:' : 'Balance:'} {e.balanceAfter}</p>
                                     </div>
                                 </div>
                             ))}

@@ -184,6 +184,10 @@ export interface Customer {
   phone: string;
   address?: string;
   balance: number;
+  pointsBalance?: number;
+  ordersCount?: number;
+  totalSpent?: number;
+  lastOrderAt?: string | null;
   createdAt?: string;
 }
 
