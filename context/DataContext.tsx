@@ -7,6 +7,7 @@ import {
 } from '../types';
 import { api, isOnline, ApiError, SaleRequestPayload, PartyLedgerEntry } from '../services/api';
 import { notify } from '../store/toastStore';
+import { useNotificationStore } from '../store/notificationStore';
 import { useAuth } from './AuthContext';
 import {
   getAllOfflineData, saveAllToOfflineDB,
@@ -150,11 +151,6 @@ interface DataContextType {
   setSettings: React.Dispatch<React.SetStateAction<AppSettings>>;
   updateSettings: (s: AppSettings) => void;
 
-  notifications: Notification[];
-  addNotification: (n: Omit<Notification, 'id' | 'createdAt' | 'isRead'>) => void;
-  markAsRead: (id: string) => void;
-  clearNotifications: () => void;
-
   activeShift: Shift | null;
   shiftHistory: Shift[];
   openShift: (userId: string, userName: string, startBalance: number) => Promise<Shift>;
@@ -252,9 +248,6 @@ async function writeAndSync<T extends { id: string }>(
         if (operation === 'create') await api.tables.create(item as Table);
         else if (operation === 'update') await api.tables.update(item as Table);
         else await api.tables.remove((item as { id: string }).id);
-      } else if (entity === 'notifications') {
-        if (operation === 'create') await api.notifications.create(item as Notification);
-        else await api.notifications.update(item as Notification);
       } else if (entity === 'gamingDevices') {
         if (operation === 'create') await api.gaming.createDevice(item as GamingDevice);
         else if (operation === 'update') await api.gaming.updateDevice(item as GamingDevice);
@@ -346,7 +339,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [loans, setLoans] = useState<Loan[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const setNotifications = useNotificationStore(s => s.seed);
   const [activeShift, setActiveShift] = useState<Shift | null>(null);
   const [shiftHistory, setShiftHistory] = useState<Shift[]>([]);
   const [gamingDevices, setGamingDevices] = useState<GamingDevice[]>([]);
@@ -1026,32 +1019,13 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   }, []);
 
-  // ── Notifications ─────────────────────────────────────────────────────────
-  const addNotification = useCallback((n: Omit<Notification, 'id' | 'createdAt' | 'isRead'>) => {
-    const newNotif: Notification = { ...n, id: Date.now().toString(), createdAt: new Date().toISOString(), isRead: false };
-    setNotifications(prev => [newNotif, ...prev].slice(0, 50));
-    void writeAndSync('notifications', 'notifications', 'create', newNotif);
-  }, []);
-
-  const markAsRead = useCallback((id: string) => {
-    setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
-    void writeAndSync('notifications', 'notifications', 'update', { id, isRead: true });
-  }, []);
-
-  const clearNotifications = useCallback(() => {
-    setNotifications([]);
-    void idbClear('notifications');
-    if (isOnline()) void api.notifications.clear().catch(() => {});
-  }, []);
-
   // ── Shifts ────────────────────────────────────────────────────────────────
   const openShift = useCallback(async (_userId: string, userName: string, startBalance: number) => {
     const newShift = await api.shifts.open({ startBalance });
     setActiveShift(newShift);
     await idbPut('shifts', newShift);
-    addNotification({ titleAr: 'تم فتح الوردية', titleEn: 'Shift Opened', messageAr: `تم بدء وردية جديدة للمستخدم: ${userName}`, messageEn: `New shift started by: ${userName}`, type: 'info' });
     return newShift;
-  }, [addNotification]);
+  }, []);
 
   const closeShift = useCallback(async (endBalance: number) => {
     if (!activeShift) return null;
@@ -1060,10 +1034,9 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setShiftHistory(prev => [closedShift, ...prev]);
     setActiveShift(null);
     await idbPut('shifts', closedShift);
-    addNotification({ titleAr: 'تم إغلاق الوردية', titleEn: 'Shift Closed', messageAr: `تم إغلاق وردية المستخدم: ${activeShift.userName}`, messageEn: `Shift closed for: ${activeShift.userName}`, type: 'success' });
     await refreshData();
     return summary;
-  }, [activeShift, addNotification, refreshData]);
+  }, [activeShift, refreshData]);
 
   const recordCashExpense = useCallback(async (amount: number, note: string) => {
     if (!activeShift) throw new Error('يجب فتح وردية أولاً');
@@ -1088,7 +1061,6 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (d.loans) setLoans(d.loans as Loan[]);
     if (d.purchases) setPurchases(d.purchases as Purchase[]);
     if (d.settings) setSettings(d.settings as AppSettings);
-    if (d.notifications) setNotifications(d.notifications as Notification[]);
   }, []);
 
   return (
@@ -1111,7 +1083,6 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       attendance, setAttendance, checkIn, checkOut, addManualAttendance,
       loans, addLoan, deleteLoan,
       settings, setSettings, updateSettings,
-      notifications, addNotification, markAsRead, clearNotifications,
       activeShift, shiftHistory, openShift, closeShift, recordCashExpense,
       gamingDevices, setGamingDevices, gamingSessions, setGamingSessions,
       syncStatus, unsyncedOrdersMap, pendingSyncTableIds, retryOrderWithNewNumber, dismissFailedOrder,

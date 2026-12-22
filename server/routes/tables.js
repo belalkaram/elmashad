@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const router = require('express').Router();
 const { query, withTransaction } = require('../db');
 const { ensureColumns } = require('../columns');
+const { notify } = require('../lib/notify');
 const { HttpError } = require('../lib/authCore');
 const { roundMoney } = require('../lib/money');
 const { ensureD3Schema } = require('../lib/d3Schema');
@@ -586,6 +587,7 @@ router.post('/:id/void-line', async (req, res, next) => {
       throw new HttpError(422, 'VALIDATION', 'سبب الإلغاء إجباري', { reason: 'مطلوب' });
     }
     const cleanReason = reason.trim().slice(0, 300);
+    const events = [];
     const updated = await withTransaction(async tx => {
       const { rows } = await tx.query('SELECT * FROM tables WHERE id=$1 FOR UPDATE', [req.params.id]);
       if (!rows[0]) throw new HttpError(404, 'NOT_FOUND', 'الطاولة غير موجودة');
@@ -617,6 +619,14 @@ router.post('/:id/void-line', async (req, res, next) => {
         'UPDATE tables SET status=$2, tab=$3, updated_at=NOW() WHERE id=$1',
         [req.params.id, nextStatus, JSON.stringify(tab)]
       );
+      const itemAr = foundLine.nameAr || foundLine.nameEn || '';
+      const by = req.user.name || req.user.username;
+      events.push({
+        kind: 'table_void', ref: lineId.trim(), type: 'warning',
+        titleAr: `إلغاء صنف من ${rows[0].name}`, titleEn: `Item voided: ${rows[0].name}`,
+        messageAr: `${foundLine.quantity} × ${itemAr} بواسطة ${by}. السبب: ${cleanReason}`,
+        messageEn: `${foundLine.quantity} × ${foundLine.nameEn || itemAr} by ${by}. Reason: ${cleanReason}`,
+      });
       await writeAudit(tx, req.user, 'table.void_line', 'table', req.params.id, {
         lineId: lineId.trim(),
         menuItemId: foundLine.menuItemId || foundLine.id,
@@ -627,6 +637,7 @@ router.post('/:id/void-line', async (req, res, next) => {
       const { rows: afterRows } = await tx.query('SELECT * FROM tables WHERE id=$1', [req.params.id]);
       return toClient(afterRows[0]);
     });
+    await notify(req, events);
     res.json(updated);
   } catch (e) { next(e); }
 });

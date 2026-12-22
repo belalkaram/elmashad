@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, ReactNode, useEffect } from
 import { UserRole, Employee } from '../types';
 import { api, ApiError } from '../services/api';
 import { processSyncQueue } from '../services/syncService';
+import { keepPushAlive } from '../services/push';
+import { notify } from '../store/toastStore';
 import { compileRole, type PermissionSet } from '../core/permissions.mjs';
 
 interface AuthContextType {
@@ -189,6 +191,24 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       throw err;
     }
   };
+
+  // Keeps this device's notifications registered: on opening the app, after signing in, and on coming back to it.
+  useEffect(() => {
+    if (!isAuthenticated || !userId || isLoading) return;
+    let lastRun = 0;
+    let warned = false;
+    const check = async () => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastRun < 10 * 60_000) return;
+      lastRun = Date.now();
+      if (!(await keepPushAlive(userId)) && !warned) {
+        warned = true;
+        notify.error('الإشعارات وقفت على الجهاز ده. افتح الإعدادات ← الإشعارات عشان ترجّعها.');
+      }
+    };
+    void check();
+    document.addEventListener('visibilitychange', check);
+    return () => document.removeEventListener('visibilitychange', check);
+  }, [isAuthenticated, userId, isLoading]);
 
   const logout = () => {
     void api.auth.logout().catch(() => {});

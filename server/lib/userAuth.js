@@ -27,6 +27,8 @@ const SESSION_MS = SESSION_DAYS * 24 * 3600 * 1000;
 const SLIDING_REFRESH_MS = (SESSION_DAYS - 1) * 24 * 3600 * 1000;
 
 const readSessionCookie = req => readNamedCookie(req, SESSION_COOKIE);
+/** Identifies the session of an authenticated request (what app_sessions.token_hash stores). */
+const currentSessionHash = req => sha256(readSessionCookie(req));
 const setSessionCookie = (req, res, value, maxAgeSeconds) =>
   setNamedCookie(req, res, SESSION_COOKIE, value, maxAgeSeconds, '/api');
 
@@ -541,6 +543,7 @@ async function updateOwnerAccount({ username, password, name }) {
 
 module.exports = {
   SESSION_COOKIE,
+  currentSessionHash,
   effectiveRole,
   resolveRoleMeta,
   buildRoleMeta,

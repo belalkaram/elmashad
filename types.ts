@@ -150,6 +150,12 @@ export interface AppSettings {
 
 export interface Notification {
   id: string;
+  /** A type id from core/notifications.mjs. */
+  kind: string;
+  /** Page it opens. */
+  url: string;
+  /** Caused by this user, so it is not announced to them. */
+  isOwn: boolean;
   titleAr: string;
   titleEn: string;
   messageAr: string;

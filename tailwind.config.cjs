@@ -1,6 +1,8 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   darkMode: 'class',
+  // hover: styles only on devices with a real pointer, so a tapped button does not stay "hovered" on phones.
+  future: { hoverOnlyWhenSupported: true },
   content: [
     './index.html',
     './App.tsx',

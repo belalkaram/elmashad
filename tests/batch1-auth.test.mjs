@@ -79,6 +79,7 @@ const PUBLIC_API_ROUTES = new Set([
   'GET /api/features',
   'POST /api/auth/login',
   'POST /api/auth/logout',
+  'POST /api/push/ack', // authorised by the one-off token inside the push message (see tests/push.test.mjs)
   'GET /api/public/menu',
   'GET /api/public/orders/:token',
   'POST /api/public/orders',
@@ -121,6 +122,10 @@ const CASHIER_ALLOWED_ROUTES = new Set([
   'GET /api/notifications',
   'POST /api/notifications',
   'PUT /api/notifications/:id',
+  'DELETE /api/notifications',
+  'GET /api/notifications/prefs',
+  'PUT /api/notifications/prefs',
+  'PUT /api/notifications/read-all',
   'GET /api/settings',
   'GET /api/inventory',
   'POST /api/tables',
@@ -134,6 +139,13 @@ const CASHIER_ALLOWED_ROUTES = new Set([
   'GET /api/loyalty/settings',
   'POST /api/loyalty/quote',
   'GET /api/customers/:id/points',
+  // Every user manages their own devices; GET /api/push/team stays closed to cashiers.
+  'POST /api/push/status',
+  'POST /api/push/subscribe',
+  'DELETE /api/push/devices/:id',
+  'POST /api/push/test',
+  'GET /api/push/deliveries/:id',
+  'POST /api/push/deliveries/:id/confirm',
 ]);
 
 function materializePath(p) {

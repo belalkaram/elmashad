@@ -1,3 +1,4 @@
+import type { NotificationPrefs } from '../core/notifications.mjs';
 import {
   Category, MenuItem, Order, InventoryItem, Warehouse, StockMovement,
   Customer, Supplier, Purchase, TreasuryTransaction, Employee,
@@ -8,6 +9,24 @@ import type { StoreConfig } from '../core/modules.mjs';
 import type { CatalogResource, PermissionSet, RoleDefinition } from '../core/permissions.mjs';
 
 const BASE = '/api';
+
+export interface PushDevice {
+  id: string;
+  deviceName: string;
+  createdAt: string;
+  lastSeenAt: string;
+  lastReceivedAt: string | null;
+  lastConfirmedAt: string | null;
+  lastError: string | null;
+}
+export interface PushStatus {
+  configured: boolean;
+  publicKey: string | null;
+  device: PushDevice | null;
+  devices: PushDevice[];
+}
+export interface PushDelivery { id: string; sentAt: string; receivedAt: string | null; seenAt: string | null; error: string | null }
+export interface PushTeamMember { id: string; name: string; devices: number; confirmed: number }
 
 /** The super admin closed the store or the section this write belongs to. */
 export class FeatureBlockedError extends Error {
@@ -354,9 +373,22 @@ export const api = {
 
   notifications: {
     list: () => get<Notification[]>('/notifications'),
-    create: (d: Notification) => post<Notification>('/notifications', d),
-    update: (d: Notification) => put<Notification>(`/notifications/${d.id}`, d),
-    clear: () => del<void>('/notifications'),
+    markRead: (id: string) => put<{ ok: boolean }>(`/notifications/${encodeURIComponent(id)}`, {}),
+    markAllRead: () => put<{ ok: boolean }>('/notifications/read-all', {}),
+    clear: () => del<{ ok: boolean }>('/notifications'),
+    prefs: () => get<NotificationPrefs>('/notifications/prefs'),
+    savePrefs: (d: NotificationPrefs) => put<NotificationPrefs>('/notifications/prefs', d),
+  },
+
+  push: {
+    // POST because the endpoint is a private address that must not end up in URLs and logs.
+    status: (endpoint?: string) => post<PushStatus>('/push/status', { endpoint }),
+    subscribe: (d: { endpoint?: string; keys?: Record<string, string>; deviceName: string }) => post<PushDevice>('/push/subscribe', d),
+    removeDevice: (id: string) => del<{ ok: boolean }>(`/push/devices/${encodeURIComponent(id)}`),
+    test: (deviceId: string) => post<{ id: string; ok: boolean; error: string | null }>('/push/test', { deviceId }),
+    delivery: (id: string) => get<PushDelivery>(`/push/deliveries/${encodeURIComponent(id)}`),
+    confirm: (id: string, seen: boolean) => post<{ ok: boolean }>(`/push/deliveries/${encodeURIComponent(id)}/confirm`, { seen }),
+    team: () => get<PushTeamMember[]>('/push/team'),
   },
 
   tables: {

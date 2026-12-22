@@ -7,6 +7,7 @@ const { requireString, optionalString, requirePositiveNumber, requireEnum } = re
 const { withIdempotency } = require('../lib/idempotency');
 const { writeAudit } = require('../lib/userAuth');
 const { ensureD3Schema } = require('../lib/d3Schema');
+const { notify, money, moneyEn } = require('../lib/notify');
 const { ensureLoyaltySchema } = require('../lib/loyaltySchema');
 const { isLoyaltyEnabled, getLoyaltySettings, expireCustomerPointsIfNeeded } = require('../lib/loyaltyService');
 const { normalizePhone } = require('../../core/loyalty/engine.mjs');
@@ -117,6 +118,7 @@ router.post('/:id/collect', async (req, res, next) => {
     const note = optionalString(d.note, 'note', { max: 300 }) || 'تحصيل من عميل';
     const shiftId = optionalString(d.shiftId, 'shiftId', { max: 100 });
 
+    let customerName = '';
     const result = await withTransaction(async tx => {
       return withIdempotency(
         tx,
@@ -169,6 +171,7 @@ router.post('/:id/collect', async (req, res, next) => {
             [`tr-col-${id}`, amount, dateStr, `تحصيل من ${cust.name}: ${note}`, id, perf, paymentMethod, activeShiftId || null]
           );
 
+          customerName = cust.name;
           await writeAudit(tx, req.user, 'customer.collect', 'customer', customerId, {
             amount,
             paymentMethod,
@@ -188,6 +191,13 @@ router.post('/:id/collect', async (req, res, next) => {
       );
     });
 
+    // customerName stays empty when this is a repeat of a request that was already processed.
+    await notify(req, customerName ? [{
+      kind: 'customer_collect', ref: id, type: 'success',
+      titleAr: `تحصيل ${money(amount)}`, titleEn: `Collected ${moneyEn(amount)}`,
+      messageAr: `من ${customerName}، الباقي عليه ${money(result.body.balance)}`,
+      messageEn: `From ${customerName}, ${moneyEn(result.body.balance)} still due`,
+    }] : []);
     res.status(result.status).json(result.body);
   } catch (e) { next(e); }
 });

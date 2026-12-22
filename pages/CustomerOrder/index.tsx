@@ -686,7 +686,7 @@ export const CustomerOrderPage: React.FC = () => {
 
       {/* FIXED BOTTOM FLOATING CART BAR */}
       {step !== 'info' && activeTab !== 'cart' && cart.length > 0 && (
-        <div className="fixed bottom-0 inset-x-0 p-4 bg-surface/90 backdrop-blur-md border-t border-cardAccent flex items-center justify-between z-40 shadow-xl animate-in slide-in-from-bottom">
+        <div className="fixed bottom-0 inset-x-0 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-surface/90 backdrop-blur-md border-t border-cardAccent flex items-center justify-between z-40 shadow-xl animate-in slide-in-from-bottom">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-primary text-white rounded-2xl flex items-center justify-center font-black text-sm shadow-lg shadow-primary/20">
               {cart.reduce((sum, i) => sum + i.quantity, 0)}

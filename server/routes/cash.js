@@ -7,6 +7,7 @@ const { requireString, requirePositiveNumber } = require('../lib/validate');
 const { withIdempotency } = require('../lib/idempotency');
 const { writeAudit } = require('../lib/userAuth');
 const { ensureD3Schema } = require('../lib/d3Schema');
+const { notify, money, moneyEn } = require('../lib/notify');
 const { businessDate } = require('../../core/businessDate.mjs');
 
 router.post('/expense', async (req, res, next) => {
@@ -49,6 +50,12 @@ router.post('/expense', async (req, res, next) => {
       });
     });
 
+    const by = req.user.name || req.user.username;
+    await notify(req, [{
+      kind: 'cash_expense', ref: id, type: 'info',
+      titleAr: `مصروف من الدرج: ${money(amount)}`, titleEn: `Drawer expense: ${moneyEn(amount)}`,
+      messageAr: `${note} (${by})`, messageEn: `${note} (${by})`,
+    }]);
     res.status(result.status).json(result.body);
   } catch (err) {
     next(err);

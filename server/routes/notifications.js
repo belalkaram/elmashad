@@ -1,43 +1,33 @@
 const router = require('express').Router();
-const { query } = require('../db');
+const notifications = require('../lib/notify');
 
-const toClient = r => ({
-  id: r.id, titleAr: r.title_ar, titleEn: r.title_en,
-  messageAr: r.message_ar, messageEn: r.message_en,
-  type: r.type, createdAt: r.created_at, isRead: r.is_read
-});
+const handle = fn => async (req, res, next) => {
+  try { res.json(await fn(req)); } catch (err) { next(err); }
+};
 
-router.get('/', async (_req, res, next) => {
-  try {
-    const { rows } = await query('SELECT * FROM notifications ORDER BY created_at DESC LIMIT 100');
-    res.json(rows.map(toClient));
-  } catch (e) { next(e); }
-});
+// Everything here belongs to the signed-in user: what they may see, what they read, what they chose.
+router.get('/', handle(req => notifications.listFor(req.user)));
 
-router.post('/', async (req, res, next) => {
-  try {
-    const { id, titleAr, titleEn, messageAr, messageEn, type, createdAt, isRead } = req.body;
-    await query(
-      `INSERT INTO notifications (id, title_ar, title_en, message_ar, message_en, type, created_at, is_read)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO NOTHING`,
-      [id, titleAr, titleEn, messageAr, messageEn, type, createdAt||new Date().toISOString(), isRead||false]
-    );
-    res.json(req.body);
-  } catch (e) { next(e); }
-});
+router.get('/prefs', handle(req => notifications.getPrefs(req.user.id)));
+router.put('/prefs', handle(req => notifications.savePrefs(req.user.id, req.body)));
 
-router.put('/:id', async (req, res, next) => {
-  try {
-    await query('UPDATE notifications SET is_read=$2, updated_at=NOW() WHERE id=$1', [req.params.id, req.body.isRead]);
-    res.json({ ...req.body, id: req.params.id });
-  } catch (e) { next(e); }
-});
+// Notifications are created by the server only. Older app versions may still have some in their offline queue:
+// accept them so the queue empties, without storing anything.
+router.post('/', handle(async req => req.body));
 
-router.delete('/', async (_req, res, next) => {
-  try {
-    await query('DELETE FROM notifications');
-    res.json({ ok: true });
-  } catch (e) { next(e); }
-});
+router.put('/read-all', handle(async req => {
+  await notifications.markAllRead(req.user.id);
+  return { ok: true };
+}));
+
+router.put('/:id', handle(async req => {
+  await notifications.markRead(req.user.id, req.params.id);
+  return { ok: true, id: req.params.id };
+}));
+
+router.delete('/', handle(async req => {
+  await notifications.clearFor(req.user.id);
+  return { ok: true };
+}));
 
 module.exports = router;

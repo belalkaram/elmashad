@@ -16,6 +16,8 @@ import { usePermissions } from '../security/usePermissions';
 import { moduleIcon } from './moduleIcons';
 import { Button, Input } from './ui/Atoms';
 import { Modal } from './ui/Modal';
+import { InstallCard } from './InstallCard';
+import { NotificationBell } from './NotificationBell';
 import { SyncQueueControl } from './SyncQueueControl';
 import { executeShiftClose } from '../core/shiftCloseFlow.mjs';
 
@@ -491,7 +493,7 @@ const Layout: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen bg-background text-textPrimary font-cairo overflow-hidden relative">
+    <div className="flex app-height bg-background text-textPrimary font-cairo overflow-hidden relative">
       <CommandMenu isOpen={isCommandOpen} onClose={() => setIsCommandOpen(false)} menuGroups={visibleMenuGroups} />
 
       {isSidebarOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden backdrop-blur-sm" onClick={() => setIsSidebarOpen(false)} />}
@@ -499,7 +501,7 @@ const Layout: React.FC = () => {
       {/* Sidebar */}
       <aside
         aria-hidden={!isSidebarOpen && window.innerWidth < 768}
-        className={`dark-chrome fixed inset-y-0 right-0 z-50 bg-surface border-l border-cardAccent flex flex-col shadow-2xl transition-all duration-300 md:static md:translate-x-0
+        className={`dark-chrome safe-area fixed inset-y-0 right-0 z-50 bg-surface border-l border-cardAccent flex flex-col shadow-2xl transition-all duration-300 md:static md:translate-x-0
           ${isSidebarOpen ? 'translate-x-0' : 'translate-x-full'}`}
         style={{ width: isCollapsed ? '5.25rem' : '16.5rem', minWidth: isCollapsed ? '5.25rem' : '16.5rem' }}
         role="navigation"
@@ -572,7 +574,7 @@ const Layout: React.FC = () => {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col h-screen overflow-hidden">
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         {/* Top Header */}
         <header className="h-16 flex items-center justify-between px-4 sm:px-6 bg-surface dark-chrome z-30 shrink-0 border-b border-cardAccent">
           <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -616,13 +618,14 @@ const Layout: React.FC = () => {
               <span>{language === 'ar' ? roleLabel.ar : roleLabel.en}</span>
             </div>
             <SyncQueueControl compact />
+            <NotificationBell />
             <button onClick={toggleTheme} className="h-10 w-10 flex items-center justify-center rounded-xl bg-background text-secondary hover:text-primary transition-colors border border-cardAccent shrink-0">
               {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
             </button>
             <button onClick={() => setLanguage(language === 'en' ? 'ar' : 'en')} className="h-10 min-w-[40px] px-2.5 flex items-center justify-center rounded-xl bg-background text-secondary hover:text-primary transition-colors border border-cardAccent shrink-0">
               <span className="text-xs font-black uppercase">{language === 'en' ? 'AR' : 'EN'}</span>
             </button>
-            <div className="h-10 flex items-center gap-2.5 bg-background px-3 rounded-xl border border-cardAccent shrink-0">
+            <div className="hidden h-10 sm:flex items-center gap-2.5 bg-background px-3 rounded-xl border border-cardAccent shrink-0">
               <div className="hidden sm:block text-right">
                 <p className="text-xs font-black text-textPrimary leading-tight">{user || 'Admin'}</p>
                 <p className="text-[10px] text-secondary font-bold leading-tight">{language === 'ar' ? roleLabel.ar : roleLabel.en}</p>
@@ -636,6 +639,7 @@ const Layout: React.FC = () => {
 
         {/* Page Content */}
         <main className="flex-1 overflow-x-auto md:overflow-x-hidden overflow-y-auto p-3 sm:p-4 md:p-6 custom-scrollbar">
+          {location.pathname !== '/settings/notifications' && <InstallCard dismissible />}
           <Outlet />
         </main>
       </div>

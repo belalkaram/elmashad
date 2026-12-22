@@ -186,6 +186,7 @@ export const MODULES = [
     pages: [
       { id: 'system-settings', path: '/settings/system', group: 'settings-group', labelAr: 'إعدادات النظام', labelEn: 'System Settings', icon: 'Settings', locked: true, adminOnly: true },
       { id: 'users', path: '/settings/users', group: 'settings-group', labelAr: 'إدارة المستخدمين', labelEn: 'Users', icon: 'ShieldCheck', locked: true, adminOnly: true },
+      { id: 'notifications', path: '/settings/notifications', group: 'settings-group', labelAr: 'الإشعارات', labelEn: 'Notifications', icon: 'Bell', cashier: true, locked: true },
       { id: 'audit', path: '/settings/audit', group: 'settings-group', labelAr: 'سجل المراقبة', labelEn: 'Audit Logs', icon: 'Activity' },
     ],
   },
@@ -210,7 +211,7 @@ export const PRESETS = [
 export const ICON_NAMES = [
   'LayoutDashboard', 'ShoppingCart', 'History', 'BarChart', 'LayoutGrid', 'QrCode', 'ChefHat', 'Package', 'UtensilsCrossed',
   'Users', 'Truck', 'Receipt', 'ShoppingBag', 'Boxes', 'AlertTriangle', 'Warehouse', 'Gamepad2', 'CircleDot', 'Wallet',
-  'UserCog', 'Settings', 'ShieldCheck', 'Activity', 'Coffee', 'Star', 'Tag', 'Gift',
+  'UserCog', 'Settings', 'ShieldCheck', 'Activity', 'Coffee', 'Star', 'Tag', 'Gift', 'Bell',
 ];
 
 export const STORE_STATUSES = ['active', 'trial', 'suspended'];

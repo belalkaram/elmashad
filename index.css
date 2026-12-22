@@ -98,7 +98,7 @@ h3,
 
 /* Touch-friendly minimum target size on touch / narrow devices */
 @media (pointer: coarse), (max-width: 768px) {
-  button,
+  button:not([role="checkbox"]),
   [role="button"] {
     min-height: 40px;
   }
@@ -115,6 +115,73 @@ option {
 /* Numbers should use tabular figures for alignment */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* ===== MOBILE GESTURES ===== */
+/* App-like touch: panning only. No double-tap zoom, no accidental pinch while scrolling (iOS ignores user-scalable=no). */
+html {
+  touch-action: pan-x pan-y;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* No pull-to-refresh / rubber-band: a stray swipe must not reload an open order. */
+html,
+body {
+  overscroll-behavior: none;
+}
+
+/* Full-screen shells follow the visible height, so the browser bar never covers the bottom of the page. */
+.app-height {
+  height: 100vh;
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* Installed app: keep fixed panels clear of the notch and the home indicator. */
+.safe-area {
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+@media (min-width: 768px) {
+  .app-height .safe-area { padding-block: 0; } /* inside the padded shell there */
+}
+
+/* Scrolling to the end of a dialog must not start scrolling the page behind it. */
+.fixed .overflow-y-auto,
+.fixed .overflow-auto {
+  overscroll-behavior: contain;
+}
+
+button,
+a,
+label,
+[role="button"] {
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (pointer: coarse) {
+  /* Long-pressing a control must not select its text or open the iOS callout. */
+  button,
+  [role="button"] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /* iOS zooms into any focused field smaller than 16px. Fields that are already larger keep their size. */
+  input:not([type="checkbox"], [type="radio"], [type="range"], [class*="text-xl"], [class*="text-2xl"], [class*="text-3xl"], [class*="text-4xl"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Actions revealed on hover would be invisible (but still tappable) on touch screens. */
+@media (hover: none), (pointer: coarse) {
+  [class*="group-hover:opacity-100"] {
+    opacity: 1;
+  }
 }
 
 /* ===== PRINT STYLES ===== */

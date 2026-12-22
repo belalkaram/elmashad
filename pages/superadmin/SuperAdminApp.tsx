@@ -60,7 +60,7 @@ const SuperAdminApp: React.FC = () => {
   const sideBtn = 'flex items-center gap-2.5 px-3 py-2.5 rounded-xl font-bold text-sm text-secondary hover:text-textPrimary hover:bg-cardAccent w-full';
 
   return (
-    <div dir={dir} className="h-screen bg-background text-textPrimary font-cairo flex flex-col md:flex-row overflow-hidden">
+    <div dir={dir} className="app-height bg-background text-textPrimary font-cairo flex flex-col md:flex-row overflow-hidden">
       <header className="md:hidden flex items-center justify-between px-4 py-3 bg-surface border-b border-cardAccent">
         <p className="font-black text-primary">{t('إدارة النظام', 'System admin')}</p>
         <button className={btn} aria-label={t('القائمة', 'Menu')} onClick={() => setMenuOpen(true)}><MenuIcon size={18} /></button>

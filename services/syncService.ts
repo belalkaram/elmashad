@@ -334,8 +334,9 @@ async function executeQueueItem(item: SyncQueueItem): Promise<void> {
       delete: (d) => api.tables.remove((d as { id: string }).id),
     },
     notifications: {
-      create: (d) => api.notifications.create(d as Parameters<typeof api.notifications.create>[0]),
-      update: (d) => api.notifications.update(d as Parameters<typeof api.notifications.update>[0]),
+      // The server creates notifications now; this only empties what an older version left in the queue.
+      create: async () => {},
+      update: async () => {},
     },
     gamingDevices: {
       create: (d) => api.gaming.createDevice(d as Parameters<typeof api.gaming.createDevice>[0]),

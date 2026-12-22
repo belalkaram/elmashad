@@ -204,7 +204,7 @@ const AuditLogs: React.FC = () => {
             تتبع فوري وموثق لعمليات الدخول، البيع، الإلغاء، المخزون، والصلاحيات لجميع المديرين والموظفين
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             className="px-4 py-2.5 bg-surface border border-cardAccent rounded-xl text-sm font-bold text-textPrimary outline-none w-60"
             placeholder="بحث بالمستخدم أو الحركة..."

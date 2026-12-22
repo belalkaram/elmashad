@@ -14,6 +14,7 @@ import { useToastStore } from '../store/toastStore';
 import { useCartCalculation } from '../features/pos/hooks/useCartCalculation';
 import { Button, Input } from '../components/ui/Atoms';
 import { Modal } from '../components/ui/Modal';
+import { NotificationBell } from '../components/NotificationBell';
 import { SyncQueueControl } from '../components/SyncQueueControl';
 import { CartItem, MenuItem, Order, ProductVariant, ProductAddon, Table } from '../types';
 import { ReceiptTemplate } from '../components/ReceiptTemplate';
@@ -848,6 +849,7 @@ const POS: React.FC = () => {
           <button className="pos-pill" aria-label={ar ? 'التبديل للإنجليزية' : 'Switch to Arabic'} onClick={() => setLanguage(ar ? 'en' : 'ar')}><Globe size={16} /> {ar ? 'EN' : 'AR'}</button>
           <button className="pos-pill" aria-label={ar ? 'تغيير المظهر' : 'Toggle theme'} onClick={toggleTheme}>{theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
           <SyncQueueControl />
+          <NotificationBell className="pos-pill" />
           {(qrOn || qrCount > 0) && (
             <button className={`pos-pill ${pendingOrders.length > 0 ? 'is-on' : ''}`} aria-label={ar ? 'طلبات QR' : 'QR orders'} title={ar ? 'طلبات QR' : 'QR orders'} onClick={() => setShowCustomerOrdersModal(true)}>
               <Smartphone size={18} /> <span className="pos-label">{ar ? 'طلبات QR' : 'QR orders'}</span>

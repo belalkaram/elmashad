@@ -17,7 +17,8 @@ const {
   expireCustomerPointsIfNeeded,
 } = require('../lib/loyaltyService');
 const { evaluateLoyalty } = require('../../core/loyalty/engine.mjs');
-const { lockInventoryItems, applyStockDelta, roundQty4 } = require('../lib/stock');
+const { lockInventoryItems, applyStockDelta, stockAlerts, roundQty4 } = require('../lib/stock');
+const { notify, money, moneyEn, payment, stockLowEvent } = require('../lib/notify');
 const { hasTab, tabSignature, tabLines, removeBilledLinesFromTab } = require('../../core/tableTabs.mjs');
 const { calcGamingSessionCharge } = require('../../core/salePayload.mjs');
 const { businessDate } = require('../../core/businessDate.mjs');
@@ -96,6 +97,7 @@ router.post('/', async (req, res, next) => {
       throw new HttpError(422, 'VALIDATION', 'تاريخ الفاتورة غير صالح', { createdAt: 'تاريخ غير صالح' });
     }
     const isOfflineLate = (Date.now() - createdAtMs) > 120_000;
+    const events = [];
 
     const result = await withTransaction(async tx => {
       return withIdempotency(tx, { id: `sale:${id}`, kind: 'sales.create', payload: d }, async () => {
@@ -548,6 +550,7 @@ router.post('/', async (req, res, next) => {
               stockWarnings.push({ inventoryItemId: invId, warehouseId: salesWarehouseId, newQty: res.newQty });
             }
           }
+          events.push(stockLowEvent(id, stockAlerts(invMap)));
         }
 
         // Update table state inside the same transaction
@@ -679,19 +682,34 @@ router.post('/', async (req, res, next) => {
             overrides: offlinePriceOverrides,
           });
           const driftText = `فاتورة ${orderNumber} بتغيير سعر أوفلاين (${offlinePriceOverrides.map(o => `${o.shownPrice} بدلاً من ${o.serverPrice}`).join('، ')})`;
-          await tx.query(
-            `INSERT INTO notifications (id, title_ar, title_en, message_ar, message_en, type, created_at, is_read)
-             VALUES ($1,$2,$3,$4,$5,'warning',$6,false)
-             ON CONFLICT (id) DO NOTHING`,
-            [
-              `notif-price-${id}`,
-              'تنبيه فرق سعر أوفلاين',
-              'Offline Price Drift Alert',
-              driftText,
-              driftText,
-              new Date().toISOString(),
-            ]
-          );
+          events.push({
+            kind: 'price_drift', ref: id, type: 'warning',
+            titleAr: 'تنبيه فرق سعر أوفلاين', titleEn: 'Offline price difference',
+            messageAr: driftText,
+            messageEn: `Invoice ${orderNumber}: ${offlinePriceOverrides.map(o => `${o.shownPrice} instead of ${o.serverPrice}`).join(', ')}`,
+          });
+        }
+        const [payAr, payEn] = payment(paymentMethod);
+        const by = req.user.name || req.user.username;
+        events.push({
+          kind: 'sale_new', ref: id, type: 'success',
+          titleAr: `فاتورة جديدة: ${money(total)}`, titleEn: `New sale: ${moneyEn(total)}`,
+          messageAr: `رقم ${orderNumber} (${payAr}) بواسطة ${by}`, messageEn: `No. ${orderNumber} (${payEn}) by ${by}`,
+        });
+        if (paymentMethod === 'credit') {
+          events.push({
+            kind: 'sale_credit', ref: id, type: 'info',
+            titleAr: `بيع آجل: ${money(total)}`, titleEn: `Credit sale: ${moneyEn(total)}`,
+            messageAr: `${customerRow.name}، فاتورة ${orderNumber}`, messageEn: `${customerRow.name}, invoice ${orderNumber}`,
+          });
+        }
+        if (exceedsCashierDiscountLimit(subtotal, discount)) {
+          events.push({
+            kind: 'sale_discount', ref: id, type: 'warning',
+            titleAr: `خصم كبير: ${money(discount)}`, titleEn: `Large discount: ${moneyEn(discount)}`,
+            messageAr: `فاتورة ${orderNumber} من إجمالي ${money(subtotal)} بواسطة ${by}${discountReason ? `. السبب: ${discountReason}` : ''}`,
+            messageEn: `Invoice ${orderNumber}, out of ${moneyEn(subtotal)}, by ${by}${discountReason ? `. Reason: ${discountReason}` : ''}`,
+          });
         }
         await writeAudit(tx, req.user, 'sale.create', 'order', id, {
           orderNumber,
@@ -740,6 +758,7 @@ router.post('/', async (req, res, next) => {
       });
     });
 
+    await notify(req, events);
     res.status(result.status).json(result.body);
   } catch (err) {
     next(err);
@@ -753,6 +772,7 @@ router.post('/:id/void', async (req, res, next) => {
     const d = req.body || {};
     const reason = requireString(d.reason, 'reason');
     const restock = Boolean(d.restock);
+    const events = [];
 
     const result = await withTransaction(async tx => {
       const { rows: orderRows } = await tx.query('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [orderId]);
@@ -919,6 +939,14 @@ router.post('/:id/void', async (req, res, next) => {
           }
         }
 
+        const by = req.user.name || req.user.username;
+        const number = order.order_number || orderId;
+        events.push({
+          kind: 'sale_void', ref: orderId, type: 'error',
+          titleAr: `إلغاء فاتورة: ${money(total)}`, titleEn: `Sale voided: ${moneyEn(total)}`,
+          messageAr: `فاتورة ${number} بواسطة ${by}. السبب: ${reason}`, messageEn: `Invoice ${number} by ${by}. Reason: ${reason}`,
+        });
+
         await writeAudit(tx, req.user, 'sale.void', 'order', orderId, { reason, restock, total, paymentMethod: pm }, { reason });
 
         return {
@@ -932,6 +960,7 @@ router.post('/:id/void', async (req, res, next) => {
       });
     });
 
+    await notify(req, events);
     res.status(result.status).json(result.body);
   } catch (err) {
     next(err);
@@ -947,6 +976,7 @@ router.post('/:id/payment-method', async (req, res, next) => {
     const newCustomerId = newMethod === 'credit'
       ? requireString(d.customerId, 'customerId')
       : optionalString(d.customerId, 'customerId', { max: 100 });
+    const events = [];
 
     const updated = await withTransaction(async tx => {
       const { rows: orderRows } = await tx.query('SELECT * FROM orders WHERE id=$1 FOR UPDATE', [orderId]);
@@ -1045,8 +1075,17 @@ router.post('/:id/payment-method', async (req, res, next) => {
         customerId: newMethod === 'credit' ? newCustomerId : null,
       });
 
+      const number = order.order_number || orderId;
+      events.push({
+        kind: 'sale_payment', ref: `${orderId}-${uid}`, type: 'info',
+        titleAr: 'تغيير طريقة الدفع', titleEn: 'Payment method changed',
+        messageAr: `فاتورة ${number} (${money(total)}): من ${payment(oldMethod)[0]} إلى ${payment(newMethod)[0]}`,
+        messageEn: `Invoice ${number} (${moneyEn(total)}): ${payment(oldMethod)[1]} to ${payment(newMethod)[1]}`,
+      });
+
       return { id: orderId, paymentMethod: newMethod, customerId: newMethod === 'credit' ? newCustomerId : null };
     });
+    await notify(req, events);
 
     res.json({ ok: true, ...updated });
   } catch (err) {

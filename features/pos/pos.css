@@ -5,7 +5,8 @@
   gap: 12px;
   height: 100vh;
   height: 100dvh;
-  padding: 12px;
+  --pos-gap: 12px;
+  padding: max(var(--pos-gap), env(safe-area-inset-top)) max(var(--pos-gap), env(safe-area-inset-right)) max(var(--pos-gap), env(safe-area-inset-bottom)) max(var(--pos-gap), env(safe-area-inset-left));
   overflow: hidden;
   user-select: none;
   color: var(--color-text-primary);
@@ -130,7 +131,7 @@
 
 /* narrow screens: one view at a time */
 @media (max-width: 1023px) {
-  .pos-screen { flex-direction: column; gap: 8px; padding: 8px; }
+  .pos-screen { flex-direction: column; gap: 8px; --pos-gap: 8px; }
   .pos-rail { flex-direction: row; width: auto; padding: 8px 12px; overflow-x: auto; overflow-y: hidden; }
   .pos-cat { width: 78px; height: 64px; }
   .pos-order { width: auto; flex: 1; }

@@ -4,6 +4,7 @@ const { query, withTransaction } = require('../db');
 const { HttpError } = require('../lib/authCore');
 const { toPiasters, fromPiasters, mulMoney, roundMoney } = require('../lib/money');
 const { requireArray, requirePositiveNumber, optionalString } = require('../lib/validate');
+const { notify, money, moneyEn } = require('../lib/notify');
 
 const rateBuckets = new Map();
 const ipBuckets = new Map();
@@ -237,6 +238,12 @@ router.post('/orders', async (req, res, next) => {
       return toPublicOrder(rows[0]);
     });
 
+    await notify(req, [{
+      kind: 'qr_order', ref: created.id, type: 'info',
+      titleAr: tableNumber ? `طلب QR جديد: ${tableNumber}` : 'طلب QR جديد', titleEn: tableNumber ? `New QR order: ${tableNumber}` : 'New QR order',
+      messageAr: `${customerName}، ${created.items.length} صنف بإجمالي ${money(created.total)}`,
+      messageEn: `${customerName}, ${created.items.length} items, ${moneyEn(created.total)}`,
+    }]);
     res.status(201).json(created);
   } catch (err) {
     next(err);
