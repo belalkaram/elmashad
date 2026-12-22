@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const { query } = require('../db');
 const { can } = require('../../core/permissions.mjs');
+const { listFor } = require('../lib/notify');
 
 // GET /api/sync/pull?since=ISO_TIMESTAMP
 // Returns all records updated after the given timestamp
@@ -45,7 +46,7 @@ router.get('/pull', async (req, res, next) => {
         ? query('SELECT * FROM shifts WHERE updated_at > $1 AND user_id=$2', [since, req.user.id])
         : query('SELECT * FROM shifts WHERE updated_at > $1', [since]),
       query('SELECT * FROM tables WHERE updated_at > $1', [since]),
-      query('SELECT * FROM notifications WHERE updated_at > $1', [since]),
+      listFor(req.user),
       query('SELECT * FROM gaming_devices WHERE updated_at > $1', [since]),
       query('SELECT * FROM gaming_sessions WHERE updated_at > $1', [since]),
     ]);
@@ -151,10 +152,7 @@ router.get('/pull', async (req, res, next) => {
         color: r.color || null,
         tab: r.tab ?? null,
       })),
-      notifications: notifications.rows.map(r => ({
-        id: r.id, titleAr: r.title_ar, titleEn: r.title_en, messageAr: r.message_ar, messageEn: r.message_en,
-        type: r.type, createdAt: r.created_at, isRead: r.is_read
-      })),
+      notifications,
       gamingDevices: gamingDevices.rows.map(r => ({ id: r.id, name: r.name, type: r.type, hourlyRate: parseFloat(r.hourly_rate), status: r.status })),
       gamingSessions: gamingSessions.rows.map(r => ({
         id: r.id, deviceId: r.device_id, deviceName: r.device_name, deviceType: r.device_type,

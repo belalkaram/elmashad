@@ -1,4 +1,6 @@
 import { SelectField } from '../components/ui/filters/SelectField';
+import { useBulkSelection } from '../components/ui/bulk/useBulkSelection';
+import { BulkBar, BulkAction, RowCheckbox } from '../components/ui/bulk/BulkBar';
 import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
 import { notify } from '../store/toastStore';
 
@@ -68,6 +70,11 @@ const Customers: React.FC = () => {
         const matchesTo = !dateTo || (!!customerDate && customerDate <= dateTo);
         return matchesSearch && matchesFrom && matchesTo;
     });
+
+    const bulk = useBulkSelection(filteredCustomers);
+    const bulkActions: BulkAction[] = [
+        { value: 'delete', label: 'حذف المحدد', danger: true, run: (id) => deleteCustomer(id) },
+    ];
 
     const exportCustomersExcel = () => {
         const rows = filteredCustomers.map((c) => ({
@@ -150,12 +157,12 @@ const Customers: React.FC = () => {
 
     return (
         <div className="space-y-8 pb-12 font-cairo">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap justify-between items-center gap-4">
                 <div>
                     <h2 className="text-3xl font-black text-textPrimary">{t('customers')}</h2>
                     <p className="text-secondary text-xs mt-1 font-bold">إدارة قاعدة العملاء وتتبع المديونيات</p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                     <button onClick={exportCustomersExcel} className="flex items-center gap-2 bg-surface text-secondary border border-cardAccent px-4 py-3 rounded-2xl hover:text-accentGreen transition-all font-black text-sm">
                         <FileDown size={16} className="text-accentGreen" /> تصدير إكسيل
                     </button>
@@ -199,11 +206,25 @@ const Customers: React.FC = () => {
                 />
             </div>
 
+            <BulkBar
+                itemLabel="عميل"
+                total={filteredCustomers.length}
+                selectedCount={bulk.selectedCount}
+                allSelected={bulk.allSelected}
+                selectedIds={bulk.selectedIds}
+                onToggleAll={bulk.toggleAll}
+                onClear={bulk.clear}
+                actions={bulkActions}
+            />
+
             {/* Grid View */}
             {viewMode === 'grid' && (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
                     {filteredCustomers.map(c => (
-                        <div key={c.id} className="bg-surface p-8 rounded-[32px] border border-cardAccent hover:border-primary/40 transition-all group relative overflow-hidden">
+                        <div key={c.id} className={`bg-surface p-8 rounded-[32px] border transition-all group relative overflow-hidden ${bulk.isSelected(c.id) ? 'border-primary ring-2 ring-primary/40' : 'border-cardAccent hover:border-primary/40'}`}>
+                            <div className="absolute top-4 left-4 z-20">
+                                <RowCheckbox checked={bulk.isSelected(c.id)} onToggle={() => bulk.toggle(c.id)} label={`تحديد ${c.name}`} />
+                            </div>
                             <div className="flex items-start justify-between relative z-10 mb-6">
                                 <div className="flex items-center gap-4">
                                     <div className="w-16 h-16 rounded-[22px] bg-background flex items-center justify-center font-black text-2xl text-primary border border-cardAccent">
@@ -214,7 +235,7 @@ const Customers: React.FC = () => {
                                         <p className="text-xs text-secondary font-bold flex items-center gap-1"><Phone size={12} /> {c.phone || '-'}</p>
                                     </div>
                                 </div>
-                                <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <div className="flex gap-1 ml-4 opacity-0 group-hover:opacity-100 transition-opacity">
                                     {loyaltyOn && (
                                         <button onClick={() => void handleOpenPoints(c)} title="كشف النقاط" aria-label="كشف النقاط" className="p-2.5 bg-background border border-cardAccent text-primary rounded-xl hover:bg-primary hover:text-white transition-all"><Gift size={16} /></button>
                                     )}
@@ -255,6 +276,7 @@ const Customers: React.FC = () => {
                     <table className="w-full">
                         <thead>
                             <tr className="border-b border-cardAccent bg-background/50">
+                                <th className="w-12 p-5"><RowCheckbox checked={bulk.allSelected} onToggle={bulk.toggleAll} label="تحديد الكل" /></th>
                                 <th className="text-right p-5 text-[10px] font-black text-secondary uppercase tracking-widest">العميل</th>
                                 <th className="text-right p-5 text-[10px] font-black text-secondary uppercase tracking-widest">الهاتف</th>
                                 <th className="text-right p-5 text-[10px] font-black text-secondary uppercase tracking-widest">العنوان</th>
@@ -264,7 +286,8 @@ const Customers: React.FC = () => {
                         </thead>
                         <tbody>
                             {filteredCustomers.map(c => (
-                                <tr key={c.id} className="border-b border-cardAccent/50 hover:bg-background/30 transition-colors">
+                                <tr key={c.id} className={`border-b border-cardAccent/50 hover:bg-background/30 transition-colors ${bulk.isSelected(c.id) ? 'bg-primary/5' : ''}`}>
+                                    <td className="w-12 p-5"><RowCheckbox checked={bulk.isSelected(c.id)} onToggle={() => bulk.toggle(c.id)} label={`تحديد ${c.name}`} /></td>
                                     <td className="p-5">
                                         <div className="flex items-center gap-4">
                                             <div className="w-12 h-12 rounded-xl bg-background flex items-center justify-center font-black text-lg text-primary border border-cardAccent">

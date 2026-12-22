@@ -7,7 +7,8 @@ const { requireString, optionalString, requireArray, requirePositiveNumber, requ
 const { withIdempotency } = require('../lib/idempotency');
 const { writeAudit } = require('../lib/userAuth');
 const { ensureD4Schema } = require('../lib/d4Schema');
-const { lockInventoryItems, applyStockDelta, totalWarehouseQty, recomputeWeightedCost, roundQty4 } = require('../lib/stock');
+const { notify, money, moneyEn, payment, stockLowEvent } = require('../lib/notify');
+const { lockInventoryItems, applyStockDelta, stockAlerts, totalWarehouseQty, recomputeWeightedCost, roundQty4 } = require('../lib/stock');
 
 const parseJson = (v, fallback) => {
   if (v == null) return fallback;
@@ -56,6 +57,7 @@ router.post('/', async (req, res, next) => {
     const rawItems = requireArray(d.items, 'items', { min: 1 });
     const dateStr = (optionalString(d.date, 'date', { max: 40 }) || new Date().toISOString()).slice(0, 10);
     const notes = optionalString(d.notes, 'notes', { max: 400 }) || null;
+    const events = [];
 
     const result = await withTransaction(async tx => {
       return withIdempotency(tx, { id: `purchase:${id}`, kind: 'purchases.create', payload: d }, async () => {
@@ -144,6 +146,14 @@ router.post('/', async (req, res, next) => {
           paymentMethod,
         });
 
+        const [payAr, payEn] = payment(paymentMethod);
+        events.push({
+          kind: 'purchase_new', ref: id, type: 'info',
+          titleAr: `فاتورة شراء: ${money(totalAmount)}`, titleEn: `Purchase: ${moneyEn(totalAmount)}`,
+          messageAr: `رقم ${invoiceNumber} (${payAr})${supplierRow ? ` من ${supplierRow.name}` : ''}`,
+          messageEn: `No. ${invoiceNumber} (${payEn})${supplierRow ? ` from ${supplierRow.name}` : ''}`,
+        });
+
         return {
           id,
           supplierId: supplierId || null,
@@ -161,6 +171,7 @@ router.post('/', async (req, res, next) => {
       });
     });
 
+    await notify(req, events);
     res.status(result.status).json(result.body);
   } catch (e) { next(e); }
 });
@@ -170,6 +181,7 @@ router.post('/:id/void', async (req, res, next) => {
     await ensureD4Schema();
     const purchaseId = req.params.id;
     const reason = requireString(req.body?.reason, 'reason');
+    const events = [];
 
     const result = await withTransaction(async tx => {
       const { rows } = await tx.query('SELECT * FROM purchases WHERE id=$1 FOR UPDATE', [purchaseId]);
@@ -217,6 +229,7 @@ router.post('/:id/void', async (req, res, next) => {
               dateStr,
             });
           }
+          events.push(stockLowEvent(`pv-${purchaseId}`, stockAlerts(invMap)));
         }
 
         if (pm === 'credit' && pur.supplier_id) {
@@ -248,11 +261,17 @@ router.post('/:id/void', async (req, res, next) => {
           );
         }
 
+        events.push({
+          kind: 'purchase_void', ref: purchaseId, type: 'warning',
+          titleAr: `إلغاء فاتورة شراء: ${money(total)}`, titleEn: `Purchase voided: ${moneyEn(total)}`,
+          messageAr: `رقم ${pur.invoice_number || purchaseId}. السبب: ${reason}`, messageEn: `No. ${pur.invoice_number || purchaseId}. Reason: ${reason}`,
+        });
         await writeAudit(tx, req.user, 'purchase.void', 'purchase', purchaseId, { reason, total, paymentMethod: pm }, { reason });
         return { ok: true, id: purchaseId, status: 'voided', voidReason: reason, voidedAt: now };
       });
     });
 
+    await notify(req, events);
     res.status(result.status).json(result.body);
   } catch (e) { next(e); }
 });

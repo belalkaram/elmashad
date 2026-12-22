@@ -7,6 +7,7 @@ const PUBLIC_PATHS = [
   { method: 'GET', path: '/features' },
   { method: 'POST', path: '/auth/login' },
   { method: 'POST', path: '/auth/logout' },
+  { method: 'POST', path: '/push/ack' }, // carries its own one-off token
 ];
 
 function isPublicApiRequest(req) {
@@ -47,7 +48,8 @@ const CASHIER_ALLOWLIST = [
   { methods: ['POST', 'PUT'], pattern: /^\/gaming\/sessions(\/|$)/ },
   { methods: ['POST'], pattern: /^\/devices\/register$/ },
   { methods: ['POST', 'PUT'], pattern: /^\/customer-orders(\/|$)/ },
-  { methods: ['POST', 'PUT'], pattern: /^\/notifications(\/|$)/ },
+  { methods: ['POST', 'PUT', 'DELETE'], pattern: /^\/notifications(\/|$)/ },
+  { methods: ['GET', 'POST', 'DELETE'], pattern: /^\/push\/(?!team$)/ },
   { methods: ['PUT'], pattern: /^\/orders\/[^/]+\/kitchen-status$/ },
 ];
 
@@ -78,6 +80,8 @@ function isRouteAllowedForPermissions(perms, method, path) {
   if (/^\/devices\/register$/.test(p) && m === 'POST') return true;
   if (/^\/devices(\/|$)/.test(p) && m === 'GET') return true;
   if (/^\/notifications(\/|$)/.test(p) && ['GET', 'POST', 'PUT', 'DELETE'].includes(m)) return true;
+  if (/^\/push\/team$/.test(p)) return can(perms, 'users', 'view');
+  if (/^\/push\//.test(p)) return true; // every user manages their own devices
   if (/^\/settings(\/|$)/.test(p) && m === 'GET') return true;
 
   if (/^\/roles(\/|$)/.test(p)) {

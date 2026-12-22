@@ -1,3 +1,5 @@
+import { useBulkSelection } from '../components/ui/bulk/useBulkSelection';
+import { BulkBar, BulkAction, RowCheckbox } from '../components/ui/bulk/BulkBar';
 
 import React, { useState } from 'react';
 import { useData } from '../context/DataContext';
@@ -39,6 +41,11 @@ const Warehouses: React.FC = () => {
     setShowModal(false);
   };
 
+  const bulk = useBulkSelection(warehouses);
+  const bulkActions: BulkAction[] = [
+    { value: 'delete', label: 'حذف المحدد', danger: true, run: (id) => deleteWarehouse(id) },
+  ];
+
   return (
     <div className="space-y-8 pb-12 font-cairo">
       <div className="flex justify-between items-center">
@@ -53,9 +60,12 @@ const Warehouses: React.FC = () => {
         )}
       </div>
 
+      <BulkBar itemLabel="مخزن" total={warehouses.length} selectedCount={bulk.selectedCount} allSelected={bulk.allSelected} selectedIds={bulk.selectedIds} onToggleAll={bulk.toggleAll} onClear={bulk.clear} actions={bulkActions} />
+
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {warehouses.map(w => (
-          <div key={w.id} className="bg-surface p-8 rounded-[32px] border border-cardAccent hover:border-primary/40 transition-all group flex flex-col justify-between">
+          <div key={w.id} className={`bg-surface p-8 rounded-[32px] border transition-all group flex flex-col justify-between relative ${bulk.isSelected(w.id) ? 'border-primary ring-2 ring-primary/40' : 'border-cardAccent hover:border-primary/40'}`}>
+            <div className="absolute top-4 left-4 z-20"><RowCheckbox checked={bulk.isSelected(w.id)} onToggle={() => bulk.toggle(w.id)} label={`تحديد ${w.name}`} /></div>
             <div>
               <div className="flex items-center gap-4 mb-6">
                 <div className="w-14 h-14 rounded-2xl bg-background flex items-center justify-center text-primary border border-cardAccent shadow-inner">

@@ -63,6 +63,7 @@ import StockMovement from './pages/Inventory/StockMovement';
 import StockShortage from './pages/Inventory/StockShortage';
 import Settings from './pages/Settings';
 import SystemSettings from './pages/Settings/SystemSettings';
+import NotificationSettings from './pages/Settings/NotificationSettings';
 import UserManagement from './pages/Settings/UserManagement';
 import Shifts from './pages/Shifts';
 import Reports from './pages/Reports';
@@ -105,6 +106,7 @@ const SCREENS: Record<string, React.ComponentType> = {
   employees: Employees,
   'system-settings': SystemSettings,
   users: UserManagement,
+  notifications: NotificationSettings,
   audit: AuditLogs,
 };
 

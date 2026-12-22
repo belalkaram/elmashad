@@ -57,6 +57,7 @@ app.use('/api/loans', require('./routes/loans'));
 app.use('/api/shifts', require('./routes/shifts'));
 app.use('/api/settings', require('./routes/settings'));
 app.use('/api/notifications', require('./routes/notifications'));
+app.use('/api/push', require('./routes/push'));
 app.use('/api/tables', require('./routes/tables'));
 app.use('/api/gaming', require('./routes/gaming'));
 app.use('/api/devices', require('./routes/devices'));

@@ -1,3 +1,5 @@
+import { useBulkSelection } from '../components/ui/bulk/useBulkSelection';
+import { BulkBar, BulkAction, RowCheckbox } from '../components/ui/bulk/BulkBar';
 import { SelectField } from '../components/ui/filters/SelectField';
 
 import React, { useState, useMemo } from 'react';
@@ -69,6 +71,11 @@ const Inventory: React.FC = () => {
 
     const getTotalQuantity = (item: InventoryItem) => Object.values(item.warehouseQuantities).reduce((a, b) => a + b, 0);
 
+    const bulk = useBulkSelection(filteredInventory);
+    const bulkActions: BulkAction[] = [
+        { value: 'delete', label: 'حذف المحدد', danger: true, run: (id) => deleteInventoryItem(id) },
+    ];
+
     return (
         <div className="space-y-8 font-cairo">
             <div className="flex flex-col md:flex-row justify-between items-center gap-4">
@@ -137,6 +144,8 @@ const Inventory: React.FC = () => {
                 </div>
             </div>
 
+            <BulkBar itemLabel="مادة" total={filteredInventory.length} selectedCount={bulk.selectedCount} allSelected={bulk.allSelected} selectedIds={bulk.selectedIds} onToggleAll={bulk.toggleAll} onClear={bulk.clear} actions={bulkActions} />
+
             <div className="bg-surface rounded-[40px] border border-cardAccent overflow-hidden shadow-2xl">
                 {filteredInventory.length === 0 ? (
                     <EmptyState icon={Archive} title="لا توجد مواد خام" description="ابدأ بإضافة أول مادة خام لتتبع مخزونك بدقة" actionLabel="إضافة الآن" onAction={handleOpenAdd} />
@@ -145,6 +154,7 @@ const Inventory: React.FC = () => {
                         <table className="w-full text-sm text-right">
                             <thead className="text-[10px] text-secondary uppercase bg-background/50 border-b border-cardAccent">
                                 <tr>
+                                    <th className="w-14 px-6 py-6"><RowCheckbox checked={bulk.allSelected} onToggle={bulk.toggleAll} label="تحديد الكل" /></th>
                                     <th className="px-8 py-6 font-black">اسم المادة</th>
                                     <th className="px-8 py-6 font-black text-center">{warehouseFilter === 'all' ? 'الكمية الإجمالية' : 'الكمية في المخزن'}</th>
                                     <th className="px-8 py-6 font-black">حد التنبيه</th>
@@ -159,7 +169,8 @@ const Inventory: React.FC = () => {
                                         : Number(item.warehouseQuantities?.[warehouseFilter] ?? 0);
                                     const isCritical = totalQty <= item.minLevel;
                                     return (
-                                        <tr key={item.id} className="hover:bg-background/40 transition-colors">
+                                        <tr key={item.id} className={`hover:bg-background/40 transition-colors ${bulk.isSelected(item.id) ? 'bg-primary/5' : ''}`}>
+                                            <td className="w-14 px-6 py-6"><RowCheckbox checked={bulk.isSelected(item.id)} onToggle={() => bulk.toggle(item.id)} label={`تحديد ${item.nameAr}`} /></td>
                                             <td className="px-8 py-6">
                                                 <div className="flex items-center gap-4">
                                                     <div className={`w-1.5 h-10 rounded-full ${isCritical ? 'bg-red-500 shadow-[0_0_15px_rgba(239,68,68,0.4)]' : 'bg-accentGreen'}`} />

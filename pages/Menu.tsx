@@ -14,6 +14,8 @@ import {
 import { useToastStore } from '../store/toastStore';
 import { validateVariantPrices } from '../features/pos/pricing.mjs';
 import * as XLSX from 'xlsx';
+import { useBulkSelection } from '../components/ui/bulk/useBulkSelection';
+import { BulkBar, BulkAction, RowCheckbox } from '../components/ui/bulk/BulkBar';
 
 const Menu: React.FC = () => {
     const { menuItems, addMenuItem, updateMenuItem, deleteMenuItem, categories, addCategory, settings, inventory } = useData();
@@ -212,6 +214,11 @@ const Menu: React.FC = () => {
         reader.readAsArrayBuffer(file);
     };
 
+    const bulk = useBulkSelection(menuItems);
+    const bulkActions: BulkAction[] = [
+        { value: 'delete', label: 'حذف المحدد', danger: true, run: (id) => deleteMenuItem(id) },
+    ];
+
     return (
         <div className="space-y-8 pb-12 font-cairo">
             <div className="flex flex-col md:flex-row justify-between items-center gap-4">
@@ -219,7 +226,7 @@ const Menu: React.FC = () => {
                     <h2 className="text-3xl font-black text-textPrimary">{language === 'ar' ? 'إدارة المنيو' : 'Menu Management'}</h2>
                     <p className="text-secondary text-xs mt-1 font-bold">تحكم في الأصناف، الأحجام، والإضافات</p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                     {/* View Mode Toggle */}
                     <div className="flex bg-surface rounded-xl border border-cardAccent p-1">
                         <button
@@ -250,18 +257,32 @@ const Menu: React.FC = () => {
                 </div>
             </div>
 
+            <BulkBar
+                itemLabel="صنف"
+                total={menuItems.length}
+                selectedCount={bulk.selectedCount}
+                allSelected={bulk.allSelected}
+                selectedIds={bulk.selectedIds}
+                onToggleAll={bulk.toggleAll}
+                onClear={bulk.clear}
+                actions={bulkActions}
+            />
+
             {/* Grid View */}
             {viewMode === 'grid' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
                     {menuItems.map((item) => {
                         const category = categories.find(c => c.id === item.categoryId);
                         return (
-                            <div key={item.id} className="bg-surface rounded-[32px] border border-cardAccent p-6 hover:border-primary/50 transition-all group relative overflow-hidden shadow-sm">
+                            <div key={item.id} className={`bg-surface rounded-[32px] border p-6 transition-all group relative overflow-hidden shadow-sm ${bulk.isSelected(item.id) ? 'border-primary ring-2 ring-primary/40' : 'border-cardAccent hover:border-primary/50'}`}>
+                                <div className="absolute top-4 left-4 z-20">
+                                    <RowCheckbox checked={bulk.isSelected(item.id)} onToggle={() => bulk.toggle(item.id)} label={`تحديد ${item.nameAr}`} />
+                                </div>
                                 <div className="flex justify-between items-start mb-6 relative z-10">
                                     <div className="w-12 h-12 rounded-2xl flex items-center justify-center text-white bg-primary/20 shadow-lg">
                                         <UtensilsCrossed size={20} className="text-primary" />
                                     </div>
-                                    <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <div className="flex gap-1 ml-6 opacity-0 group-hover:opacity-100 transition-opacity">
                                         <button onClick={() => handleOpenEdit(item)} className="p-2.5 bg-background border border-cardAccent text-secondary hover:text-primary rounded-xl transition-all"><Edit3 size={16} /></button>
                                         <button onClick={() => deleteMenuItem(item.id)} className="p-2.5 bg-background border border-cardAccent text-secondary hover:text-red-500 rounded-xl transition-all"><Trash2 size={16} /></button>
                                     </div>
@@ -292,6 +313,7 @@ const Menu: React.FC = () => {
                     <table className="w-full">
                         <thead>
                             <tr className="border-b border-cardAccent bg-background/50">
+                                <th className="w-12 p-5"><RowCheckbox checked={bulk.allSelected} onToggle={bulk.toggleAll} label="تحديد الكل" /></th>
                                 <th className="text-right p-5 text-[10px] font-black text-secondary uppercase tracking-widest">الصنف</th>
                                 <th className="text-right p-5 text-[10px] font-black text-secondary uppercase tracking-widest">القسم</th>
                                 <th className="text-right p-5 text-[10px] font-black text-secondary uppercase tracking-widest">السعر</th>
@@ -304,7 +326,8 @@ const Menu: React.FC = () => {
                             {menuItems.map((item) => {
                                 const category = categories.find(c => c.id === item.categoryId);
                                 return (
-                                    <tr key={item.id} className="border-b border-cardAccent/50 hover:bg-background/30 transition-colors">
+                                    <tr key={item.id} className={`border-b border-cardAccent/50 hover:bg-background/30 transition-colors ${bulk.isSelected(item.id) ? 'bg-primary/5' : ''}`}>
+                                        <td className="w-12 p-5"><RowCheckbox checked={bulk.isSelected(item.id)} onToggle={() => bulk.toggle(item.id)} label={`تحديد ${item.nameAr}`} /></td>
                                         <td className="p-5">
                                             <div className="flex items-center gap-4">
                                                 <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center">

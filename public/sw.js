@@ -2,7 +2,7 @@
 // Caches static HTML/JS/CSS assets for offline reload. NEVER caches /api/ responses.
 
 const CACHE_NAME = 'terrea-shell-v5';
-const SHELL_URLS = ['./', './index.html', './manifest.json', './terrea-logo.jpg'];
+const SHELL_URLS = ['./', './index.html', './manifest.json', './terrea-logo.jpg', './icons/icon-192.png', './icons/badge-96.png'];
 
 self.addEventListener('install', event => {
   self.skipWaiting();
@@ -25,6 +25,54 @@ self.addEventListener('message', event => {
   if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
+});
+
+// ── Push notifications ───────────────────────────────────
+// Each message carries a one-off token; sending it back proves to the server that THIS device got the message.
+function acknowledge(message, event) {
+  if (!message.id || !message.token) return Promise.resolve();
+  return fetch('/api/push/ack', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: message.id, token: message.token, event }),
+  }).catch(() => {});
+}
+
+self.addEventListener('push', event => {
+  let message = {};
+  try { message = event.data ? event.data.json() : {}; } catch { /* show the generic text below */ }
+  event.waitUntil(
+    self.registration.showNotification(message.title || 'Terrèa', {
+      body: message.body || 'عندك إشعار جديد',
+      icon: '/icons/icon-192.png',
+      badge: '/icons/badge-96.png',
+      tag: message.tag,
+      renotify: Boolean(message.tag),
+      lang: 'ar',
+      dir: 'rtl',
+      data: { id: message.id, token: message.token, url: message.url || '/' },
+    }).then(() => acknowledge(message, 'received'), () => acknowledge(message, 'failed'))
+  );
+  // Open windows refresh their bell at once.
+  event.waitUntil(self.clients.matchAll({ type: 'window' }).then(windows =>
+    windows.forEach(w => w.postMessage({ type: 'NOTIFICATION_RECEIVED' }))));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  const target = new URL(data.url || '/', self.location.origin);
+  event.waitUntil(Promise.all([
+    acknowledge(data, 'seen'),
+    target.origin !== self.location.origin ? null : self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async windows => {
+      // Skip a customer's ordering page that happens to be open in the same browser.
+      const open = windows.find(w => !new URL(w.url).hash.startsWith('#/qr'));
+      if (!open) return self.clients.openWindow(target.href);
+      await open.focus();
+      // The app routes by hash: a message moves it there without reloading an open order.
+      open.postMessage({ type: 'OPEN_URL', hash: target.hash || '#/' });
+    }),
+  ]));
 });
 
 self.addEventListener('fetch', event => {

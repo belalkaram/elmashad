@@ -1,3 +1,5 @@
+import { useBulkSelection } from '../components/ui/bulk/useBulkSelection';
+import { BulkBar, BulkAction, RowCheckbox } from '../components/ui/bulk/BulkBar';
 
 import React, { useState } from 'react';
 import { useData } from '../context/DataContext';
@@ -34,6 +36,11 @@ const Categories: React.FC = () => {
       setShowModal(false);
   };
 
+  const bulk = useBulkSelection(categories);
+  const bulkActions: BulkAction[] = [
+    { value: 'delete', label: 'حذف المحدد', danger: true, run: (id) => deleteCategory(id) },
+  ];
+
   return (
     <div className="space-y-8 pb-12 font-cairo">
       <div className="flex justify-between items-center">
@@ -48,9 +55,12 @@ const Categories: React.FC = () => {
         )}
       </div>
 
+      <BulkBar itemLabel="قسم" total={categories.length} selectedCount={bulk.selectedCount} allSelected={bulk.allSelected} selectedIds={bulk.selectedIds} onToggleAll={bulk.toggleAll} onClear={bulk.clear} actions={bulkActions} />
+
       <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6">
         {categories.map(cat => (
-            <div key={cat.id} className="bg-surface p-8 rounded-[32px] border border-cardAccent hover:border-primary/50 transition-all group flex flex-col items-center text-center">
+            <div key={cat.id} className={`bg-surface p-8 rounded-[32px] border transition-all group flex flex-col items-center text-center relative ${bulk.isSelected(cat.id) ? 'border-primary ring-2 ring-primary/40' : 'border-cardAccent hover:border-primary/50'}`}>
+                <div className="absolute top-4 left-4 z-20"><RowCheckbox checked={bulk.isSelected(cat.id)} onToggle={() => bulk.toggle(cat.id)} label={`تحديد ${cat.nameAr}`} /></div>
                 <div className="w-20 h-20 rounded-3xl bg-background flex items-center justify-center text-primary mb-6 border border-cardAccent shadow-xl">
                     <Grid size={32} />
                 </div>

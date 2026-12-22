@@ -18,7 +18,25 @@ async function lockInventoryItems(tx, itemIds) {
     const { rows } = await tx.query('SELECT * FROM inventory_items WHERE id=$1 FOR UPDATE', [id]);
     if (rows[0]) map.set(id, rows[0]);
   }
+  startTotals.set(map, new Map([...map].map(([id, row]) => [id, totalWarehouseQty(row.warehouse_quantities)])));
   return map;
+}
+
+// Total quantity of each locked item before the operation touched it.
+const startTotals = new WeakMap();
+
+/** Locked items whose total fell to their minimum, or to zero, during this operation. */
+function stockAlerts(map) {
+  const alerts = [];
+  for (const [id, row] of map) {
+    const before = startTotals.get(map).get(id);
+    const qty = totalWarehouseQty(row.warehouse_quantities);
+    const crossed = limit => before > limit && qty <= limit;
+    if (crossed(Number(row.min_level || 0)) || crossed(0)) {
+      alerts.push({ nameAr: row.name_ar, nameEn: row.name_en || row.name_ar, unit: row.unit || '', qty });
+    }
+  }
+  return alerts;
 }
 
 async function applyStockDelta(tx, {
@@ -84,6 +102,7 @@ module.exports = {
   parseWq,
   lockInventoryItems,
   applyStockDelta,
+  stockAlerts,
   totalWarehouseQty,
   recomputeWeightedCost,
 };

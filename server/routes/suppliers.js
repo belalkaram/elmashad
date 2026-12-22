@@ -7,6 +7,7 @@ const { requireString, optionalString, requirePositiveNumber, requireEnum } = re
 const { withIdempotency } = require('../lib/idempotency');
 const { writeAudit } = require('../lib/userAuth');
 const { ensureD4Schema } = require('../lib/d4Schema');
+const { notify, money, moneyEn } = require('../lib/notify');
 
 const toClient = r => ({
   id: r.id,
@@ -105,6 +106,7 @@ router.post('/:id/pay', async (req, res, next) => {
     const note = optionalString(d.note, 'note', { max: 300 }) || 'سداد لمورد';
     const shiftId = optionalString(d.shiftId, 'shiftId', { max: 100 });
 
+    let supplierName = '';
     const result = await withTransaction(async tx => {
       return withIdempotency(
         tx,
@@ -150,6 +152,7 @@ router.post('/:id/pay', async (req, res, next) => {
             [`tr-sup-pay-${id}`, amount, dateStr, `سداد للمورد ${sup.name}: ${note}`, id, perf, paymentMethod, activeShiftId]
           );
 
+          supplierName = sup.name;
           await writeAudit(tx, req.user, 'supplier.pay', 'supplier', supplierId, {
             amount,
             paymentMethod,
@@ -162,6 +165,13 @@ router.post('/:id/pay', async (req, res, next) => {
       );
     });
 
+    // supplierName stays empty when this is a repeat of a request that was already processed.
+    await notify(req, supplierName ? [{
+      kind: 'supplier_pay', ref: id, type: 'info',
+      titleAr: `سداد لمورد: ${money(amount)}`, titleEn: `Supplier payment: ${moneyEn(amount)}`,
+      messageAr: `إلى ${supplierName}، الباقي له ${money(result.body.balance)}`,
+      messageEn: `To ${supplierName}, ${moneyEn(result.body.balance)} still owed`,
+    }] : []);
     res.status(result.status).json(result.body);
   } catch (e) { next(e); }
 });

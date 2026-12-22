@@ -6,6 +6,7 @@ const { roundMoney } = require('../lib/money');
 const { requireNumber, requireString } = require('../lib/validate');
 const { writeAudit } = require('../lib/userAuth');
 const { ensureD3Schema } = require('../lib/d3Schema');
+const { notify, money, moneyEn } = require('../lib/notify');
 
 const toClient = r => ({
   id: r.id,
@@ -80,6 +81,11 @@ router.post('/open', async (req, res, next) => {
       return toClient(rows[0]);
     });
 
+    await notify(req, [{
+      kind: 'shift_open', ref: created.id, type: 'info',
+      titleAr: `فتح وردية: ${created.userName}`, titleEn: `Shift opened: ${created.userName}`,
+      messageAr: `العهدة ${money(created.startBalance)}`, messageEn: `Opening balance ${moneyEn(created.startBalance)}`,
+    }]);
     res.json(created);
   } catch (e) { next(e); }
 });
@@ -92,6 +98,7 @@ router.post('/:id/close', async (req, res, next) => {
     const actualBalance = roundMoney(requireNumber(d.actualBalance ?? d.endBalance, 'actualBalance', { min: 0 }));
     const endTime = d.endTime || new Date().toISOString();
 
+    let shiftOwner = '';
     const summary = await withTransaction(async tx => {
       const { rows: shiftRows } = await tx.query('SELECT * FROM shifts WHERE id=$1 FOR UPDATE', [shiftId]);
       const shift = shiftRows[0];
@@ -104,6 +111,7 @@ router.post('/:id/close', async (req, res, next) => {
       if (shift.status === 'closed') {
         throw new HttpError(409, 'SHIFT_ALREADY_CLOSED', 'الوردية مغلقة بالفعل');
       }
+      shiftOwner = shift.user_name;
 
       const startBalance = roundMoney(parseFloat(shift.start_balance || 0));
 
@@ -192,6 +200,22 @@ router.post('/:id/close', async (req, res, next) => {
       };
     });
 
+    const { variance, netSales } = summary;
+    const salesAr = `المبيعات ${money(netSales)}`;
+    const salesEn = `Sales ${moneyEn(netSales)}`;
+    await notify(req, [variance === 0
+      ? {
+        kind: 'shift_close', ref: shiftId, type: 'success',
+        titleAr: `قفل وردية: ${shiftOwner}`, titleEn: `Shift closed: ${shiftOwner}`,
+        messageAr: `${salesAr}، والدرج مظبوط`, messageEn: `${salesEn}, drawer balanced`,
+      }
+      : {
+        kind: 'shift_variance', ref: shiftId, type: variance < 0 ? 'error' : 'warning',
+        titleAr: `${variance < 0 ? 'عجز' : 'زيادة'} ${money(Math.abs(variance))} في وردية ${shiftOwner}`,
+        titleEn: `${variance < 0 ? 'Shortage' : 'Surplus'} of ${moneyEn(Math.abs(variance))}: ${shiftOwner}`,
+        messageAr: `${salesAr}. المتوقع ${money(summary.expectedBalance)} والفعلي ${money(summary.actualBalance)}`,
+        messageEn: `${salesEn}. Expected ${moneyEn(summary.expectedBalance)}, counted ${moneyEn(summary.actualBalance)}`,
+      }]);
     res.json(summary);
   } catch (e) { next(e); }
 });

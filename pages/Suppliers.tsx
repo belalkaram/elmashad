@@ -1,3 +1,5 @@
+import { useBulkSelection } from '../components/ui/bulk/useBulkSelection';
+import { BulkBar, BulkAction, RowCheckbox } from '../components/ui/bulk/BulkBar';
 import { SelectField } from '../components/ui/filters/SelectField';
 import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
 import { notify } from '../store/toastStore';
@@ -188,6 +190,11 @@ const Suppliers: React.FC = () => {
     setTypeFilter('all');
   };
 
+  const bulk = useBulkSelection(filteredSuppliers);
+  const bulkActions: BulkAction[] = [
+    { value: 'delete', label: 'حذف المحدد', danger: true, run: (id) => deleteSupplier(id) },
+  ];
+
   return (
     <div className="space-y-8 pb-12 font-cairo animate-in fade-in duration-500">
       {/* Header & Tabs */}
@@ -245,6 +252,8 @@ const Suppliers: React.FC = () => {
               </div>
           </div>
 
+      <BulkBar itemLabel="مورد" total={filteredSuppliers.length} selectedCount={bulk.selectedCount} allSelected={bulk.allSelected} selectedIds={bulk.selectedIds} onToggleAll={bulk.toggleAll} onClear={bulk.clear} actions={bulkActions} />
+
           {/* Suppliers Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
             {filteredSuppliers.length === 0 ? (
@@ -253,10 +262,11 @@ const Suppliers: React.FC = () => {
                 <p className="text-secondary font-bold italic">لا يوجد موردين مطابقين للبحث</p>
               </div>
             ) : filteredSuppliers.map(s => (
-                <div key={s.id} className="bg-surface p-8 rounded-[32px] border border-cardAccent hover:border-primary/40 transition-all group relative overflow-hidden flex flex-col justify-between">
+                <div key={s.id} className={`bg-surface p-8 rounded-[32px] border transition-all group relative overflow-hidden flex flex-col justify-between ${bulk.isSelected(s.id) ? 'border-primary ring-2 ring-primary/40' : 'border-cardAccent hover:border-primary/40'}`}>
+                  <div className="absolute top-4 left-4 z-20"><RowCheckbox checked={bulk.isSelected(s.id)} onToggle={() => bulk.toggle(s.id)} label={`تحديد ${s.name}`} /></div>
                     <div className="flex items-start justify-between relative z-10 mb-6">
-                        <div className="flex items-center gap-4">
-                            <div className="w-16 h-16 rounded-[22px] bg-background flex items-center justify-center text-primary border border-cardAccent shadow-inner">
+                        <div className="flex items-center gap-4 min-w-0">
+                            <div className="w-16 h-16 shrink-0 rounded-[22px] bg-background flex items-center justify-center text-primary border border-cardAccent shadow-inner">
                                 <Truck size={28} />
                             </div>
                             <div className="min-w-0">
@@ -266,7 +276,7 @@ const Suppliers: React.FC = () => {
                                 </p>
                             </div>
                         </div>
-                        <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="flex gap-1 ml-4 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
                             <button onClick={() => setPayModal({show: true, supplier: s})} title="سداد مديونية" className="p-2.5 bg-background border border-cardAccent text-accentGreen rounded-xl hover:bg-accentGreen hover:text-white transition-all"><CreditCard size={16}/></button>
                             <button onClick={() => handleOpenEdit(s)} title="تعديل" className="p-2.5 bg-background border border-cardAccent text-accentBlue rounded-xl hover:bg-accentBlue hover:text-white transition-all"><Edit3 size={16}/></button>
                             <button onClick={() => deleteSupplier(s.id)} title="حذف" className="p-2.5 bg-background border border-cardAccent text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all"><Trash2 size={16}/></button>
