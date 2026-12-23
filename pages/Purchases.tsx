@@ -7,7 +7,7 @@ import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { usePermissions } from '../security/usePermissions';
 import { Purchase, PurchaseItem } from '../types';
-import { Plus, XCircle, Printer, Ban } from 'lucide-react';
+import { Plus, XCircle, FileText, Ban } from 'lucide-react';
 import { printPurchaseInvoice } from '../utils/printService';
 import { notify } from '../store/toastStore';
 
@@ -117,7 +117,8 @@ const Purchases: React.FC = () => {
       date: purchase.date,
       supplierName: purchase.supplierName || 'غير محدد',
       items: purchase.items.map(item => ({
-        name: item.itemName,
+        // Saved purchases keep only the item's id.
+        name: item.itemName || inventory.find(i => i.id === item.inventoryItemId)?.nameAr || '-',
         quantity: item.quantity,
         price: item.cost,
         total: item.total,
@@ -176,8 +177,8 @@ const Purchases: React.FC = () => {
                   <td className="px-8 py-6">
                     <div className="flex gap-2">
                       {perms.can('purchases', 'print') && (
-                        <button onClick={() => handlePrintPurchase(p)} className="p-3 bg-background border border-cardAccent text-primary rounded-xl hover:bg-primary hover:text-white transition-all" title="طباعة">
-                          <Printer size={16} />
+                        <button onClick={() => handlePrintPurchase(p)} className="p-3 bg-background border border-cardAccent text-primary rounded-xl hover:bg-primary hover:text-white transition-all" title="عرض PDF" aria-label="عرض PDF">
+                          <FileText size={16} />
                         </button>
                       )}
                       {perms.can('purchases', 'void') && p.status !== 'voided' && (

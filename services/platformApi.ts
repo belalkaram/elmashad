@@ -49,5 +49,5 @@ export const platformApi = {
   addAdmin: (d: { email: string; name: string; password: string }) => call<AdminRow>('POST', '/admins', d),
   setAdminActive: (id: string, isActive: boolean) => call<void>('PUT', `/admins/${id}`, { isActive }),
   audit: () => call<AuditRow[]>('GET', '/audit'),
-  backupUrl: '/api/platform/backup',
+  backup: () => call<object>('GET', '/backup'),
 };

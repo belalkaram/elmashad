@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { orderTypeLabel } from '../utils/orderType';
+import { orderTypeLabel, paymentMethodLabel } from '../utils/orderType';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { usePermissions } from '../security/usePermissions';
@@ -9,15 +9,20 @@ import { computeSalesMetrics, isOperatingTreasuryExpense } from '../core/metrics
 import {
   FileText, TrendingDown, DollarSign, Truck, Landmark,
   Users, ArrowRightLeft, Wallet, Package,
-  XCircle, Printer, Download, Eye, TrendingUp, BarChart3,
+  XCircle, Download, Eye, TrendingUp, BarChart3,
   ChevronLeft, ChevronRight, Zap
 } from 'lucide-react';
-import { Order, Purchase, TreasuryTransaction, InventoryItem } from '../types';
-import { printTable, printFinancialReport } from '../utils/printService';
+import { Order, Purchase, TreasuryTransaction } from '../types';
+import { printTable } from '../utils/printService';
+import { exportExcel, type ExcelColumn, type ExcelValue, type SummaryLine } from '../utils/excel';
 import { getOrderDisplayNumber } from '../services/deviceIdentity';
 import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
-import { DATE_PRESETS, isInRange } from '../utils/dateRange';
+import { DATE_PRESETS, isInRange, toDateKey, todayKey } from '../utils/dateRange';
 import { isCountedSale } from '../core/salePayload.mjs';
+
+/** Sales by business day; orders from before it was recorded count on the day they were made. */
+const salesInRange = (orders: Order[], range: { start: string; end: string }) =>
+  orders.filter(o => isCountedSale(o) && isInRange(o.businessDate || o.createdAt, { from: range.start, to: range.end }));
 
 const Reports: React.FC = () => {
   const { orders, purchases, treasury, inventory, settings } = useData();
@@ -76,146 +81,117 @@ const Reports: React.FC = () => {
     { id: 'expenses', name: t('expensesReport'), icon: TrendingDown, color: 'text-red-500', bg: 'bg-red-500/10', desc: 'تحليل المصروفات الإدارية والتشغيلية.' },
   ];
 
-  const exportToCSV = (data: any[], filename: string) => {
-    if (data.length === 0) return;
-    const headers = Object.keys(data[0]).join(',');
-    const rows = data.map(obj => Object.values(obj).map(val => `"${val}"`).join(',')).join('\n');
-    const csvContent = "data:text/csv;charset=utf-8,\uFEFF" + headers + '\n' + rows;
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `${filename}_${dateRange.start}_${dateRange.end}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
   const handleOpenReport = (id: string) => {
     setSelectedReport(id);
     setIsViewOpen(true);
   };
 
-  // طباعة التقرير بشكل صحيح
-  const handlePrintReport = () => {
-    if (!selectedReport) return;
+  /** One definition per report, used for both its PDF and its Excel file. */
+  const buildReport = (id: string): { columns: ExcelColumn[]; rows: ExcelValue[][]; summary: SummaryLine[] } => {
+    // The same rows as on screen.
+    const sales = salesInRange(orders, dateRange);
+    const cash: TreasuryTransaction[] = filterByDate(treasury.filter(tx => !tx.isLegacy), 'date');
+    const name = (r: any) => (language === 'ar' ? r.nameAr : r.nameEn || r.nameAr);
+    const list = (rows: any) => (Array.isArray(rows) ? rows : []);
+    const sum = (rows: any[], pick: (row: any) => unknown) => rows.reduce((s, row) => s + Number(pick(row) || 0), 0);
 
-    const filteredOrders = filterByDate(orders.filter(isCountedSale), 'createdAt');
-    const filteredPurchases = filterByDate(purchases.filter((p: Purchase) => p.status !== 'voided'), 'date');
-    const filteredTreasury = filterByDate(treasury.filter((t: TreasuryTransaction) => !t.isLegacy), 'date');
-
-    const reportName = reportTypes.find(r => r.id === selectedReport)?.name || 'تقرير';
-
-    if (selectedReport === 'sales') {
-      printTable({
-        title: reportName,
-        subtitle: `الفترة: ${dateRange.start} - ${dateRange.end}`,
-        settings,
-        headers: ['رقم الطلب', 'التاريخ', 'النوع', 'الدفع', 'الإجمالي'],
-        rows: filteredOrders.map((o: Order) => [
-          `#${getOrderDisplayNumber(o)}`,
-          new Date(o.createdAt).toLocaleDateString('ar-EG'),
-          orderTypeLabel(o),
-          o.paymentMethod === 'cash' ? 'نقدي' : o.paymentMethod === 'instapay' ? 'InstaPay' : 'آجل',
-          `${o.total.toLocaleString()} ${currency}`
-        ]),
-        summary: [
-          { label: 'عدد الطلبات', value: filteredOrders.length },
-          { label: 'إجمالي المبيعات', value: `${filteredOrders.reduce((s: number, o: Order) => s + o.total, 0).toLocaleString()} ${currency}` }
-        ]
-      });
-    } else if (selectedReport === 'purchases') {
-      printTable({
-        title: reportName,
-        subtitle: `الفترة: ${dateRange.start} - ${dateRange.end}`,
-        settings,
-        headers: ['التاريخ', 'المورد', 'رقم الفاتورة', 'القيمة'],
-        rows: filteredPurchases.map((p: Purchase) => [
-          p.date,
-          p.supplierName || '-',
-          p.invoiceNumber || '-',
-          `${p.totalAmount.toLocaleString()} ${currency}`
-        ]),
-        summary: [
-          { label: 'عدد الفواتير', value: filteredPurchases.length },
-          { label: 'إجمالي المشتريات', value: `${filteredPurchases.reduce((s: number, p: Purchase) => s + p.totalAmount, 0).toLocaleString()} ${currency}` }
-        ]
-      });
-    } else if (selectedReport === 'treasury') {
-      const income = filteredTreasury.filter((t: TreasuryTransaction) => t.type === 'income');
-      const expense = filteredTreasury.filter((t: TreasuryTransaction) => t.type === 'expense');
-      printTable({
-        title: reportName,
-        subtitle: `الفترة: ${dateRange.start} - ${dateRange.end}`,
-        settings,
-        headers: ['التاريخ', 'النوع', 'البيان', 'المبلغ'],
-        rows: filteredTreasury.map((t: TreasuryTransaction) => [
-          new Date(t.date).toLocaleDateString('ar-EG'),
-          t.type === 'income' ? 'إيداع' : 'صرف',
-          t.description,
-          `${t.amount.toLocaleString()} ${currency}`
-        ]),
-        summary: [
-          { label: 'إجمالي المقبوضات', value: `${income.reduce((s: number, t: TreasuryTransaction) => s + t.amount, 0).toLocaleString()} ${currency}` },
-          { label: 'إجمالي المدفوعات', value: `${expense.reduce((s: number, t: TreasuryTransaction) => s + t.amount, 0).toLocaleString()} ${currency}` }
-        ]
-      });
-    } else if (selectedReport === 'inventory') {
-      printTable({
-        title: reportName,
-        subtitle: new Date().toLocaleDateString('ar-EG'),
-        settings,
-        headers: ['الصنف', 'الكمية', 'الوحدة', 'التكلفة', 'القيمة'],
-        rows: inventory.map((item: InventoryItem) => {
-          const qty = Object.values(item.warehouseQuantities).reduce((a: number, b: number) => a + b, 0);
-          return [
-            language === 'ar' ? item.nameAr : item.nameEn,
-            qty,
-            item.unit,
-            item.costPerUnit,
-            `${(qty * item.costPerUnit).toLocaleString()} ${currency}`
-          ];
-        }),
-        summary: [
-          { label: 'عدد الأصناف', value: inventory.length },
-          {
-            label: 'إجمالي قيمة المخزون', value: `${inventory.reduce((s: number, item: InventoryItem) => {
-              const qty = Object.values(item.warehouseQuantities).reduce((a: number, b: number) => a + b, 0);
-              return s + (qty * item.costPerUnit);
-            }, 0).toLocaleString()} ${currency}`
-          }
-        ]
-      });
-    } else if (selectedReport === 'expenses') {
-      const expenses = filteredTreasury.filter(isOperatingTreasuryExpense);
-      printTable({
-        title: reportName,
-        subtitle: `الفترة: ${dateRange.start} - ${dateRange.end}`,
-        settings,
-        headers: ['التاريخ', 'البيان', 'المبلغ'],
-        rows: expenses.map((e: TreasuryTransaction) => [
-          new Date(e.date).toLocaleDateString('ar-EG'),
-          e.description,
-          `${e.amount.toLocaleString()} ${currency}`
-        ]),
-        summary: [
-          { label: 'إجمالي المصروفات', value: `${expenses.reduce((s: number, t: TreasuryTransaction) => s + t.amount, 0).toLocaleString()} ${currency}` }
-        ]
-      });
-    } else if (selectedReport === 'profit_loss') {
-      const m = serverData.profit || computeSalesMetrics(filteredOrders, filteredTreasury);
-      printFinancialReport({
-        title: reportName,
-        dateFrom: dateRange.start,
-        dateTo: dateRange.end,
-        income: [{ label: 'صافي المبيعات', value: m.netSales }],
-        expenses: [
-          { label: 'تكلفة البضاعة المباعة (COGS)', value: m.cogs },
-          { label: 'المصروفات التشغيلية', value: m.expenses }
-        ],
-        currency,
-        settings
-      });
+    switch (id) {
+      case 'sales':
+        return {
+          columns: [{ header: 'رقم الطلب', width: 16 }, { header: 'التاريخ', width: 14 }, { header: 'النوع', width: 20 }, { header: 'الدفع', width: 14 }, { header: 'الإجمالي', width: 16, kind: 'money' }],
+          rows: sales.map(o => [getOrderDisplayNumber(o), toDateKey(o.createdAt), orderTypeLabel(o), paymentMethodLabel(o.paymentMethod), o.total]),
+          summary: [{ label: 'عدد الطلبات', value: sales.length }, { label: 'إجمالي المبيعات', value: sum(sales, o => o.total), money: true, grand: true }],
+        };
+      case 'profit_loss': {
+        const m: any = serverData.profit || computeSalesMetrics(sales, cash);
+        const net = Number(m.profit ?? (Number(m.netSales || 0) - Number(m.cogs || 0) - Number(m.expenses || 0)));
+        return {
+          columns: [{ header: 'البند', width: 40 }, { header: 'المبلغ', width: 20, kind: 'money' }],
+          rows: [['صافي المبيعات', Number(m.netSales || 0)], ['تكلفة البضاعة المباعة', -Number(m.cogs || 0)], ['المصروفات التشغيلية', -Number(m.expenses || 0)]],
+          summary: [{ label: net >= 0 ? 'صافي الربح' : 'صافي الخسارة', value: Math.abs(net), money: true, grand: true }],
+        };
+      }
+      case 'top_items': {
+        const rows = list(serverData.items);
+        return {
+          columns: [{ header: 'الصنف', width: 30 }, { header: 'الكمية', width: 12, kind: 'number' }, { header: 'المبيعات', width: 16, kind: 'money' }, { header: 'التكلفة', width: 16, kind: 'money' }, { header: 'الربح', width: 16, kind: 'money' }],
+          rows: rows.map(r => [name(r), Number(r.quantity || 0), Number(r.revenue || 0), Number(r.cost || 0), Number(r.profit || 0)]),
+          summary: [{ label: 'إجمالي المبيعات', value: sum(rows, r => r.revenue), money: true }, { label: 'إجمالي الربح', value: sum(rows, r => r.profit), money: true, grand: true }],
+        };
+      }
+      case 'hourly': {
+        const rows = list(serverData.hours).filter(h => h.orderCount > 0 || h.netSales > 0);
+        return {
+          columns: [{ header: 'الساعة', width: 14 }, { header: 'عدد الطلبات', width: 16, kind: 'number' }, { header: 'صافي المبيعات', width: 18, kind: 'money' }],
+          rows: rows.map(h => [`${String(h.hour).padStart(2, '0')}:00`, Number(h.orderCount || 0), Number(h.netSales || 0)]),
+          summary: [{ label: 'عدد الطلبات', value: sum(rows, h => h.orderCount) }, { label: 'صافي المبيعات', value: sum(rows, h => h.netSales), money: true, grand: true }],
+        };
+      }
+      case 'cashiers': {
+        const rows = list(serverData.cashiers);
+        return {
+          columns: [{ header: 'الكاشير', width: 24 }, { header: 'الفواتير', width: 12, kind: 'number' }, { header: 'الخصومات', width: 16, kind: 'money' }, { header: 'عدد الإلغاءات', width: 14, kind: 'number' }, { header: 'قيمة الإلغاءات', width: 16, kind: 'money' }, { header: 'صافي المبيعات', width: 18, kind: 'money' }],
+          rows: rows.map(c => [c.name, Number(c.orderCount || 0), Number(c.discounts || 0), Number(c.voidCount || 0), Number(c.voidAmount || 0), Number(c.netSales || 0)]),
+          summary: [{ label: 'صافي المبيعات', value: sum(rows, c => c.netSales), money: true, grand: true }],
+        };
+      }
+      case 'shifts_report': {
+        const rows = list(serverData.shifts);
+        const known = (n: unknown) => (n === null || n === undefined ? '' : Number(n));
+        return {
+          columns: [{ header: 'المستخدم', width: 24 }, { header: 'الحالة', width: 12 }, { header: 'صافي المبيعات', width: 18, kind: 'money' }, { header: 'المتوقع', width: 16, kind: 'money' }, { header: 'الفعلي', width: 16, kind: 'money' }, { header: 'الفرق', width: 16, kind: 'money' }],
+          rows: rows.map(s => [s.userName, s.status === 'open' ? 'مفتوحة' : 'مغلقة', Number(s.netSales || 0), known(s.expectedBalance), known(s.endBalance), known(s.variance)]),
+          summary: [{ label: 'عدد الورديات', value: rows.length }, { label: 'مجموع الفروقات', value: sum(rows, s => s.variance), money: true, grand: true }],
+        };
+      }
+      case 'purchases': {
+        const rows: Purchase[] = filterByDate(purchases.filter(p => p.status !== 'voided'), 'date');
+        return {
+          columns: [{ header: 'التاريخ', width: 14 }, { header: 'المورد', width: 26 }, { header: 'رقم الفاتورة', width: 18 }, { header: 'القيمة', width: 16, kind: 'money' }],
+          rows: rows.map(p => [toDateKey(p.date), p.supplierName, p.invoiceNumber, p.totalAmount]),
+          summary: [{ label: 'عدد الفواتير', value: rows.length }, { label: 'إجمالي المشتريات', value: sum(rows, p => p.totalAmount), money: true, grand: true }],
+        };
+      }
+      case 'treasury': {
+        const income = sum(cash.filter(tx => tx.type === 'income'), tx => tx.amount);
+        const expense = sum(cash.filter(tx => tx.type === 'expense'), tx => tx.amount);
+        return {
+          columns: [{ header: 'التاريخ', width: 14 }, { header: 'النوع', width: 12 }, { header: 'البيان', width: 44 }, { header: 'المبلغ', width: 16, kind: 'money' }],
+          rows: cash.map(tx => [toDateKey(tx.date), tx.type === 'income' ? 'إيداع' : 'صرف', tx.description, tx.amount]),
+          summary: [{ label: 'إجمالي المقبوضات', value: income, money: true }, { label: 'إجمالي المدفوعات', value: expense, money: true }, { label: 'صافي حركة الصندوق', value: income - expense, money: true, grand: true }],
+        };
+      }
+      case 'inventory': {
+        const rows = inventory.map(item => {
+          const qty = Object.values(item.warehouseQuantities).reduce((a, b) => a + b, 0);
+          return [name(item), qty, item.unit, item.costPerUnit, qty * item.costPerUnit];
+        });
+        return {
+          columns: [{ header: 'الصنف', width: 28 }, { header: 'الكمية', width: 14, kind: 'number' }, { header: 'الوحدة', width: 12 }, { header: 'تكلفة الوحدة', width: 16, kind: 'money' }, { header: 'القيمة', width: 16, kind: 'money' }],
+          rows,
+          summary: [{ label: 'عدد الأصناف', value: rows.length }, { label: 'إجمالي قيمة المخزون', value: sum(rows, r => r[4]), money: true, grand: true }],
+        };
+      }
+      case 'expenses': {
+        const rows = cash.filter(isOperatingTreasuryExpense);
+        return {
+          columns: [{ header: 'التاريخ', width: 14 }, { header: 'البيان', width: 44 }, { header: 'المبلغ', width: 16, kind: 'money' }],
+          rows: rows.map(e => [toDateKey(e.date), e.description, e.amount]),
+          summary: [{ label: 'إجمالي المصروفات', value: sum(rows, e => e.amount), money: true, grand: true }],
+        };
+      }
+      default:
+        return { columns: [], rows: [], summary: [] };
     }
+  };
+
+  const outputReport = (as: 'pdf' | 'excel') => {
+    if (!selectedReport) return;
+    const title = reportTypes.find(r => r.id === selectedReport)?.name || 'تقرير';
+    const subtitle = selectedReport === 'inventory' ? todayKey() : `من ${dateRange.start} إلى ${dateRange.end}`;
+    const report = buildReport(selectedReport);
+    if (as === 'pdf') printTable({ ...report, title, subtitle, settings, currency });
+    else void exportExcel({ ...report, fileName: `${title} - ${subtitle}`, sheet: title.slice(0, 31), title: `${settings.restaurantNameAr} - ${title}`, subtitle });
   };
 
   return (
@@ -290,17 +266,14 @@ const Reports: React.FC = () => {
               </div>
               <div className="flex items-center gap-4">
                 {perms.can('reports', 'print') && (
-                  <button onClick={handlePrintReport} className="flex items-center gap-3 bg-surface text-textPrimary border border-cardAccent px-8 py-4 rounded-2xl font-black text-sm hover:bg-background/60 active:scale-95 transition-all"><Printer size={18} /> {t('print')}</button>
+                  <button onClick={() => outputReport('pdf')} className="flex items-center gap-3 bg-surface text-textPrimary border border-cardAccent px-8 py-4 rounded-2xl font-black text-sm hover:bg-background/60 active:scale-95 transition-all"><FileText size={18} /> {language === 'ar' ? 'عرض PDF' : 'View PDF'}</button>
                 )}
                 {perms.can('reports', 'export') && (
                   <button
-                    onClick={() => {
-                      const data = generateReportData(selectedReport, orders, purchases, treasury, inventory, filterByDate);
-                      exportToCSV(data, selectedReport);
-                    }}
+                    onClick={() => outputReport('excel')}
                     className="flex items-center gap-3 bg-primary text-background px-8 py-4 rounded-2xl font-black text-sm glow-primary active:scale-95 transition-all"
                   >
-                    <Download size={18} /> {t('export')} CSV
+                    <Download size={18} /> Excel
                   </button>
                 )}
                 <button onClick={() => setIsViewOpen(false)} className="p-4 bg-red-500/10 text-red-500 rounded-2xl hover:bg-red-500 hover:text-white transition-all shadow-lg active:rotate-90"><XCircle size={24} /></button>
@@ -315,7 +288,7 @@ const Reports: React.FC = () => {
                 purchases={purchases}
                 treasury={treasury}
                 inventory={inventory}
-                filterByDate={filterByDate}
+                filterByDate={filterByDate} dateRange={dateRange}
                 currency={currency}
                 language={language}
                 serverData={serverData}
@@ -339,7 +312,7 @@ const Reports: React.FC = () => {
             purchases={purchases}
             treasury={treasury}
             inventory={inventory}
-            filterByDate={filterByDate}
+            filterByDate={filterByDate} dateRange={dateRange}
             currency={currency}
             language={language}
             serverData={serverData}
@@ -352,10 +325,8 @@ const Reports: React.FC = () => {
 };
 
 // مكون عرض محتوى التقرير
-const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByDate, currency, language, serverData = {}, isPrint = false }: any) => {
-  const filteredOrders = filterByDate(orders.filter(isCountedSale), 'businessDate').length > 0
-    ? filterByDate(orders.filter(isCountedSale), 'businessDate')
-    : filterByDate(orders.filter(isCountedSale), 'createdAt');
+const ReportContent = ({ type, orders, purchases, treasury, inventory, filterByDate, dateRange, currency, language, serverData = {}, isPrint = false }: any) => {
+  const filteredOrders = salesInRange(orders, dateRange);
   const filteredPurchases = filterByDate(purchases.filter((p: Purchase) => p.status !== 'voided'), 'date');
   const filteredTreasury = filterByDate(treasury.filter((t: TreasuryTransaction) => !t.isLegacy), 'date');
 
@@ -710,41 +681,5 @@ const SummaryCard = ({ title, value, currency, color }: any) => (
     </h4>
   </div>
 );
-
-const generateReportData = (type: string, orders: any[], purchases: any[], treasury: any[], inventory: any[], filterFn: any) => {
-  switch (type) {
-    case 'sales':
-      return filterFn(orders.filter(isCountedSale), 'createdAt').map((o: any) => ({
-        ID: getOrderDisplayNumber(o),
-        Date: o.createdAt,
-        Type: o.type,
-        Payment: o.paymentMethod,
-        Total: o.total
-      }));
-    case 'purchases':
-      return filterFn(purchases.filter((p: any) => p.status !== 'voided'), 'date').map((p: any) => ({
-        Date: p.date,
-        Supplier: p.supplierName,
-        Invoice: p.invoiceNumber,
-        Amount: p.totalAmount
-      }));
-    case 'treasury':
-      return filterFn(treasury.filter((t: any) => !t.isLegacy), 'date').map((t: any) => ({
-        Date: t.date,
-        Type: t.type,
-        Description: t.description,
-        Amount: t.amount
-      }));
-    case 'inventory':
-      return inventory.map((i: any) => ({
-        Name: i.nameAr,
-        Unit: i.unit,
-        Qty: Object.values(i.warehouseQuantities).reduce((a: any, b: any) => a + b, 0),
-        Cost: i.costPerUnit
-      }));
-    default:
-      return [];
-  }
-};
 
 export default Reports;

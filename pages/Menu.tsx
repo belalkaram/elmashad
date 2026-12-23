@@ -15,6 +15,7 @@ import { sectionOf } from '../core/menuSections.mjs';
 import { useToastStore } from '../store/toastStore';
 import { validateVariantPrices } from '../features/pos/pricing.mjs';
 import * as XLSX from 'xlsx';
+import { exportExcel } from '../utils/excel';
 import { useBulkSelection } from '../components/ui/bulk/useBulkSelection';
 import { BulkBar, BulkAction, RowCheckbox } from '../components/ui/bulk/BulkBar';
 
@@ -109,17 +110,18 @@ const Menu: React.FC = () => {
 
     const handleDownloadTemplate = () => {
         const rows = [
-            ["قهوة تركي", "Turkish Coffee", "مشروبات ساخنة", "Hot Drinks", "20", "سنجل"],
-            ["قهوة تركي", "Turkish Coffee", "مشروبات ساخنة", "Hot Drinks", "30", "دوبل"],
-            ["عصير مانجو", "Mango Juice", "مشروبات باردة", "Cold Drinks", "40", ""],
-            ["كنافة", "Kunafa", "حلويات", "Desserts", "35", ""],
+            ["قهوة تركي", "Turkish Coffee", "مشروبات ساخنة", "Hot Drinks", 20, "سنجل"],
+            ["قهوة تركي", "Turkish Coffee", "مشروبات ساخنة", "Hot Drinks", 30, "دوبل"],
+            ["عصير مانجو", "Mango Juice", "مشروبات باردة", "Cold Drinks", 40, ""],
+            ["كنافة", "Kunafa", "حلويات", "Desserts", 35, ""],
         ];
-        const ws = XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS, ...rows]);
-        ws['!cols'] = [{ wch: 22 }, { wch: 22 }, { wch: 16 }, { wch: 16 }, { wch: 10 }, { wch: 22 }];
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, "Menu Template");
-        XLSX.writeFile(wb, "menu_template.xlsx");
-        addToast('تم تحميل قالب المنيو', 'success');
+        // No title above the headers: the import reads them from the first row.
+        void exportExcel({
+            fileName: 'قالب المنيو',
+            sheet: 'المنيو',
+            columns: TEMPLATE_HEADERS.map((header, i) => ({ header, width: [24, 24, 20, 20, 12, 26][i], kind: i === 4 ? 'number' : 'text' })),
+            rows,
+        });
     };
 
     // Imports a filled-in copy of the template. Rows sharing an item name become its sizes/options; an item
