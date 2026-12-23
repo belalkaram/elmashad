@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import webpush from 'web-push';
 import { startTestServer } from './helpers/server.mjs';
 import { compileRole } from '../core/permissions.mjs';
-import { NOTIFICATION_TYPES, isQuietNow, modeOf, sanitizePrefs, pageOf, typesForPermissions } from '../core/notifications.mjs';
+import { NOTIFICATION_TYPES, isQuietNow, modeOf, sanitizePrefs, featureOf, typesForPermissions } from '../core/notifications.mjs';
 
 const ece = createRequire(import.meta.url)('http_ece');
 const uuid = () => crypto.randomUUID();
@@ -18,7 +18,7 @@ test('Notification rules: audience by permission, preferences, quiet hours', () 
   assert.deepEqual(ids('chef'), ['stock_low', 'stock_count', 'stock_transfer']);
   assert.ok(ids('accountant').includes('shift_variance') && !ids('accountant').includes('qr_order'));
 
-  for (const t of NOTIFICATION_TYPES) assert.ok(pageOf(t), t.id);
+  for (const t of NOTIFICATION_TYPES) assert.match(featureOf(t), /^(page|cap):/, t.id);
 
   const saleNew = NOTIFICATION_TYPES.find(t => t.id === 'sale_new');
   assert.equal(modeOf({}, saleNew), 'off');
@@ -90,14 +90,13 @@ for (const [mode, extraEnv] of [['SQLite', {}], ['PostgreSQL (PGlite)', { PGLITE
       assert.equal((await cashier.login('ntf_cashier', 'UserPass!123')).status, 200);
 
       const { deviceCode, code = deviceCode } = await call(admin, '/api/devices/register', { deviceKey: uuid(), name: 'main' });
-      await call(admin, '/api/categories', { id: 'n-cat', nameAr: 'فئة', nameEn: 'Cat', icon: 'x' });
       await call(admin, '/api/warehouses', { id: 'n-w1', name: 'الرئيسي' });
       await call(admin, '/api/warehouses', { id: 'n-w2', name: 'الفرع' });
       const settings = (await admin.request('/api/settings')).json;
       await call(admin, '/api/settings', { ...settings, salesWarehouseId: 'n-w1' });
       await call(admin, '/api/inventory', { id: 'n-milk', nameAr: 'لبن', nameEn: 'Milk', unit: 'l', minLevel: 5, costPerUnit: 10, warehouseQuantities: { 'n-w1': 8 } });
       await call(admin, '/api/menu', {
-        id: 'n-latte', nameAr: 'لاتيه', nameEn: 'Latte', basePrice: 100, categoryId: 'n-cat', available: true,
+        id: 'n-latte', nameAr: 'لاتيه', nameEn: 'Latte', basePrice: 100, categoryId: 'cat-001', available: true,
         variants: [], addons: [], recipe: [{ inventoryItemId: 'n-milk', quantity: 2 }],
       });
       await call(admin, '/api/customers', { id: 'n-cust', name: 'أحمد', phone: '0100', balance: 0 });

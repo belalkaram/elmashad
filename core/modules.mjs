@@ -21,7 +21,7 @@ export const GROUPS = [
 //   adminOnly  cashier access can never be granted
 //   locked     can never be disabled (the store must always be able to reach it)
 //   hidden     has a route but no sidebar entry
-// Module flags: core = cannot be disabled, optional = off until the super admin enables it.
+// Module flags: core = cannot be disabled, optional = off until the super admin enables it (capabilities can be optional too).
 export const MODULES = [
   {
     id: 'dashboard', labelAr: 'لوحة التحكم', labelEn: 'Dashboard', icon: 'LayoutDashboard',
@@ -64,15 +64,18 @@ export const MODULES = [
     ],
   },
   {
-    id: 'qr', labelAr: 'الطلب بالـ QR', labelEn: 'QR Ordering', icon: 'QrCode',
-    descAr: 'العميل يطلب من موبايله', descEn: 'Customers order from their phone',
+    id: 'qr', labelAr: 'منيو الـ QR', labelEn: 'QR Menu', icon: 'QrCode',
+    descAr: 'العميل يشوف المنيو من موبايله، والطلب منه خيار إضافي', descEn: 'Customers see the menu on their phone; ordering is an extra option',
     pages: [{
-      id: 'qr', path: '/qr', group: 'pos-group', labelAr: 'صفحة طلب العميل (QR)', labelEn: 'Customer order page (QR)', icon: 'QrCode', hidden: true, public: true,
+      id: 'qr', path: '/qr', group: 'pos-group', labelAr: 'صفحة المنيو للعميل (QR)', labelEn: 'Customer menu page (QR)', icon: 'QrCode', hidden: true, public: true,
       dependsOn: [
-        { target: 'page:pos', kind: 'hard', impactAr: 'طلبات الـ QR بتوصل على شاشة البيع', impactEn: 'QR orders arrive on the sales screen' },
+        { target: 'page:pos', kind: 'hard', impactAr: 'منيو الـ QR مربوط بأصناف شاشة البيع', impactEn: 'The QR menu mirrors the sales screen items' },
         { target: 'page:tables', kind: 'soft', impactAr: 'العميل هيختار من الطاولات المسجلة قبل كده فقط', impactEn: 'Customers can only pick tables that already exist' },
       ],
     }],
+    caps: [
+      { id: 'qr.ordering', pageId: 'qr', labelAr: 'الطلب من الموبايل بالـ QR', labelEn: 'Ordering from the QR menu', optional: true },
+    ],
   },
   {
     id: 'kitchen', labelAr: 'المطبخ', labelEn: 'Kitchen', icon: 'ChefHat', optional: true,
@@ -242,7 +245,7 @@ export function effectiveFeatures(config) {
     if (!m.core && !(overrides[`module:${m.id}`] ?? !m.optional)) continue;
     on.add(`module:${m.id}`);
     for (const p of m.pages) if (p.locked || overrides[`page:${p.id}`] !== false) on.add(`page:${p.id}`);
-    for (const c of m.caps ?? []) if (overrides[`cap:${c.id}`] !== false) on.add(`cap:${c.id}`);
+    for (const c of m.caps ?? []) if (overrides[`cap:${c.id}`] ?? !c.optional) on.add(`cap:${c.id}`);
   }
 
   // Switch off whatever lost a hard dependency, until nothing changes.
@@ -517,7 +520,6 @@ const RESOURCE_WRITERS = {
   sales: ['pos', 'tables', 'playstation', 'billiard'],
   loyalty: ['loyalty'],
   cash: ['pos', 'shifts', 'treasury'],
-  public: ['qr'],
 };
 
 /** Is this API write (method + path under /api) allowed with these features? */
@@ -539,6 +541,9 @@ export function isWriteAllowed(features, method, path, body) {
     if (hasManualDisc && !features.has('cap:pos.discount')) return false;
   }
 
+  // Marking an item out of stock is part of selling, not of editing the menu.
+  if (/^\/menu\/[^/]+\/availability$/.test(cleanPath)) return features.has('page:pos') || features.has('page:menu');
+
   const [resource] = cleanPath.replace(/^\/+/, '').split('/');
   const anyOn = ids => ids.some(id => features.has(`page:${id}`));
   if (resource === 'gaming') {
@@ -548,8 +553,8 @@ export function isWriteAllowed(features, method, path, body) {
     return anyOn(type === 'playstation' || type === 'billiard' ? [type] : ['playstation', 'billiard']);
   }
   // Staff may still finish QR orders that arrived before the page was switched off.
-  if (resource === 'customer-orders') return method !== 'POST' || anyOn(['qr']);
-  if (resource === 'public') return anyOn(['qr']);
+  if (resource === 'customer-orders') return method !== 'POST' || features.has('cap:qr.ordering');
+  if (resource === 'public') return features.has('cap:qr.ordering');
   // A bill that is already open on a table can still be settled after the section is switched off.
   if (resource === 'tables' && method === 'PUT') return anyOn(['tables', 'pos']);
   const writers = RESOURCE_WRITERS[resource];

@@ -10,6 +10,9 @@ lerna-debug.log*
 # Dependencies
 node_modules
 
+# Data saved by scripts before they change a database
+backups
+
 # Build outputs
 dist
 dist-ssr

@@ -90,9 +90,10 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (id.includes('pages/CustomerOrder') || id.includes('pages\\CustomerOrder')) {
-              return 'CustomerOrder';
-            }
+            // The QR menu loads React and nothing else, so React must not share a file with other code.
+            if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'react';
+            const page = /[\\/]pages[\\/](CustomerOrder|QrMenu)[\\/]/.exec(id);
+            if (page) return page[1];
           },
         },
       },

@@ -40,6 +40,7 @@ const CASHIER_ALLOWLIST = [
   { methods: ['GET'], pattern: /^\/loyalty\/(rules|settings)$/ },
   { methods: ['POST'], pattern: /^\/loyalty\/quote$/ },
   { methods: ['GET'], pattern: /^\/(categories|menu|tables|customers|shifts|orders|customer-orders|gaming|devices|notifications|settings|inventory)(\/|$)/ },
+  { methods: ['PUT'], pattern: /^\/menu\/[^/]+\/availability$/ },
   { methods: ['POST'], pattern: /^\/sales$/ },
   { methods: ['POST'], pattern: /^\/shifts\/(open|[^/]+\/close)$/ },
   { methods: ['POST'], pattern: /^\/cash\/expense$/ },
@@ -130,6 +131,7 @@ function isRouteAllowedForPermissions(perms, method, path) {
     if (m === 'PUT' || m === 'PATCH') return can(perms, 'categories', 'update');
     if (m === 'DELETE') return can(perms, 'categories', 'delete');
   }
+  if (/^\/menu\/[^/]+\/availability$/.test(p)) return can(perms, 'pos', 'create') || can(perms, 'menu', 'update');
   if (/^\/menu(\/|$)/.test(p)) {
     if (m === 'GET') return can(perms, 'menu', 'view') || can(perms, 'pos', 'view') || can(perms, 'kitchen', 'view') || can(perms, 'tables', 'view');
     if (m === 'POST') return can(perms, 'menu', 'create');

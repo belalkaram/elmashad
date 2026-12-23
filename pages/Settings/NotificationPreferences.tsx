@@ -6,7 +6,7 @@ import { api } from '../../services/api';
 import { notify } from '../../store/toastStore';
 import { useNotificationStore } from '../../store/notificationStore';
 import {
-  NOTIFICATION_GROUPS, modeOf, pageOf, typesForPermissions, type NotificationMode, type NotificationPrefs,
+  NOTIFICATION_GROUPS, modeOf, featureOf, typesForPermissions, type NotificationMode, type NotificationPrefs,
 } from '../../core/notifications.mjs';
 
 const MODES: { id: NotificationMode; label: string }[] = [
@@ -30,7 +30,7 @@ export const NotificationPreferences: React.FC = () => {
   }, []);
 
   if (failed) return <p role="alert" className="text-sm font-bold text-red-500">تعذر تحميل اختيارات الإشعارات. افتح الصفحة تاني.</p>;
-  const types = typesForPermissions(permissions).filter(t => isOn(`page:${pageOf(t)}`));
+  const types = typesForPermissions(permissions).filter(t => isOn(featureOf(t)));
   if (!prefs || types.length === 0) return null;
 
   const save = async (next: NotificationPrefs) => {

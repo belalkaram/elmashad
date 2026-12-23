@@ -13,9 +13,13 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <link rel="manifest" href="/manifest.json" />
     <title>Terrèa</title>
+    <!-- The QR menu asks for its data right away instead of waiting for the scripts (see pages/QrMenu). -->
+    <script>
+      if (/^#\/qr(\?|$)/.test(location.hash)) window.__qrMenu = fetch('/api/public/qr-menu').then(r => r.ok ? r.json() : null).catch(() => null);
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'"><!-- does not hold up the first paint -->
     <style>
       :root {
         --font-main: 'Cairo', '29LT Bukra', sans-serif;

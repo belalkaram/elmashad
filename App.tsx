@@ -1,5 +1,5 @@
 
-import React, { lazy, Suspense, useEffect } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { HashRouter as Router, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { LanguageProvider } from './context/LanguageContext';
 import { DataProvider } from './context/DataContext';
@@ -79,6 +79,7 @@ import Employees from './pages/Employees';
 import Loyalty from './pages/Loyalty';
 
 const CustomerOrderPage = lazyWithRetry(() => import('./pages/CustomerOrder').then(m => ({ default: m.CustomerOrderPage })));
+const QrMenu = lazyWithRetry(() => import('./pages/QrMenu'));
 const SuperAdminApp = lazyWithRetry(() => import('./pages/superadmin/SuperAdminApp'));
 
 // Screen for every sidebar page in core/modules.mjs; paths, names and access come from the registry.
@@ -334,6 +335,16 @@ const DataStatusGate: React.FC<{ children: React.ReactNode }> = ({ children }) =
   );
 };
 
+/** Ordering from the QR menu is an extra the super admin switches on; without it the address opens the menu. */
+const QrOrdering = () => {
+  const { isOn, refresh } = useFeatures();
+  const [checked, setChecked] = useState(false);
+  // The phone may remember older settings: ask the server before turning the customer away.
+  useEffect(() => { void refresh().finally(() => setChecked(true)); }, [refresh]);
+  if (isOn('cap:qr.ordering')) return <FeaturePage pageId="qr"><CustomerOrderPage /></FeaturePage>;
+  return checked ? <Navigate to="/qr" replace /> : null;
+};
+
 const ProtectedDataShell = () => (
   <DataProvider>
     <DataStatusGate>
@@ -355,7 +366,8 @@ const App: React.FC = () => {
 
                 <Route element={<StoreGate />}>
                   <Route path="/login" element={<Login />} />
-                  <Route path="/qr" element={<FeaturePage pageId="qr"><CustomerOrderPage /></FeaturePage>} />
+                  <Route path="/qr" element={<Suspense fallback={null}><QrMenu /></Suspense>} />
+                  <Route path="/qr/order" element={<QrOrdering />} />
 
                   <Route element={<ProtectedRoute />}>
                     <Route path="/" element={<ProtectedDataShell />}>

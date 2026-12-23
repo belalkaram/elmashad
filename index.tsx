@@ -1,57 +1,35 @@
-import React from 'react';
-import ReactDOM from 'react-dom/client';
-import './index.css';
-import App from './App';
+import { createRoot } from 'react-dom/client';
+import { createElement } from 'react';
 import { setupInstall } from './services/pwa';
 
-setupInstall();
+setupInstall(); // first: the browser may offer installation before the app has loaded
 
-if (typeof window !== 'undefined') {
-  window.addEventListener('vite:preloadError', event => {
-    event.preventDefault();
-    if (!navigator.onLine) return;
-    try {
-      const last = Number(sessionStorage.getItem('terrea_chunk_reload') || 0);
-      if (Date.now() - last > 15000) {
-        sessionStorage.setItem('terrea_chunk_reload', String(Date.now()));
-        window.location.reload();
-      }
-    } catch {
+window.addEventListener('vite:preloadError', event => {
+  event.preventDefault();
+  if (!navigator.onLine) return;
+  try {
+    const last = Number(sessionStorage.getItem('terrea_chunk_reload') || 0);
+    if (Date.now() - last > 15000) {
+      sessionStorage.setItem('terrea_chunk_reload', String(Date.now()));
       window.location.reload();
     }
-  });
-}
-
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator && (import.meta as any).env?.PROD) {
-  // A tapped notification asks the open app to go to its page.
-  navigator.serviceWorker.addEventListener('message', event => {
-    if (event.data?.type === 'OPEN_URL' && String(event.data.hash).startsWith('#/')) window.location.hash = event.data.hash;
-  });
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').then(reg => {
-      reg.addEventListener('updatefound', () => {
-        const next = reg.installing;
-        if (!next) return;
-        next.addEventListener('statechange', () => {
-          if (next.state === 'installed' && navigator.serviceWorker.controller) {
-            // Auto-activate updated service worker so stale chunk manifests are cleared.
-            next.postMessage({ type: 'SKIP_WAITING' });
-            window.dispatchEvent(new CustomEvent('cafe:sw-update', { detail: { registration: reg } }));
-          }
-        });
-      });
-    }).catch(() => {});
-  });
-}
+  } catch {
+    window.location.reload();
+  }
+});
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
   throw new Error("Could not find root element to mount to");
 }
+const root = createRoot(rootElement);
 
-const root = ReactDOM.createRoot(rootElement);
-root.render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-);
+// Customers who scan the QR code get the menu alone; the app (about ten times bigger) never loads on their phones.
+const isMenu = () => /^#\/qr(\?|$)/.test(window.location.hash);
+
+if (isMenu()) {
+  window.addEventListener('hashchange', () => { if (!isMenu()) window.location.reload(); });
+  void import('./pages/QrMenu').then(m => root.render(createElement(m.default)));
+} else {
+  void import('./main').then(m => m.mountApp(root));
+}

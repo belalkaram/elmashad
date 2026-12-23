@@ -12,6 +12,7 @@ const ACTION_LABELS: Record<string, { label: string; tone: 'info' | 'success' | 
   'sale.create': { label: 'إنشاء فاتورة بيع', tone: 'success' },
   'sale.void': { label: 'إلغاء فاتورة بيع', tone: 'danger' },
   'sale.payment_change': { label: 'تعديل طريقة دفع فاتورة', tone: 'warn' },
+  'menu.availability': { label: 'تغيير توفر صنف (متاح / Out of stock)', tone: 'warn' },
   'shift.open': { label: 'فتح وردية جديدة', tone: 'success' },
   'shift.close': { label: 'إغلاق وردية وجرد الدرج', tone: 'info' },
   'cash.expense': { label: 'صرف مصروف من درج النقدية', tone: 'warn' },

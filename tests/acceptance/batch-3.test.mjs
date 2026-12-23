@@ -30,6 +30,26 @@ test('Batch 3 (3.1) — QR route bundle is code-split and < 250KB gzipped', () =
   assert.ok(gzBytes < 250 * 1024, `QR chunk gzipped size (${gzBytes} bytes) must be < 250KB`);
 });
 
+test('The QR menu loads without the rest of the app, < 80KB gzipped', () => {
+  const assetsDir = path.resolve('dist/assets');
+  const html = fs.readFileSync(path.resolve('dist/index.html'), 'utf8');
+  const entry = html.match(/<script type="module"[^>]*assets\/([^"]+)"/)[1];
+  const menu = fs.readdirSync(assetsDir).find(f => /^QrMenu.*\.js$/.test(f));
+  assert.ok(menu, 'the menu has its own file');
+  const loaded = new Set();
+  const load = file => {
+    if (loaded.has(file)) return;
+    loaded.add(file);
+    const code = fs.readFileSync(path.join(assetsDir, file), 'utf8');
+    for (const [, dep] of code.matchAll(/(?:from|import)\s*"\.\/([^"]+\.js)"/g)) load(dep);
+  };
+  load(entry);
+  load(menu);
+  assert.ok(![...loaded].some(f => /^(main|CustomerOrder)/.test(f)), `the menu must not pull in the app: ${[...loaded]}`);
+  const gz = [...loaded].reduce((sum, f) => sum + zlib.gzipSync(fs.readFileSync(path.join(assetsDir, f))).length, 0);
+  assert.ok(gz < 80 * 1024, `${gz} bytes`);
+});
+
 test('[SQLite] Batch 3 (3.1) — 20,000 orders startup query (?days=30&limit=500) completes in < 3 seconds', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'elmashad-20k-'));
   const seedPath = path.join(tmpDir, 'big20k.db');

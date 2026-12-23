@@ -68,6 +68,8 @@ export async function startPgTestServer(options = {}) {
       PGLITE_DATA_DIR: pgDataDir,
       SERVER_PORT: String(port),
       NODE_ENV: 'test',
+      // QR ordering is off by default in the product; the suites that order by QR need it.
+      TEST_PLATFORM_MODULES: JSON.stringify({ 'cap:qr.ordering': true, ...JSON.parse(optEnv.TEST_PLATFORM_MODULES || '{}') }),
       TEST_ADMIN_PASSWORD: optEnv.TEST_ADMIN_PASSWORD || 'test-admin-password-123',
     },
     stdio: ['ignore', 'pipe', 'pipe'],

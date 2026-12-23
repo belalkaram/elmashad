@@ -1,5 +1,6 @@
 const router = require('express').Router();
-const { query } = require('../db');
+const { query, withTransaction } = require('../db');
+const { writeAudit } = require('../lib/userAuth');
 const { ensureD3Schema } = require('../lib/d3Schema');
 const { HttpError } = require('../lib/authCore');
 const { normalizeBarcode } = require('../../core/barcode.mjs');
@@ -60,6 +61,22 @@ router.put('/:id', async (req, res, next) => {
        JSON.stringify(variants || []), JSON.stringify(addons || []), JSON.stringify(recipe || []), cleanBarcode]
     );
     res.json({ ...req.body, id: req.params.id, barcode: cleanBarcode || '' });
+  } catch (e) { next(e); }
+});
+
+// The sales screen's long press: changes nothing but whether the item can be sold.
+router.put('/:id/availability', async (req, res, next) => {
+  try {
+    const { available } = req.body || {};
+    if (typeof available !== 'boolean') {
+      throw new HttpError(422, 'VALIDATION', 'حالة الصنف غير صالحة', { available: 'مطلوب' });
+    }
+    await withTransaction(async tx => {
+      const { rows } = await tx.query('UPDATE menu_items SET available=$2, updated_at=NOW() WHERE id=$1 RETURNING name_ar', [req.params.id, available]);
+      if (!rows.length) throw new HttpError(404, 'NOT_FOUND', 'الصنف غير موجود');
+      await writeAudit(tx, req.user, 'menu.availability', 'menu_item', req.params.id, { nameAr: rows[0].name_ar, available });
+    });
+    res.json({ id: req.params.id, available });
   } catch (e) { next(e); }
 });
 

@@ -30,6 +30,7 @@ import { api } from '../services/api';
 import { allocateOrderIdentity, getOrderDisplayNumber } from '../services/deviceIdentity';
 import { calculateLineTotal, calculateLineUnitPrice, convertCustomerOrderToCartItems } from '../features/pos/pricing.mjs';
 import { cashTender, isQuickKey, KEYPAD, pressCashKey, sanitizeCash } from '../features/pos/cashTender';
+import { HoldTile } from '../features/pos/HoldTile';
 import '../features/pos/pos.css';
 import {
   findTableByNumber, hasTab, linesTotal, mergeLines, mergeTabs, removeFromTab, freeTable, sendToTable, TAB_ERRORS, tabLines, tabSignature, transferTab,
@@ -55,7 +56,7 @@ const CATEGORY_COLORS = [
 ];
 
 const POS: React.FC = () => {
-  const { menuItems, addOrder, categories, settings, nextOrderPreview, customers, addCustomer, activeShift, openShift, closeShift, customerOrders, refreshCustomerOrders, tables, floors, pendingSyncTableIds, updateTable, saveTableNow, applyTableLocally, refreshTables, refreshData } = useData();
+  const { menuItems, setItemAvailability, refreshAvailability, addOrder, categories, settings, nextOrderPreview, customers, addCustomer, activeShift, openShift, closeShift, customerOrders, refreshCustomerOrders, tables, floors, pendingSyncTableIds, updateTable, saveTableNow, applyTableLocally, refreshTables, refreshData } = useData();
   const { t, language, setLanguage } = useLanguage();
   const ar = language === 'ar';
   const { user, userRole, logout } = useAuth();
@@ -96,7 +97,7 @@ const POS: React.FC = () => {
   // The bill being paid: what is already on the table plus what is still in the cart.
   const billLines = useMemo(() => (onTable.length ? mergeLines([...onTable, ...cart]) : cart), [onTable, cart]);
   const tableBusy = useRef(false);
-  const qrOn = isOn('page:qr');
+  const qrOn = isOn('cap:qr.ordering');
   const kitchenOn = isOn('page:kitchen');
   const holdOn = isOn('cap:pos.hold');
   const canCash = isOn('cap:pos.cash');
@@ -158,6 +159,14 @@ const POS: React.FC = () => {
     }, 4000);
     return () => clearInterval(interval);
   }, [refreshCustomerOrders, qrOn]);
+
+  // Another cashier may have switched an item off.
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) void refreshAvailability(); };
+    const interval = setInterval(refresh, 30_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', refresh); };
+  }, [refreshAvailability]);
 
   useEffect(() => {
     const currentIds = new Set(customerOrders.map(order => order.id));
@@ -380,6 +389,14 @@ const POS: React.FC = () => {
     } catch (err: any) {
       addToast(err?.message || 'تعذر إغلاق الوردية', 'error');
     }
+  };
+
+  const toggleAvailability = async (item: MenuItem) => {
+    const available = !item.available;
+    if (!await setItemAvailability(item.id, available)) return;
+    addToast(available
+      ? (ar ? `${item.nameAr}: رجع متاح` : `${item.nameEn} is available again`)
+      : (ar ? `${item.nameAr}: بقى غير متاح في المنيو` : `${item.nameEn} is now out of stock`), 'success');
   };
 
   const handleProductClick = (item: MenuItem) => {
@@ -880,14 +897,17 @@ const POS: React.FC = () => {
                 const category = categories.find(c => c.id === item.categoryId);
                 const Icon = CATEGORY_ICONS.find(([re]) => re.test(`${category?.nameAr} ${category?.nameEn}`))?.[1] || Utensils;
                 return (
-                  <button key={item.id} disabled={!item.available} onClick={() => handleProductClick(item)} className={`pos-tile ${count > 0 ? 'is-picked' : ''}`}>
+                  <HoldTile key={item.id} className={count > 0 ? 'is-picked' : ''} available={item.available}
+                    holdLabel={item.available ? (ar ? 'هيبقى غير متاح' : 'Marking out of stock') : (ar ? 'هيرجع متاح' : 'Making available')}
+                    onTap={() => handleProductClick(item)} onHold={() => void toggleAvailability(item)}>
                     {item.image
                       ? <img src={item.image} alt="" className="pos-dot" />
                       : <span className="pos-dot" style={{ backgroundColor: getCategoryColor(item.categoryId) }}><Icon size={30} /></span>}
                     <span className="pos-name">{ar ? item.nameAr : item.nameEn}</span>
                     <span className="pos-price">{item.basePrice} {currency}</span>
                     {count > 0 && <span className="pos-count">{count}</span>}
-                  </button>
+                    {!item.available && <span className="pos-out">{ar ? 'غير متاح' : 'Out of stock'}</span>}
+                  </HoldTile>
                 );
               })}
             </div>

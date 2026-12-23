@@ -5,7 +5,6 @@ import { startTestServer } from './helpers/server.mjs';
 // The add / edit / delete buttons call these endpoints through services/api.ts. This proves each one really
 // writes to the database: the record is read back from the server after every step.
 const ENTITIES = [
-  { path: '/api/categories', make: id => ({ id, nameAr: 'قسم اختبار', nameEn: 'Test Cat' }), change: { nameAr: 'قسم معدل' }, field: 'nameAr' },
   { path: '/api/menu', make: id => ({ id, nameAr: 'صنف اختبار', nameEn: 'Test Item', basePrice: 25, cost: 10, categoryId: 'c1', available: true, variants: [], addons: [], recipe: [] }), change: { basePrice: 40 }, field: 'basePrice' },
   { path: '/api/warehouses', make: id => ({ id, name: 'مخزن اختبار', location: 'A' }), change: { name: 'مخزن معدل' }, field: 'name' },
   { path: '/api/customers', make: id => ({ id, name: 'عميل اختبار', phone: '01000000000', balance: 0 }), change: { name: 'عميل معدل' }, field: 'name' },

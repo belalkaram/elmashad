@@ -4,6 +4,8 @@ const { query, withTransaction } = require('../db');
 const { HttpError } = require('../lib/authCore');
 const { toPiasters, fromPiasters, mulMoney, roundMoney } = require('../lib/money');
 const { requireArray, requirePositiveNumber, optionalString } = require('../lib/validate');
+const { loadCore, readConfig } = require('../platform/store');
+const { MENU_SECTIONS, sectionOf, sortCategories } = require('../../core/menuSections.mjs');
 const { notify, money, moneyEn } = require('../lib/notify');
 
 const rateBuckets = new Map();
@@ -142,6 +144,50 @@ async function priceOrderItems(tx, rawItems) {
   return { normalizedItems, subtotal, tax, total };
 }
 
+// Everything the QR menu shows, in one small response.
+router.get('/qr-menu', async (_req, res, next) => {
+  try {
+    const { effectiveFeatures, storeState } = await loadCore();
+    const [{ config }, cats, items, settingsRes] = await Promise.all([
+      readConfig(),
+      query('SELECT id, name_ar, name_en FROM categories'),
+      query('SELECT id, name_ar, name_en, base_price, category_id, available, variants FROM menu_items ORDER BY name_ar'),
+      query('SELECT data FROM app_settings WHERE id=1'),
+    ]);
+    const features = effectiveFeatures(config);
+    const settings = parseJson(settingsRes.rows[0]?.data, {});
+    const open = storeState(config).open && features.has('page:qr');
+    const sectionByCategory = new Map(cats.rows.map(c => [c.id, sectionOf({ id: c.id, nameAr: c.name_ar, nameEn: c.name_en }).key]));
+
+    // The CDN answers at once with its last copy and renews it behind the scenes; the page asks again seconds later.
+    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=2, stale-while-revalidate=86400');
+    res.json({
+      open,
+      ordering: open && features.has('cap:qr.ordering'),
+      nameAr: settings.restaurantNameAr || 'Terrèa',
+      nameEn: settings.restaurantNameEn || 'Terrèa',
+      currency: settings.currencyAr || 'ج.م',
+      sections: MENU_SECTIONS.map(s => ({
+        key: s.key,
+        nameAr: s.nameAr,
+        nameEn: s.nameEn,
+        items: !open ? [] : items.rows
+          .filter(r => (sectionByCategory.get(r.category_id) ?? 'desserts') === s.key)
+          .map(r => ({
+            id: r.id,
+            nameAr: r.name_ar,
+            nameEn: r.name_en,
+            price: parseFloat(r.base_price || 0),
+            available: Boolean(r.available),
+            sizes: parseJson(r.variants, []).map(v => ({ nameAr: v.nameAr, nameEn: v.nameEn, price: Number(v.price) })),
+          })),
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/menu', async (_req, res, next) => {
   try {
     const [cats, items, tablesRes, settingsRes] = await Promise.all([
@@ -153,12 +199,12 @@ router.get('/menu', async (_req, res, next) => {
 
     const rawSettings = parseJson(settingsRes.rows[0]?.data, {});
     res.json({
-      categories: cats.rows.map(r => ({
+      categories: sortCategories(cats.rows.map(r => ({
         id: r.id,
         nameAr: r.name_ar,
         nameEn: r.name_en,
         icon: r.icon,
-      })),
+      }))),
       menuItems: items.rows.map(r => ({
         id: r.id,
         nameAr: r.name_ar,

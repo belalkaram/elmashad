@@ -5,6 +5,7 @@ import {
   StockMovement, Notification, Category, Shift, Table, Floor, GamingDevice, GamingSession,
   CustomerOrder
 } from '../types';
+import { sortCategories } from '../core/menuSections.mjs';
 import { api, isOnline, ApiError, SaleRequestPayload, PartyLedgerEntry } from '../services/api';
 import { notify } from '../store/toastStore';
 import { useNotificationStore } from '../store/notificationStore';
@@ -52,15 +53,16 @@ export type SaleResult = { order: Order; syncState: 'saved' | 'queued' };
 
 interface DataContextType {
   categories: Category[];
-  addCategory: (c: Category) => void;
-  updateCategory: (c: Category) => void;
-  deleteCategory: (id: string) => void;
 
   menuItems: MenuItem[];
   setMenuItems: React.Dispatch<React.SetStateAction<MenuItem[]>>;
   addMenuItem: (item: MenuItem) => void;
   updateMenuItem: (item: MenuItem) => void;
   deleteMenuItem: (id: string) => void;
+  /** Out of stock / available again, for every cashier and the QR menu. Resolves to false when it could not be saved. */
+  setItemAvailability: (id: string, available: boolean) => Promise<boolean>;
+  /** Picks up availability changed on another device. */
+  refreshAvailability: () => Promise<void>;
 
   orders: Order[];
   setOrders: React.Dispatch<React.SetStateAction<Order[]>>;
@@ -203,11 +205,7 @@ async function writeAndSync<T extends { id: string }>(
 
   if (isOnline()) {
     try {
-      if (entity === 'categories') {
-        if (operation === 'create') await api.categories.create(item as Category);
-        else if (operation === 'update') await api.categories.update(item as Category);
-        else await api.categories.remove((item as { id: string }).id);
-      } else if (entity === 'menuItems') {
+      if (entity === 'menuItems') {
         if (operation === 'create') await api.menu.create(item as MenuItem);
         else if (operation === 'update') await api.menu.update(item as MenuItem);
         else await api.menu.remove((item as { id: string }).id);
@@ -522,7 +520,7 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             ? 'لا يوجد اتصال بالإنترنت — أنت تعمل على البيانات المحفوظة محليًا.'
             : (rawErrMsg || 'تعذر الاتصال بالسيرفر — يتم عرض البيانات المحفوظة مؤقتًا.')
         );
-        setCategories(data.categories as Category[]);
+        setCategories(sortCategories(data.categories as Category[]));
         setMenuItems(data.menuItems as MenuItem[]);
         const shifts = data.shifts as Shift[];
         const openShiftOffline = shifts.find(s => s.status === 'open' && (!userId || s.userId === userId)) || null;
@@ -563,20 +561,6 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return () => window.removeEventListener('cafe:sync-flushed', onSyncFlushed);
   }, [refreshData]);
 
-  // ── Categories ─────────────────────────────────────────────────────────────
-  const addCategory = useCallback((c: Category) => {
-    setCategories(prev => [...prev, c]);
-    void writeAndSync('categories', 'categories', 'create', c);
-  }, []);
-  const updateCategory = useCallback((c: Category) => {
-    setCategories(prev => prev.map(x => x.id === c.id ? c : x));
-    void writeAndSync('categories', 'categories', 'update', c);
-  }, []);
-  const deleteCategory = useCallback((id: string) => {
-    setCategories(prev => prev.filter(x => x.id !== id));
-    void writeAndSync('categories', 'categories', 'delete', { id });
-  }, []);
-
   // ── Menu ───────────────────────────────────────────────────────────────────
   const addMenuItem = useCallback((item: MenuItem) => {
     setMenuItems(prev => [...prev, item]);
@@ -589,6 +573,38 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const deleteMenuItem = useCallback((id: string) => {
     setMenuItems(prev => prev.filter(x => x.id !== id));
     void writeAndSync('menuItems', 'menuItems', 'delete', { id });
+  }, []);
+  const availabilityEdits = useRef(0);
+  const applyAvailability = useCallback((id: string, available: boolean) => {
+    setMenuItems(prev => prev.map(x => x.id === id ? { ...x, available } : x));
+  }, []);
+  const setItemAvailability = useCallback(async (id: string, available: boolean) => {
+    // Not queued while offline: customers would keep ordering from a menu that says otherwise.
+    availabilityEdits.current++;
+    applyAvailability(id, available);
+    try {
+      await api.menu.setAvailability(id, available);
+      const saved = (await idbGetAll<MenuItem>('menuItems')).find(x => x.id === id);
+      if (saved) await idbPut('menuItems', { ...saved, available });
+      return true;
+    } catch (err) {
+      applyAvailability(id, !available);
+      notify.error(err instanceof ApiError && !err.isNetworkError ? err.message : 'الصنف متغيرش: محتاج إنترنت عشان المنيو يتحدّث');
+      return false;
+    } finally {
+      availabilityEdits.current++;
+    }
+  }, [applyAvailability]);
+  const refreshAvailability = useCallback(async () => {
+    if (!isOnline()) return;
+    const edits = availabilityEdits.current;
+    const fresh = await api.menu.list().catch(() => null);
+    // An item was switched here while the list was on its way: that list may be older than the switch.
+    if (!fresh || edits !== availabilityEdits.current) return;
+    const byId = new Map<string, boolean>(fresh.map(x => [x.id, x.available] as const));
+    setMenuItems(prev => prev.some(x => byId.has(x.id) && byId.get(x.id) !== x.available)
+      ? prev.map(x => byId.has(x.id) ? { ...x, available: byId.get(x.id)! } : x)
+      : prev);
   }, []);
 
   // ── Orders / Sales ────────────────────────────────────────────────────────
@@ -1065,8 +1081,8 @@ export const DataProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   return (
     <DataContext.Provider value={{
-      categories, addCategory, updateCategory, deleteCategory,
-      menuItems, setMenuItems, addMenuItem, updateMenuItem, deleteMenuItem,
+      categories,
+      menuItems, setMenuItems, addMenuItem, updateMenuItem, deleteMenuItem, setItemAvailability, refreshAvailability,
       orders, setOrders, createSale, addOrder, voidSale, changeSalePaymentMethod,
       lastCompletedOrderId, deviceCode, nextOrderPreview,
       customerOrders, refreshCustomerOrders,

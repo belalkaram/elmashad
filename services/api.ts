@@ -231,6 +231,7 @@ export const api = {
     create: (d: MenuItem) => post<MenuItem>('/menu', d),
     update: (d: MenuItem) => put<MenuItem>(`/menu/${d.id}`, d),
     remove: (id: string) => del<void>(`/menu/${id}`),
+    setAvailability: (id: string, available: boolean) => put<{ id: string; available: boolean }>(`/menu/${encodeURIComponent(id)}/availability`, { available }),
   },
 
   orders: {
