@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Moon, SlidersHorizontal } from 'lucide-react';
+import { Moon, SlidersHorizontal, Smartphone } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useFeatures } from '../../context/FeaturesContext';
 import { api } from '../../services/api';
@@ -81,6 +81,17 @@ export const NotificationPreferences: React.FC = () => {
             </div>
           );
         })}
+      </section>
+
+      <section className="rounded-3xl border border-cardAccent bg-surface p-5">
+        <label className="flex cursor-pointer items-center justify-between gap-3">
+          <span>
+            <span className="flex items-center gap-2 font-black text-textPrimary"><Smartphone size={18} className="text-primary" /> إشعار على نفس الجهاز</span>
+            <span className="mt-1 block text-xs font-bold text-secondary">يوصلك إشعار حتى لو إنت اللي عملت العملية من الجهاز ده. لو قفلته، باقي أجهزتك بس اللي هتستلم.</span>
+          </span>
+          <input type="checkbox" className="h-6 w-6 shrink-0 accent-[var(--color-primary)]" checked={prefs.ownDevice} disabled={saving}
+            onChange={e => void save({ ...prefs, ownDevice: e.target.checked })} />
+        </label>
       </section>
 
       <section className="rounded-3xl border border-cardAccent bg-surface p-5">

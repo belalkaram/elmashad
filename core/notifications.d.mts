@@ -17,6 +17,8 @@ export interface NotificationType {
 export interface NotificationPrefs {
   modes: Record<string, NotificationMode>;
   quiet: { from: string; to: string } | null;
+  /** Also notify the device the operation was done on. */
+  ownDevice: boolean;
 }
 
 export const NOTIFICATION_MODES: NotificationMode[];
