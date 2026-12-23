@@ -95,7 +95,7 @@ async function savePrefs(userId, input) {
 }
 
 /** Sends the new notifications to every signed-in device whose user may see them and asked for push. */
-async function pushToDevices(events, exceptSession) {
+async function pushToDevices(events, actorSession) {
   if (!push.vapidConfig()) return;
   await push.ensurePushSchema();
   const { rows: devices } = await query(
@@ -110,9 +110,9 @@ async function pushToDevices(events, exceptSession) {
   if (devices.length === 0) return;
   const { rows: roles } = await query('SELECT * FROM app_roles');
 
-  await Promise.all(devices.filter(d => d.session_hash !== exceptSession).map(async device => {
+  await Promise.all(devices.map(async device => {
     const prefs = parsePrefs(device.user_prefs);
-    if (isQuietNow(prefs)) return;
+    if (isQuietNow(prefs) || (!prefs.ownDevice && device.session_hash === actorSession)) return;
     const slug = effectiveRole(device.user_role);
     const { permissions } = buildRoleMeta(slug, roles.find(r => r.slug === slug));
     const wanted = new Set(typesForPermissions(permissions).filter(t => modeOf(prefs, t) === 'push').map(t => t.id));

@@ -23,7 +23,9 @@ test('Notification rules: audience by permission, preferences, quiet hours', () 
   const saleNew = NOTIFICATION_TYPES.find(t => t.id === 'sale_new');
   assert.equal(modeOf({}, saleNew), 'off');
   const clean = sanitizePrefs({ modes: { sale_new: 'push', stock_low: 'loud', nope: 'off' }, quiet: { from: '23:00', to: '25:00' } });
-  assert.deepEqual(clean, { modes: { sale_new: 'push' }, quiet: null });
+  assert.deepEqual(clean, { modes: { sale_new: 'push' }, quiet: null, ownDevice: true });
+  assert.equal(sanitizePrefs({ ownDevice: false }).ownDevice, false);
+  assert.deepEqual(NOTIFICATION_TYPES.filter(t => t.mode !== 'push').map(t => t.id), ['sale_new'], 'everything but ordinary sales reaches the phone by default');
 
   const at = iso => new Date(iso);
   const night = { quiet: { from: '23:00', to: '08:00' } };
@@ -58,6 +60,9 @@ async function startPhone() {
       for (let i = 0; i < 100 && messages.length < count; i++) await new Promise(r => setTimeout(r, 50));
       await new Promise(r => setTimeout(r, 150)); // anything extra would have arrived by now
       return messages.map(m => m.url + ' ' + m.title);
+    },
+    async settle() {
+      for (let n = -1; n !== messages.length;) { n = messages.length; await new Promise(r => setTimeout(r, 500)); }
     },
     stop: () => new Promise(r => { srv.closeAllConnections(); srv.close(r); }),
   };
@@ -103,6 +108,7 @@ for (const [mode, extraEnv] of [['SQLite', {}], ['PostgreSQL (PGlite)', { PGLITE
       assert.deepEqual(await kinds(admin), []);
 
       // Shift + sales
+      await call(admin, '/api/notifications/prefs', { modes: { sale_credit: 'list' } }, 'PUT');
       const shiftId = `n-sh-${uuid()}`;
       await call(admin, '/api/shifts/open', { id: shiftId, startBalance: 100 });
       let number = 0;
@@ -129,8 +135,8 @@ for (const [mode, extraEnv] of [['SQLite', {}], ['PostgreSQL (PGlite)', { PGLITE
       assert.equal(afterOut.find(n => n.kind === 'stock_low').type, 'error');
       assert.match(afterOut.find(n => n.kind === 'stock_low').messageAr, /لبن: خلص/);
       assert.match(afterOut.find(n => n.kind === 'sale_discount').messageAr, /ضيافة/);
-      assert.deepEqual(await phone.waitFor(3).then(m => m.map(x => x.split(' ')[0]).sort()),
-        ['/#/inventory/shortage', '/#/inventory/shortage', '/#/invoices/sales'], 'only the "push" types go to the phone, once each');
+      assert.deepEqual(await phone.waitFor(4).then(m => m.map(x => x.split(' ')[0]).sort()),
+        ['/#/inventory/shortage', '/#/inventory/shortage', '/#/invoices/sales', '/#/pos/shifts'], 'only the "push" types go to the phone, once each');
 
       // Everything else that can happen
       await call(admin, `/api/sales/${first.id}/payment-method`, { paymentMethod: 'instapay' });
@@ -179,6 +185,9 @@ for (const [mode, extraEnv] of [['SQLite', {}], ['PostgreSQL (PGlite)', { PGLITE
       assert.deepEqual(await kinds(cashier), []);
       assert.ok((await kinds(admin)).length > 15);
 
+      await phone.settle();
+      assert.ok(phone.messages.some(m => m.url === '/#/suppliers'), 'a supplier payment reaches the phone');
+
       // Preferences: switch a type off, another to the phone, then quiet hours
       await call(admin, '/api/notifications/prefs', { modes: { shift_open: 'off', sale_new: 'push' } }, 'PUT');
       assert.ok(!(await kinds(admin)).includes('shift_open'));
@@ -199,12 +208,19 @@ for (const [mode, extraEnv] of [['SQLite', {}], ['PostgreSQL (PGlite)', { PGLITE
       assert.equal(phone.messages.length, sent, 'silent during quiet hours');
       assert.ok((await list(admin)).length === 100 || (await list(admin)).length > before, 'but still in the bell');
 
-      // The device that did it is not notified; a dead push service never blocks a sale
+      // The device that did it is notified too, unless its user switched that off
       await call(owner, '/api/notifications/prefs', { modes: { sale_new: 'push' } }, 'PUT');
+      sent = phone.messages.length;
+      await call(owner, '/api/sales', sale({ shiftId: shift3 }));
+      await phone.waitFor(sent + 1);
+      assert.equal(phone.messages.length, sent + 1);
+      await call(owner, '/api/notifications/prefs', { modes: { sale_new: 'push' }, ownDevice: false }, 'PUT');
       sent = phone.messages.length;
       await call(owner, '/api/sales', sale({ shiftId: shift3 }));
       await phone.waitFor(sent);
       assert.equal(phone.messages.length, sent);
+
+      // A dead push service never blocks a sale
       await phone.stop();
       await call(admin, '/api/sales', sale({ shiftId: shift3 }));
     } finally {
