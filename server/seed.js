@@ -1,4 +1,5 @@
 const { query } = require('./db');
+const { MENU_SECTIONS } = require('../core/menuSections.mjs');
 
 async function seedDatabase() {
   // Settings
@@ -25,14 +26,7 @@ async function seedDatabase() {
   })]);
 
   // Categories
-  const categories = [
-    { id: 'cat-001', nameAr: 'المشروبات الساخنة', nameEn: 'Hot Drinks', icon: '☕' },
-    { id: 'cat-002', nameAr: 'المشروبات الباردة', nameEn: 'Cold Drinks', icon: '🥤' },
-    { id: 'cat-003', nameAr: 'السندويتشات', nameEn: 'Sandwiches', icon: '🥪' },
-    { id: 'cat-004', nameAr: 'الوجبات الرئيسية', nameEn: 'Main Dishes', icon: '🍽️' },
-    { id: 'cat-005', nameAr: 'الحلويات', nameEn: 'Desserts', icon: '🍰' },
-    { id: 'cat-006', nameAr: 'المقبلات', nameEn: 'Appetizers', icon: '🥗' },
-  ];
+  const categories = MENU_SECTIONS;
   for (const c of categories) {
     await query('INSERT INTO categories (id, name_ar, name_en, icon) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING',
       [c.id, c.nameAr, c.nameEn, c.icon]);
@@ -84,10 +78,10 @@ async function seedDatabase() {
     { id: 'menu-006', nameAr: 'سموذي فراولة', nameEn: 'Strawberry Smoothie', basePrice: 38, cost: 15, categoryId: 'cat-002', available: true, variants: [], addons: [], recipe: [{ inventoryItemId: 'inv-002', quantity: 0.2 }] },
     { id: 'menu-007', nameAr: 'ساندويتش دجاج', nameEn: 'Chicken Sandwich', basePrice: 45, cost: 18, categoryId: 'cat-003', available: true, variants: [], addons: [{ id: 'a1', nameAr: 'جبنة إضافية', nameEn: 'Extra Cheese', price: 10 }], recipe: [{ inventoryItemId: 'inv-004', quantity: 0.15 }, { inventoryItemId: 'inv-006', quantity: 1 }, { inventoryItemId: 'inv-007', quantity: 0.03 }] },
     { id: 'menu-008', nameAr: 'برجر لحم', nameEn: 'Beef Burger', basePrice: 65, cost: 28, categoryId: 'cat-003', available: true, variants: [{ id: 'v1', nameAr: 'عادي', nameEn: 'Regular', price: 65 }, { id: 'v2', nameAr: 'دبل', nameEn: 'Double', price: 90 }], addons: [{ id: 'a1', nameAr: 'بيض', nameEn: 'Egg', price: 8 }], recipe: [{ inventoryItemId: 'inv-005', quantity: 0.15 }, { inventoryItemId: 'inv-006', quantity: 1 }] },
-    { id: 'menu-009', nameAr: 'مشاوي مشكلة', nameEn: 'Mixed Grill', basePrice: 150, cost: 65, categoryId: 'cat-004', available: true, variants: [], addons: [], recipe: [{ inventoryItemId: 'inv-004', quantity: 0.2 }, { inventoryItemId: 'inv-005', quantity: 0.2 }, { inventoryItemId: 'inv-011', quantity: 0.15 }] },
-    { id: 'menu-010', nameAr: 'فتة دجاج', nameEn: 'Chicken Fattah', basePrice: 85, cost: 35, categoryId: 'cat-004', available: true, variants: [], addons: [], recipe: [{ inventoryItemId: 'inv-004', quantity: 0.25 }, { inventoryItemId: 'inv-011', quantity: 0.2 }] },
-    { id: 'menu-011', nameAr: 'سلطة خضراء', nameEn: 'Green Salad', basePrice: 25, cost: 8, categoryId: 'cat-006', available: true, variants: [], addons: [], recipe: [{ inventoryItemId: 'inv-008', quantity: 0.1 }, { inventoryItemId: 'inv-009', quantity: 0.1 }] },
-    { id: 'menu-012', nameAr: 'كنافة', nameEn: 'Kunafa', basePrice: 35, cost: 12, categoryId: 'cat-005', available: true, variants: [], addons: [{ id: 'a1', nameAr: 'آيس كريم', nameEn: 'Ice Cream', price: 15 }], recipe: [{ inventoryItemId: 'inv-015', quantity: 0.1 }, { inventoryItemId: 'inv-003', quantity: 0.05 }] },
+    { id: 'menu-009', nameAr: 'مشاوي مشكلة', nameEn: 'Mixed Grill', basePrice: 150, cost: 65, categoryId: 'cat-003', available: true, variants: [], addons: [], recipe: [{ inventoryItemId: 'inv-004', quantity: 0.2 }, { inventoryItemId: 'inv-005', quantity: 0.2 }, { inventoryItemId: 'inv-011', quantity: 0.15 }] },
+    { id: 'menu-010', nameAr: 'فتة دجاج', nameEn: 'Chicken Fattah', basePrice: 85, cost: 35, categoryId: 'cat-003', available: true, variants: [], addons: [], recipe: [{ inventoryItemId: 'inv-004', quantity: 0.25 }, { inventoryItemId: 'inv-011', quantity: 0.2 }] },
+    { id: 'menu-011', nameAr: 'سلطة خضراء', nameEn: 'Green Salad', basePrice: 25, cost: 8, categoryId: 'cat-003', available: true, variants: [], addons: [], recipe: [{ inventoryItemId: 'inv-008', quantity: 0.1 }, { inventoryItemId: 'inv-009', quantity: 0.1 }] },
+    { id: 'menu-012', nameAr: 'كنافة', nameEn: 'Kunafa', basePrice: 35, cost: 12, categoryId: 'cat-003', available: true, variants: [], addons: [{ id: 'a1', nameAr: 'آيس كريم', nameEn: 'Ice Cream', price: 15 }], recipe: [{ inventoryItemId: 'inv-015', quantity: 0.1 }, { inventoryItemId: 'inv-003', quantity: 0.05 }] },
   ];
   for (const item of menuItems) {
     await query(
@@ -166,7 +160,7 @@ async function seedDatabase() {
       id: 'ORD-1001',
       items: [
         { id: 'menu-001', nameAr: 'قهوة عربية', nameEn: 'Arabic Coffee', basePrice: 25, quantity: 2, totalItemPrice: 25, categoryId: 'cat-001' },
-        { id: 'menu-012', nameAr: 'كنافة', nameEn: 'Kunafa', basePrice: 35, quantity: 1, totalItemPrice: 35, categoryId: 'cat-005' }
+        { id: 'menu-012', nameAr: 'كنافة', nameEn: 'Kunafa', basePrice: 35, quantity: 1, totalItemPrice: 35, categoryId: 'cat-003' }
       ],
       subtotal: 85, total: 85, paymentMethod: 'cash', type: 'takeaway', status: 'completed',
       createdAt: formatISO(0, 9)
@@ -186,7 +180,7 @@ async function seedDatabase() {
       items: [
         { id: 'menu-008', nameAr: 'برجر لحم', nameEn: 'Beef Burger', basePrice: 65, quantity: 2, totalItemPrice: 65, categoryId: 'cat-003' },
         { id: 'menu-006', nameAr: 'سموذي فراولة', nameEn: 'Strawberry Smoothie', basePrice: 38, quantity: 2, totalItemPrice: 38, categoryId: 'cat-002' },
-        { id: 'menu-011', nameAr: 'سلطة خضراء', nameEn: 'Green Salad', basePrice: 25, quantity: 1, totalItemPrice: 25, categoryId: 'cat-006' }
+        { id: 'menu-011', nameAr: 'سلطة خضراء', nameEn: 'Green Salad', basePrice: 25, quantity: 1, totalItemPrice: 25, categoryId: 'cat-003' }
       ],
       subtotal: 231, total: 231, paymentMethod: 'cash', type: 'dine-in', status: 'completed',
       createdAt: formatISO(1, 14)
@@ -194,8 +188,8 @@ async function seedDatabase() {
     {
       id: 'ORD-1004',
       items: [
-        { id: 'menu-009', nameAr: 'مشاوي مشكلة', nameEn: 'Mixed Grill', basePrice: 150, quantity: 2, totalItemPrice: 150, categoryId: 'cat-004' },
-        { id: 'menu-010', nameAr: 'فتة دجاج', nameEn: 'Chicken Fattah', basePrice: 85, quantity: 1, totalItemPrice: 85, categoryId: 'cat-004' },
+        { id: 'menu-009', nameAr: 'مشاوي مشكلة', nameEn: 'Mixed Grill', basePrice: 150, quantity: 2, totalItemPrice: 150, categoryId: 'cat-003' },
+        { id: 'menu-010', nameAr: 'فتة دجاج', nameEn: 'Chicken Fattah', basePrice: 85, quantity: 1, totalItemPrice: 85, categoryId: 'cat-003' },
         { id: 'menu-005', nameAr: 'عصير برتقال', nameEn: 'Orange Juice', basePrice: 28, quantity: 3, totalItemPrice: 28, categoryId: 'cat-002' }
       ],
       subtotal: 469, total: 469, paymentMethod: 'instapay', type: 'dine-in', status: 'completed',
@@ -205,7 +199,7 @@ async function seedDatabase() {
       id: 'ORD-1005',
       items: [
         { id: 'menu-001', nameAr: 'قهوة عربية', nameEn: 'Arabic Coffee', basePrice: 25, quantity: 4, totalItemPrice: 25, categoryId: 'cat-001' },
-        { id: 'menu-012', nameAr: 'كنافة', nameEn: 'Kunafa', basePrice: 35, quantity: 2, totalItemPrice: 35, categoryId: 'cat-005' }
+        { id: 'menu-012', nameAr: 'كنافة', nameEn: 'Kunafa', basePrice: 35, quantity: 2, totalItemPrice: 35, categoryId: 'cat-003' }
       ],
       subtotal: 170, total: 170, paymentMethod: 'cash', type: 'takeaway', status: 'completed',
       createdAt: formatISO(2, 10)
@@ -223,7 +217,7 @@ async function seedDatabase() {
       id: 'ORD-1007',
       items: [
         { id: 'menu-002', nameAr: 'لاتيه', nameEn: 'Latte', basePrice: 35, quantity: 2, totalItemPrice: 35, categoryId: 'cat-001' },
-        { id: 'menu-012', nameAr: 'كنافة', nameEn: 'Kunafa', basePrice: 35, quantity: 1, totalItemPrice: 35, categoryId: 'cat-005' }
+        { id: 'menu-012', nameAr: 'كنافة', nameEn: 'Kunafa', basePrice: 35, quantity: 1, totalItemPrice: 35, categoryId: 'cat-003' }
       ],
       subtotal: 105, total: 105, paymentMethod: 'card', type: 'dine-in', status: 'completed',
       createdAt: formatISO(3, 16)
@@ -231,8 +225,8 @@ async function seedDatabase() {
     {
       id: 'ORD-1008',
       items: [
-        { id: 'menu-009', nameAr: 'مشاوي مشكلة', nameEn: 'Mixed Grill', basePrice: 150, quantity: 1, totalItemPrice: 150, categoryId: 'cat-004' },
-        { id: 'menu-011', nameAr: 'سلطة خضراء', nameEn: 'Green Salad', basePrice: 25, quantity: 2, totalItemPrice: 25, categoryId: 'cat-006' },
+        { id: 'menu-009', nameAr: 'مشاوي مشكلة', nameEn: 'Mixed Grill', basePrice: 150, quantity: 1, totalItemPrice: 150, categoryId: 'cat-003' },
+        { id: 'menu-011', nameAr: 'سلطة خضراء', nameEn: 'Green Salad', basePrice: 25, quantity: 2, totalItemPrice: 25, categoryId: 'cat-003' },
         { id: 'menu-005', nameAr: 'عصير برتقال', nameEn: 'Orange Juice', basePrice: 28, quantity: 2, totalItemPrice: 28, categoryId: 'cat-002' }
       ],
       subtotal: 256, total: 256, paymentMethod: 'cash', type: 'dine-in', status: 'completed',
@@ -258,7 +252,7 @@ async function seedDatabase() {
     {
       id: 'ORD-1011',
       items: [
-        { id: 'menu-010', nameAr: 'فتة دجاج', nameEn: 'Chicken Fattah', basePrice: 85, quantity: 2, totalItemPrice: 85, categoryId: 'cat-004' },
+        { id: 'menu-010', nameAr: 'فتة دجاج', nameEn: 'Chicken Fattah', basePrice: 85, quantity: 2, totalItemPrice: 85, categoryId: 'cat-003' },
         { id: 'menu-002', nameAr: 'لاتيه', nameEn: 'Latte', basePrice: 35, quantity: 2, totalItemPrice: 35, categoryId: 'cat-001' }
       ],
       subtotal: 240, total: 240, paymentMethod: 'cash', type: 'takeaway', status: 'completed',
@@ -269,7 +263,7 @@ async function seedDatabase() {
       items: [
         { id: 'menu-001', nameAr: 'قهوة عربية', nameEn: 'Arabic Coffee', basePrice: 25, quantity: 3, totalItemPrice: 25, categoryId: 'cat-001' },
         { id: 'menu-007', nameAr: 'ساندويتش دجاج', nameEn: 'Chicken Sandwich', basePrice: 45, quantity: 2, totalItemPrice: 45, categoryId: 'cat-003' },
-        { id: 'menu-012', nameAr: 'كنافة', nameEn: 'Kunafa', basePrice: 35, quantity: 2, totalItemPrice: 35, categoryId: 'cat-005' }
+        { id: 'menu-012', nameAr: 'كنافة', nameEn: 'Kunafa', basePrice: 35, quantity: 2, totalItemPrice: 35, categoryId: 'cat-003' }
       ],
       subtotal: 235, total: 235, paymentMethod: 'card', type: 'dine-in', status: 'completed',
       createdAt: formatISO(6, 17)

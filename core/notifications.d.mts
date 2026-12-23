@@ -9,7 +9,7 @@ export interface NotificationType {
   ar: string;
   en: string;
   needs: [resource: string, action: string];
-  page?: string;
+  feature?: string;
   url: string;
   mode: NotificationMode;
 }
@@ -24,7 +24,7 @@ export const NOTIFICATION_TYPES: NotificationType[];
 export const NOTIFICATION_GROUPS: { id: NotificationGroupId; ar: string; en: string }[];
 export const NOTIFICATION_TYPE_BY_ID: Map<string, NotificationType>;
 export function typesForPermissions(permissions: PermissionSet | null | undefined): NotificationType[];
-export function pageOf(type: NotificationType): string;
+export function featureOf(type: NotificationType): string;
 export function modeOf(prefs: NotificationPrefs | null | undefined, type: NotificationType): NotificationMode;
 export function sanitizePrefs(input: unknown): NotificationPrefs;
 export function isQuietNow(prefs: NotificationPrefs | null | undefined, now?: Date): boolean;

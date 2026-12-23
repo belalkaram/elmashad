@@ -26,6 +26,8 @@ export interface CapDef {
   pageId: string;
   labelAr: string;
   labelEn: string;
+  /** Off until the super admin enables it. */
+  optional?: boolean;
 }
 
 export interface ModuleDef {

@@ -12,7 +12,7 @@ export const NOTIFICATION_MODES = ['off', 'list', 'push'];
 
 // `needs` is the permission a user must hold over ALL records (an "own records only" scope is not enough).
 export const NOTIFICATION_TYPES = [
-  { id: 'qr_order', group: 'sales', ar: 'طلب QR جديد', en: 'New QR order', needs: ['pos', 'view'], page: 'qr', url: '/pos', mode: 'push' },
+  { id: 'qr_order', group: 'sales', ar: 'طلب QR جديد', en: 'New QR order', needs: ['pos', 'view'], feature: 'cap:qr.ordering', url: '/pos', mode: 'push' },
   { id: 'sale_new', group: 'sales', ar: 'كل فاتورة بيع جديدة', en: 'Every new sale', needs: ['sales_invoices', 'view'], url: '/invoices/sales', mode: 'off' },
   { id: 'sale_credit', group: 'sales', ar: 'بيع آجل', en: 'Credit sale', needs: ['sales_invoices', 'view'], url: '/customers', mode: 'list' },
   { id: 'sale_discount', group: 'sales', ar: 'خصم كبير (أكتر من 10%)', en: 'Large discount (over 10%)', needs: ['sales_invoices', 'view'], url: '/invoices/sales', mode: 'push' },
@@ -43,8 +43,8 @@ export const NOTIFICATION_GROUPS = [
 
 export const NOTIFICATION_TYPE_BY_ID = new Map(NOTIFICATION_TYPES.map(t => [t.id, t]));
 
-/** The page a type depends on: when the store has it switched off, the type cannot happen. */
-export const pageOf = type => type.page ?? PAGES.find(p => p.path === type.url).id;
+/** The feature a type depends on: when the store has it switched off, the type cannot happen. */
+export const featureOf = type => type.feature ?? `page:${PAGES.find(p => p.path === type.url).id}`;
 
 export const typesForPermissions = permissions =>
   NOTIFICATION_TYPES.filter(t => scopeOf(permissions, t.needs[0], t.needs[1]) === 'all');

@@ -1,9 +1,9 @@
 import { SelectField } from '../components/ui/filters/SelectField';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
-import { MenuItem, ProductVariant, ProductAddon, RecipeItem, Category } from '../types';
+import { MenuItem, ProductVariant, ProductAddon, RecipeItem } from '../types';
 import {
     Plus, Edit3, Trash2, XCircle, ChefHat, Coffee, Cake,
     UtensilsCrossed, Settings2, Trash, Archive, Download,
@@ -11,6 +11,7 @@ import {
     Sparkles, ExternalLink, Image as ImageIcon, FileJson, ArrowLeftRight,
     LayoutGrid, List
 } from 'lucide-react';
+import { sectionOf } from '../core/menuSections.mjs';
 import { useToastStore } from '../store/toastStore';
 import { validateVariantPrices } from '../features/pos/pricing.mjs';
 import * as XLSX from 'xlsx';
@@ -18,9 +19,11 @@ import { useBulkSelection } from '../components/ui/bulk/useBulkSelection';
 import { BulkBar, BulkAction, RowCheckbox } from '../components/ui/bulk/BulkBar';
 
 const Menu: React.FC = () => {
-    const { menuItems, addMenuItem, updateMenuItem, deleteMenuItem, categories, addCategory, settings, inventory } = useData();
+    const { menuItems, addMenuItem, updateMenuItem, deleteMenuItem, refreshAvailability, categories, settings, inventory } = useData();
     const { t, language } = useLanguage();
     const { addToast } = useToastStore();
+    // Saving an item sends all of it: start from what the cashiers have marked out of stock.
+    useEffect(() => { void refreshAvailability(); }, [refreshAvailability]);
     const currency = language === 'ar' ? settings.currencyAr : settings.currencyEn;
 
     const [showModal, setShowModal] = useState(false);
@@ -106,9 +109,10 @@ const Menu: React.FC = () => {
 
     const handleDownloadTemplate = () => {
         const rows = [
-            ["بيتزا مشكل", "Mixed Pizza", "بيتزا", "Pizza", "100", "صغير"],
-            ["بيتزا مشكل", "Mixed Pizza", "بيتزا", "Pizza", "150", "كبير"],
-            ["عصير مانجو", "Mango Juice", "مشروبات", "Drinks", "40", ""],
+            ["قهوة تركي", "Turkish Coffee", "مشروبات ساخنة", "Hot Drinks", "20", "سنجل"],
+            ["قهوة تركي", "Turkish Coffee", "مشروبات ساخنة", "Hot Drinks", "30", "دوبل"],
+            ["عصير مانجو", "Mango Juice", "مشروبات باردة", "Cold Drinks", "40", ""],
+            ["كنافة", "Kunafa", "حلويات", "Desserts", "35", ""],
         ];
         const ws = XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS, ...rows]);
         ws['!cols'] = [{ wch: 22 }, { wch: 22 }, { wch: 16 }, { wch: 16 }, { wch: 10 }, { wch: 22 }];
@@ -143,13 +147,8 @@ const Menu: React.FC = () => {
 
                 const rows = jsonData.slice(1);
                 const importedMap = new Map<string, MenuItem>();
-                const categoryMap = new Map<string, Category>();
                 const key = (v: string) => v.trim().toLowerCase();
 
-                categories.forEach(c => {
-                    categoryMap.set(key(c.nameAr), c);
-                    categoryMap.set(key(c.nameEn), c);
-                });
                 const existingByName = new Map(menuItems.map(m => [key(m.nameAr), m]));
 
                 let skipped = 0;
@@ -164,13 +163,8 @@ const Menu: React.FC = () => {
                     if (!nameAr && !catAr && columns[4] === undefined) return; // blank line
                     if (!nameAr || !catAr || !Number.isFinite(price) || price < 0) { skipped++; return; }
 
-                    let targetCat = categoryMap.get(key(catAr)) || (catEn ? categoryMap.get(key(catEn)) : undefined);
-                    if (!targetCat) {
-                        targetCat = { id: `CAT-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, nameAr: catAr, nameEn: catEn || catAr };
-                        addCategory(targetCat);
-                        categoryMap.set(key(catAr), targetCat);
-                        if (catEn) categoryMap.set(key(catEn), targetCat);
-                    }
+                    // Whatever the file calls it, the item goes into one of the three menu sections.
+                    const categoryId = (categories.find(c => key(c.nameAr) === key(catAr)) ?? sectionOf({ nameAr: catAr, nameEn: catEn })).id;
 
                     const variant = optionName
                         ? { id: `VAR-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, nameAr: optionName, nameEn: optionName, price }
@@ -186,7 +180,7 @@ const Menu: React.FC = () => {
                         ...(previous ?? { id: `PROD-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, cost: 0, available: true, image: '', addons: [], recipe: [] }),
                         nameAr,
                         nameEn: nameEn || previous?.nameEn || nameAr,
-                        categoryId: targetCat.id,
+                        categoryId,
                         basePrice: price,
                         variants: variant ? [variant] : [],
                     } as MenuItem);

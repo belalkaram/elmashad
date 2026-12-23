@@ -81,6 +81,7 @@ const PUBLIC_API_ROUTES = new Set([
   'POST /api/auth/logout',
   'POST /api/push/ack', // authorised by the one-off token inside the push message (see tests/push.test.mjs)
   'GET /api/public/menu',
+  'GET /api/public/qr-menu',
   'GET /api/public/orders/:token',
   'POST /api/public/orders',
   'PUT /api/public/orders/:id',
@@ -94,6 +95,7 @@ const CASHIER_ALLOWED_ROUTES = new Set([
   'GET /api/sync/pull',
   'GET /api/categories',
   'GET /api/menu',
+  'PUT /api/menu/:id/availability',
   'GET /api/tables',
   'GET /api/customers',
   'GET /api/customers/:id/statement',
