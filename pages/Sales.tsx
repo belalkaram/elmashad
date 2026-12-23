@@ -1,5 +1,5 @@
 import { SelectField } from '../components/ui/filters/SelectField';
-import { toDateKey } from '../utils/dateRange';
+import { toDateKey, todayKey } from '../utils/dateRange';
 import { DateRangeFilter } from '../components/ui/filters/DateRangeFilter';
 import { confirmAsync } from '../store/confirmStore';
 
@@ -11,7 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import { useFeatures } from '../context/FeaturesContext';
 import { usePermissions } from '../security/usePermissions';
 import {
-  Calendar, Printer, FileDown, Eye, Search,
+  Calendar, FileDown, Eye, Search,
   Filter, RotateCcw, User, FileText, Edit3,
   ShoppingBag, Banknote, CreditCard, Smartphone,
   CheckCircle2, XCircle, Clock, Package, X, Save, Trash2, History
@@ -21,9 +21,8 @@ import { ReceiptTemplate } from '../components/ReceiptTemplate';
 import { Input, Button } from '../components/ui/Atoms';
 import { Modal } from '../components/ui/Modal';
 import { notify } from '../store/toastStore';
-import * as XLSX from 'xlsx';
+import { exportExcel } from '../utils/excel';
 import { printTaxInvoiceA4, printThermalReceipt } from '../utils/printService';
-import { generateZatcaBase64 } from '../utils/zatca';
 import { getOrderDisplayNumber } from '../services/deviceIdentity';
 import { isCountedSale } from '../core/salePayload.mjs';
 
@@ -144,9 +143,8 @@ const Sales: React.FC = () => {
   };
 
   const handlePrint = (order: Order, type: 'a4' | 'thermal' = 'thermal') => {
-    const qrValue = generateZatcaBase64(settings.restaurantNameAr, settings.taxId, order.createdAt, order.total.toString(), order.tax.toString());
-    if (type === 'a4') printTaxInvoiceA4({ order, settings, currency, language, qrValue });
-    else printThermalReceipt({ order, settings, currency, language, qrValue });
+    if (type === 'a4') printTaxInvoiceA4({ order, settings, currency, language });
+    else printThermalReceipt({ order, settings, currency, language });
   };
 
   const visibleInvoiceEditLogs = useMemo(() => {
@@ -195,24 +193,37 @@ const Sales: React.FC = () => {
   };
 
   const handleExportExcel = () => {
-    const data = filteredOrders.map(o => ({
-      'رقم الطلب': getOrderDisplayNumber(o),
-      'التاريخ': new Date(o.createdAt).toLocaleDateString('ar-EG'),
-      'الوقت': new Date(o.createdAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
-      'المسؤول': o.performedBy?.name || '',
-      'تفاصيل الطلب': o.items.map(i => `${i.nameAr || i.nameEn} x${i.quantity}`).join(' | '),
-      'نوع الخدمة': orderTypeLabel(o),
-      'اسم العميل': o.customerName || '',
-      'طريقة الدفع': paymentLabel(o.paymentMethod),
-      'الإجمالي': o.total,
-      'الضريبة': o.tax,
-      'الحالة': statusConfig[o.status]?.label || o.status,
-    }));
-    const ws = XLSX.utils.json_to_sheet(data);
-    ws['!cols'] = [15, 12, 10, 15, 50, 12, 15, 12, 12, 10, 10].map(wch => ({ wch }));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'فواتير البيع');
-    XLSX.writeFile(wb, `sales_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    const counted = filteredOrders.filter(o => o.status !== 'voided');
+    const period = dateFrom || dateTo ? `${dateFrom || '...'} إلى ${dateTo || todayKey()}` : `حتى ${todayKey()}`;
+    void exportExcel({
+      fileName: `فواتير البيع - ${period}`,
+      sheet: 'فواتير البيع',
+      title: `${settings.restaurantNameAr} - فواتير البيع`,
+      subtitle: period,
+      columns: [
+        { header: 'رقم الطلب', width: 14 }, { header: 'التاريخ', width: 14 }, { header: 'الوقت', width: 12 },
+        { header: 'المسؤول', width: 18 }, { header: 'تفاصيل الطلب', width: 50 }, { header: 'نوع الخدمة', width: 18 },
+        { header: 'اسم العميل', width: 20 }, { header: 'طريقة الدفع', width: 14 }, { header: 'الإجمالي', width: 14, kind: 'money' },
+        { header: 'الضريبة', width: 12, kind: 'money' }, { header: 'الحالة', width: 12 },
+      ],
+      rows: filteredOrders.map(o => [
+        getOrderDisplayNumber(o),
+        toDateKey(o.createdAt),
+        new Date(o.createdAt).toLocaleTimeString('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }),
+        o.performedBy?.name,
+        o.items.map(i => `${i.nameAr || i.nameEn} ×${i.quantity}`).join('، '),
+        orderTypeLabel(o),
+        o.customerName,
+        paymentLabel(o.paymentMethod),
+        o.total,
+        o.tax,
+        statusConfig[o.status]?.label || o.status,
+      ]),
+      summary: [
+        { label: 'فواتير سارية', value: counted.length },
+        { label: 'إجمالي الفواتير السارية', value: counted.reduce((s, o) => s + o.total, 0), money: true },
+      ],
+    });
   };
 
   return (
@@ -471,10 +482,11 @@ const Sales: React.FC = () => {
                         {perms.can('sales_invoices', 'print') && (
                           <button
                             onClick={() => handlePrint(order, 'thermal')}
-                            title="طباعة"
+                            title="عرض PDF"
+                            aria-label="عرض PDF"
                             className="p-2 bg-background border border-cardAccent text-secondary hover:text-accentGreen hover:border-accentGreen/30 rounded-xl transition-all"
                           >
-                            <Printer size={15} />
+                            <FileText size={15} />
                           </button>
                         )}
                       </div>
@@ -553,10 +565,10 @@ const Sales: React.FC = () => {
             <div className="grid grid-cols-3 gap-2">
               <Button variant="outline" onClick={() => setViewOrder(null)}>إغلاق</Button>
               <Button variant="outline" onClick={() => handlePrint(viewOrder, 'a4')} className="gap-1 border-accentBlue text-accentBlue hover:bg-accentBlue hover:text-white">
-                <FileText size={14} /> A4
+                <FileText size={14} /> فاتورة PDF
               </Button>
               <Button onClick={() => handlePrint(viewOrder, 'thermal')} className="gap-1">
-                <Printer size={14} /> حراري
+                <FileText size={14} /> إيصال PDF
               </Button>
             </div>
           </Modal.Footer>

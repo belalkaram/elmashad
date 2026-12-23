@@ -64,11 +64,7 @@ const Settings: React.FC = () => {
         setIsBackingUp(true);
         try {
             const result = await createBackup();
-            if (result) {
-                addToast('تم تصدير النسخة الاحتياطية بنجاح', 'success');
-            } else {
-                addToast('تم إلغاء التصدير', 'info');
-            }
+            if (!result) addToast('تم إلغاء التصدير', 'info');
         } catch (error) {
             addToast('فشل في تصدير النسخة الاحتياطية', 'error');
         } finally {

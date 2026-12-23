@@ -19,13 +19,12 @@ import { SyncQueueControl } from '../components/SyncQueueControl';
 import { CartItem, MenuItem, Order, ProductVariant, ProductAddon, Table } from '../types';
 import { ReceiptTemplate } from '../components/ReceiptTemplate';
 import {
-  Plus, Minus, ShoppingBag, Printer, LayoutGrid, CheckCircle2, Settings2, Trash2, PauseCircle, MessageSquare,
+  Plus, Minus, ShoppingBag, LayoutGrid, CheckCircle2, Settings2, Trash2, PauseCircle, MessageSquare,
   Coins, DoorOpen, DoorClosed, Clock, User, FileText, Search, UserPlus, X, Smartphone, Banknote, Play, Pencil,
   ArrowLeftRight, Combine, Send, SplitSquareHorizontal, Menu as MenuIcon, Sun, Moon, LogOut, Globe, Delete, Utensils,
   Coffee, CupSoda, Pizza, Sandwich, CakeSlice, Salad, Beef, Map as MapIcon, Gift
 } from 'lucide-react';
 import { printTaxInvoiceA4, printThermalReceipt } from '../utils/printService';
-import { generateZatcaBase64 } from '../utils/zatca';
 import { api } from '../services/api';
 import { allocateOrderIdentity, getOrderDisplayNumber } from '../services/deviceIdentity';
 import { calculateLineTotal, calculateLineUnitPrice, convertCustomerOrderToCartItems } from '../features/pos/pricing.mjs';
@@ -693,9 +692,8 @@ const POS: React.FC = () => {
   };
 
   const handlePrintOrder = (order: Order, type: 'a4' | 'thermal') => {
-    const qrValue = generateZatcaBase64(settings.restaurantNameAr, settings.taxId, order.createdAt, order.total.toString(), order.tax.toString());
-    if (type === 'a4') printTaxInvoiceA4({ order, settings, currency, language, qrValue });
-    else printThermalReceipt({ order, settings, currency, language, qrValue });
+    if (type === 'a4') printTaxInvoiceA4({ order, settings, currency, language });
+    else printThermalReceipt({ order, settings, currency, language });
     resetPOS();
   };
 
@@ -1470,7 +1468,7 @@ const POS: React.FC = () => {
       {/* Success Modal */}
       {showSuccessModal && lastOrder && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-background/95 backdrop-blur-md p-4 no-print text-center">
-          <div className="bg-surface rounded-[36px] border border-cardAccent w-full max-w-xs shadow-2xl p-8">
+          <div className="bg-surface rounded-[36px] border border-cardAccent w-full max-w-sm shadow-2xl p-6">
             <div className="w-14 h-14 bg-accentGreen/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-accentGreen/20">
               <CheckCircle2 size={32} className="text-accentGreen" />
             </div>
@@ -1485,11 +1483,11 @@ const POS: React.FC = () => {
             <div className="grid grid-cols-3 gap-2">
               <button onClick={() => handlePrintOrder(lastOrder, 'thermal')}
                 className="flex flex-col items-center justify-center py-3 bg-primary text-background rounded-2xl font-black text-[10px] gap-1">
-                <Printer size={16} /> حراري
+                <FileText size={16} /> إيصال PDF
               </button>
               <button onClick={() => handlePrintOrder(lastOrder, 'a4')}
                 className="flex flex-col items-center justify-center py-3 bg-accentBlue text-background rounded-2xl font-black text-[10px] gap-1">
-                <FileText size={16} /> A4
+                <FileText size={16} /> فاتورة PDF
               </button>
               <button onClick={resetPOS}
                 className="flex flex-col items-center justify-center py-3 bg-cardAccent text-textPrimary rounded-2xl font-black text-[10px] gap-1 border border-cardAccent">

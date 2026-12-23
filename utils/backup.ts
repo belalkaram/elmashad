@@ -1,3 +1,6 @@
+import { toDateKey } from './dateRange';
+import { cleanFileName, offerFile } from './files';
+
 /**
  * Backup Service for M4D CAFE POS
  * Handles export and import of data via IPC (Electron) or browser download
@@ -6,7 +9,7 @@
 /**
  * Get all data from localStorage for backup
  */
-function getDataFromLocalStorage(): object {
+function getDataFromLocalStorage(): any {
     const keys = [
         'categories', 'menuItems', 'orders', 'tables', 'inventory',
         'warehouses', 'stockMovements', 'customers', 'suppliers',
@@ -28,21 +31,6 @@ function getDataFromLocalStorage(): object {
     }
 
     return data;
-}
-
-/**
- * Download data as a file in the browser (fallback)
- */
-function downloadAsFile(data: object, filename: string): void {
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
 }
 
 /**
@@ -98,8 +86,7 @@ export async function createBackup(): Promise<string | null> {
         }
     } else {
         // Browser fallback
-        const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-        const filename = `pos_backup_${timestamp}.json`;
+        const filename = `${cleanFileName(`نسخة احتياطية - ${data.settings?.restaurantNameAr || 'Terrea POS'} - ${toDateKey(new Date())}`)}.json`;
 
         const backupData = {
             ...data,
@@ -110,7 +97,7 @@ export async function createBackup(): Promise<string | null> {
             }
         };
 
-        downloadAsFile(backupData, filename);
+        offerFile(new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' }), filename);
         return filename;
     }
 }

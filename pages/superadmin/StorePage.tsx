@@ -1,11 +1,13 @@
 import { DatePicker } from '../../components/ui/filters/DatePicker';
 // Store status (active / trial / suspended), profile, owner login and backup.
 import React, { useEffect, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Loader2 } from 'lucide-react';
 import { useFeatures } from '../../context/FeaturesContext';
 import type { StoreStatus } from '../../core/modules.mjs';
 import { platformApi, type Overview } from '../../services/platformApi';
 import { useToastStore } from '../../store/toastStore';
+import { todayKey } from '../../utils/dateRange';
+import { offerFile } from '../../utils/files';
 import { btn, card, errorFields, Field, FormError, Heading, inputCls, LoadState, PasswordInput, primaryBtn, useLoad, useT } from './ui';
 
 const StorePage: React.FC = () => {
@@ -22,9 +24,30 @@ const StorePage: React.FC = () => {
           <h2 className="font-black">{t('نسخة احتياطية', 'Backup')}</h2>
           <p className="text-xs text-secondary font-bold mt-1">{t('ملف فيه كل بيانات المحل، ومن ضمنها كلمات مرور الموظفين. احفظه في مكان آمن.', 'A file with all store data, including staff passwords. Keep it somewhere safe.')}</p>
         </div>
-        <a className={btn} href={platformApi.backupUrl} download><Download size={14} /> {t('تنزيل النسخة', 'Download backup')}</a>
+        <BackupButton />
       </section>
     </>
+  );
+};
+
+const BackupButton: React.FC = () => {
+  const { t } = useT();
+  const [busy, setBusy] = useState(false);
+  const download = async () => {
+    setBusy(true);
+    try {
+      const data = await platformApi.backup();
+      offerFile(new Blob([JSON.stringify(data)], { type: 'application/json' }), `${t('نسخة احتياطية', 'Backup')} - Terrea POS - ${todayKey()}.json`);
+    } catch (err: any) {
+      useToastStore.getState().addToast(err?.message || t('تعذر تنزيل النسخة', 'Could not download the backup'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button type="button" className={btn} disabled={busy} onClick={() => void download()}>
+      {busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} {t('تنزيل النسخة', 'Download backup')}
+    </button>
   );
 };
 

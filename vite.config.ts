@@ -31,7 +31,7 @@ function terreaPrecacheSwPlugin(): Plugin {
       const assetFiles = fs.existsSync(assetsDir)
         ? fs
             .readdirSync(assetsDir)
-            .filter(name => /\.(js|css)$/i.test(name))
+            .filter(name => /\.(js|css|woff2)$/i.test(name))
             .map(name => `./assets/${name}`)
         : [];
       const fontFiles = collectFontFiles(path.join(distDir, 'fonts'));

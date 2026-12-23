@@ -15,13 +15,14 @@
     "super-admin": "node server/create-super-admin.js",
     "set-admin": "node server/set-admin.js",
     "super-admin:local": "node server/create-super-admin.js --local --save",
-    "test": "node --test tests/modules.test.mjs tests/tableTabs.test.mjs tests/server-baseline.test.mjs tests/d1-orders-devices.test.mjs tests/d1-sync-queue.test.mjs tests/d1-pricing-qr-tax.test.mjs tests/batch1-tx.test.mjs tests/batch1-auth.test.mjs tests/batch1-sales.test.mjs tests/batch1-inventory.test.mjs tests/batch1-r1-fixes.test.mjs tests/batch1-r2-fixes.test.mjs tests/batch1-r3-fixes.test.mjs tests/batch1-deferred-p0.test.mjs tests/batch2-features.test.mjs tests/floor-plan.test.mjs tests/loyalty-engine.test.mjs tests/adversarial/batch-2.test.mjs tests/adversarial/batch-L.test.mjs tests/acceptance/batch-1.test.mjs tests/acceptance/batch-2.test.mjs tests/acceptance/batch-L.test.mjs tests/acceptance/batch-3.test.mjs tests/roles-permissions.test.mjs tests/crud-persistence.test.mjs tests/boot-batch.test.mjs tests/push.test.mjs tests/notifications.test.mjs tests/qr-menu.test.mjs",
+    "test": "node --test tests/modules.test.mjs tests/tableTabs.test.mjs tests/server-baseline.test.mjs tests/d1-orders-devices.test.mjs tests/d1-sync-queue.test.mjs tests/d1-pricing-qr-tax.test.mjs tests/batch1-tx.test.mjs tests/batch1-auth.test.mjs tests/batch1-sales.test.mjs tests/batch1-inventory.test.mjs tests/batch1-r1-fixes.test.mjs tests/batch1-r2-fixes.test.mjs tests/batch1-r3-fixes.test.mjs tests/batch1-deferred-p0.test.mjs tests/batch2-features.test.mjs tests/floor-plan.test.mjs tests/loyalty-engine.test.mjs tests/adversarial/batch-2.test.mjs tests/adversarial/batch-L.test.mjs tests/acceptance/batch-1.test.mjs tests/acceptance/batch-2.test.mjs tests/acceptance/batch-L.test.mjs tests/acceptance/batch-3.test.mjs tests/roles-permissions.test.mjs tests/crud-persistence.test.mjs tests/boot-batch.test.mjs tests/push.test.mjs tests/notifications.test.mjs tests/qr-menu.test.mjs tests/documents.test.mjs",
     "check": "tsc --noEmit && npm run build && npm test",
     "day": "node scripts/day-simulation.mjs",
     "build": "vite build && node scripts/bundle-api.mjs",
     "start": "node server/index.js"
   },
   "dependencies": {
+    "@fontsource-variable/cairo": "^5.3.1",
     "@vercel/functions": "^4.0.7",
     "better-sqlite3": "^12.5.0",
     "cors": "^2.8.6",
@@ -36,6 +37,7 @@
     "react-router-dom": "^6.22.3",
     "recharts": "^3.6.0",
     "web-push": "^3.6.7",
+    "write-excel-file": "^4.1.23",
     "xlsx": "^0.18.5",
     "zustand": "^5.0.3"
   },

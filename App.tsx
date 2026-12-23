@@ -10,6 +10,7 @@ import { FeaturesProvider, useFeatures } from './context/FeaturesContext';
 import { useLanguage } from './context/LanguageContext';
 import { usePermissions } from './security/usePermissions';
 import { PAGES } from './core/modules.mjs';
+import { DocumentViewer } from './components/DocumentViewer';
 import { ToastContainer } from './components/ui/ToastContainer';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import Layout from './components/Layout';
@@ -389,6 +390,7 @@ const App: React.FC = () => {
               </Routes>
             </Router>
             </AppErrorBoundary>
+            <DocumentViewer />
             <ToastContainer />
             <ConfirmDialog />
           </FeaturesProvider>

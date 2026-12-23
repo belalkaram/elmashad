@@ -9,11 +9,11 @@ import { useAuth } from '../context/AuthContext';
 import { useFeatures } from '../context/FeaturesContext';
 import { useLanguage } from '../context/LanguageContext';
 import { notify } from '../store/toastStore';
-import { printDocument } from '../utils/printService';
+import { printShiftReport } from '../utils/printService';
 import { getOrderDisplayNumber } from '../services/deviceIdentity';
 import { 
   Calendar, User, Clock, Banknote, Landmark, AlertTriangle, 
-  CheckCircle2, Search, TrendingUp, Printer, FileText, Filter, Eye, X, PlusCircle, DoorClosed 
+  CheckCircle2, Search, TrendingUp, FileText, Filter, Eye, X, PlusCircle, DoorClosed 
 } from 'lucide-react';
 
 const Shifts: React.FC = () => {
@@ -37,13 +37,6 @@ const Shifts: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'matched' | 'shortage' | 'surplus'>('all');
   const [dateFilter, setDateFilter] = useState('');
-  const [previewReport, setPreviewReport] = useState<{
-    show: boolean;
-    title: string;
-    subtitle?: string;
-    content: string;
-  } | null>(null);
-
   // Filter history
   const filteredShifts = useMemo(() => {
     return shiftHistory.filter(shift => {
@@ -64,93 +57,12 @@ const Shifts: React.FC = () => {
     });
   }, [shiftHistory, searchTerm, statusFilter, dateFilter]);
 
-  // Shared Report HTML generator
-  const getShiftReportHtml = (shift: any) => {
-    const shiftOrders = orders.filter(o => o.shiftId === shift.id && o.status === 'completed');
-    const diff = (shift.endBalance || 0) - (shift.expectedBalance || 0);
-
-    return `
-      <div style="font-family: 'Cairo', sans-serif; direction: rtl; text-align: right; color: #111;">
-        <div style="background: #f5f5f5; padding: 15px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #ddd;">
-          <h3 style="margin-top: 0; border-bottom: 2px solid #333; padding-bottom: 8px; font-size: 14px; font-weight: bold; color: #111;">معلومات الوردية</h3>
-          <table style="width: 100%; border-collapse: collapse; font-size: 11px; color: #333;">
-            <tr>
-              <td style="padding: 5px 0; width: 50%;"><strong>المستخدم / الكاشير:</strong> ${shift.userName}</td>
-              <td style="padding: 5px 0; width: 50%;"><strong>تاريخ الفتح:</strong> ${new Date(shift.startTime).toLocaleDateString('ar-EG')} ${new Date(shift.startTime).toLocaleTimeString('ar-EG', {hour: '2-digit', minute:'2-digit'})}</td>
-            </tr>
-            <tr>
-              <td style="padding: 5px 0;"><strong>تاريخ الإغلاق:</strong> ${shift.endTime ? `${new Date(shift.endTime).toLocaleDateString('ar-EG')} ${new Date(shift.endTime).toLocaleTimeString('ar-EG', {hour: '2-digit', minute:'2-digit'})}` : 'مفتوحة'}</td>
-              <td style="padding: 5px 0;"><strong>الرصيد الافتتاحي:</strong> ${shift.startBalance.toLocaleString()} ${currency}</td>
-            </tr>
-            <tr>
-              <td style="padding: 5px 0;"><strong>إجمالي المبيعات:</strong> ${shift.totalSales.toLocaleString()} ${currency}</td>
-              <td style="padding: 5px 0;"><strong>الرصيد المتوقع:</strong> ${shift.expectedBalance?.toLocaleString() || '---'} ${currency}</td>
-            </tr>
-            <tr>
-              <td style="padding: 5px 0;"><strong>الرصيد الفعلي عند الإغلاق:</strong> ${shift.endBalance?.toLocaleString() || '---'} ${currency}</td>
-              <td style="padding: 5px 0;"><strong>الفارق (العجز/الزيادة):</strong> 
-                <strong style="color: ${diff === 0 ? '#22c55e' : diff < 0 ? '#ef4444' : '#3b82f6'}">
-                  ${diff === 0 ? 'متطابق' : (diff < 0 ? 'عجز: ' : 'زيادة: ') + Math.abs(diff).toLocaleString()} ${currency}
-                </strong>
-              </td>
-            </tr>
-          </table>
-        </div>
-
-        <h3 style="border-bottom: 2px solid #333; padding-bottom: 6px; margin-bottom: 12px; font-size: 13px; font-weight: bold; color: #111;">المبيعات التفصيلية للوردية (${shiftOrders.length} فاتورة)</h3>
-        <table style="width: 100%; border-collapse: collapse; text-align: right; font-size: 11px; margin-bottom: 15px; color: #333;">
-          <thead>
-            <tr style="background: #333; color: #fff;">
-              <th style="padding: 8px; border: 1px solid #ddd; text-align: right;"># الفاتورة</th>
-              <th style="padding: 8px; border: 1px solid #ddd; text-align: right;">الوقت</th>
-              <th style="padding: 8px; border: 1px solid #ddd; text-align: right;">نوع الطلب</th>
-              <th style="padding: 8px; border: 1px solid #ddd; text-align: right;">طريقة الدفع</th>
-              <th style="padding: 8px; border: 1px solid #ddd; text-align: right;">العميل</th>
-              <th style="padding: 8px; border: 1px solid #ddd; text-align: left;">الإجمالي</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${shiftOrders.map(order => `
-              <tr>
-                <td style="padding: 8px; border: 1px solid #ddd;">#${getOrderDisplayNumber(order)}</td>
-                <td style="padding: 8px; border: 1px solid #ddd;">${new Date(order.createdAt).toLocaleTimeString('ar-EG', {hour: '2-digit', minute: '2-digit'})}</td>
-                <td style="padding: 8px; border: 1px solid #ddd;">${orderTypeLabel(order)}</td>
-                <td style="padding: 8px; border: 1px solid #ddd;">${order.paymentMethod === 'cash' ? 'نقدي' : order.paymentMethod === 'instapay' ? 'InstaPay' : 'آجل'}</td>
-                <td style="padding: 8px; border: 1px solid #ddd;">${order.customerName || '-'}</td>
-                <td style="padding: 8px; border: 1px solid #ddd; text-align: left; font-weight: bold;">${order.total.toFixed(2)} ${currency}</td>
-              </tr>
-            `).join('')}
-            ${shiftOrders.length === 0 ? `
-              <tr>
-                <td colspan="6" style="padding: 15px; text-align: center; color: #999;">لا توجد مبيعات في هذه الوردية</td>
-              </tr>
-            ` : ''}
-          </tbody>
-        </table>
-      </div>
-    `;
-  };
-
-  const handlePrintShiftReport = (shift: any) => {
-    const shiftSalesContentHtml = getShiftReportHtml(shift);
-    printDocument({
-      title: 'تقرير مبيعات الوردية تفصيلي',
-      subtitle: `وردية #${shift.id}`,
-      settings,
-      content: shiftSalesContentHtml,
-      showSignature: true
-    });
-  };
-
-  const handleViewShiftReport = (shift: any) => {
-    const shiftSalesContentHtml = getShiftReportHtml(shift);
-    setPreviewReport({
-      show: true,
-      title: 'تقرير مبيعات الوردية تفصيلي',
-      subtitle: `وردية #${shift.id}`,
-      content: shiftSalesContentHtml
-    });
-  };
+  const handleShowShiftReport = (shift: any) => printShiftReport({
+    shift,
+    orders: orders.filter(o => o.shiftId === shift.id && o.status === 'completed'),
+    currency,
+    settings,
+  });
 
   return (
     <div className="space-y-6 pb-12 font-cairo animate-in fade-in duration-500">
@@ -284,20 +196,12 @@ const Shifts: React.FC = () => {
                       <td className="px-4 py-3 sm:px-6 sm:py-4 text-left">
                         <div className="flex items-center justify-end gap-1.5">
                           <button
-                            onClick={() => handleViewShiftReport(shift)}
-                            className="flex items-center gap-1 px-2 py-1.5 bg-accentBlue/15 hover:bg-accentBlue text-accentBlue hover:text-background border border-accentBlue/25 rounded-xl text-[10px] font-black transition-all"
-                            title="عرض تفاصيل مبيعات الوردية"
-                          >
-                            <Eye size={12} />
-                            <span>عرض</span>
-                          </button>
-                          <button
-                            onClick={() => handlePrintShiftReport(shift)}
+                            onClick={() => handleShowShiftReport(shift)}
                             className="flex items-center gap-1 px-2 py-1.5 bg-primary/10 hover:bg-primary text-primary hover:text-background border border-primary/20 rounded-xl text-[10px] font-black transition-all"
-                            title="طباعة مبيعات الوردية"
+                            title="عرض تقرير الوردية PDF"
                           >
-                            <Printer size={12} />
-                            <span>طباعة</span>
+                            <FileText size={12} />
+                            <span>عرض PDF</span>
                           </button>
                         </div>
                       </td>

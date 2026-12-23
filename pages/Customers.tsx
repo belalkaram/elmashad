@@ -13,7 +13,8 @@ import { usePermissions } from '../security/usePermissions';
 import { Plus, Trash2, Phone, DollarSign, MapPin, XCircle, UserPlus, Search, LayoutGrid, List, FileDown, FileText, Gift } from 'lucide-react';
 import { Customer } from '../types';
 import { api, PartyLedgerEntry } from '../services/api';
-import * as XLSX from 'xlsx';
+import { exportExcel } from '../utils/excel';
+import { toDateKey, todayKey } from '../utils/dateRange';
 
 const Customers: React.FC = () => {
     const { customers, addCustomer, deleteCustomer, collectCustomerBalance, getCustomerStatement, refreshData, settings } = useData();
@@ -77,19 +78,21 @@ const Customers: React.FC = () => {
     ];
 
     const exportCustomersExcel = () => {
-        const rows = filteredCustomers.map((c) => ({
-            'الاسم': c.name,
-            'الهاتف': c.phone || '-',
-            'العنوان': c.address || '-',
-            'الرصيد': c.balance,
-            'تاريخ الإنشاء': c.createdAt ? new Date(c.createdAt).toLocaleDateString('ar-EG') : '-',
-        }));
-
-        const ws = XLSX.utils.json_to_sheet(rows);
-        ws['!cols'] = [{ wch: 25 }, { wch: 18 }, { wch: 30 }, { wch: 14 }, { wch: 16 }];
-        const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, 'العملاء');
-        XLSX.writeFile(wb, `customers_${new Date().toISOString().slice(0, 10)}.xlsx`);
+        void exportExcel({
+            fileName: `العملاء - ${todayKey()}`,
+            sheet: 'العملاء',
+            title: `${settings.restaurantNameAr} - العملاء`,
+            subtitle: todayKey(),
+            columns: [
+                { header: 'الاسم', width: 28 }, { header: 'الهاتف', width: 18 }, { header: 'العنوان', width: 40 },
+                { header: 'الرصيد', width: 16, kind: 'money' }, { header: 'تاريخ الإضافة', width: 16 },
+            ],
+            rows: filteredCustomers.map(c => [c.name, c.phone, c.address, Number(c.balance || 0), toDateKey(c.createdAt)]),
+            summary: [
+                { label: 'عدد العملاء', value: filteredCustomers.length },
+                { label: 'إجمالي الأرصدة', value: filteredCustomers.reduce((s, c) => s + Number(c.balance || 0), 0), money: true },
+            ],
+        });
     };
 
     const handlePayDebt = async () => {
