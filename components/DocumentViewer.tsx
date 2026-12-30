@@ -116,7 +116,13 @@ const PdfViewer: React.FC<{ source: DocumentSource; onClose: () => void }> = ({ 
   };
 
   const thermal = source.paper === 'thermal';
-  const rollMm = source.roll?.widthMm ?? 80;
+  const joined = Boolean(source.then);
+  // What reaches the printer, in order. A job of one document repeats it as chosen here; a joined job
+  // repeats each of its documents as the owner set it: receipt copies, then kitchen copies.
+  const sheets = useMemo(() => {
+    const parts = [...new Set(pages.map(p => p.part))].map(part => pages.filter(p => p.part === part));
+    return parts.flatMap(part => Array.from({ length: joined ? part[0].copies : copies }, () => part).flat());
+  }, [pages, joined, copies]);
   const total = pages.length;
   return (
     <>
@@ -145,12 +151,16 @@ const PdfViewer: React.FC<{ source: DocumentSource; onClose: () => void }> = ({ 
           ))}
         </div>
 
-        <div className="dv-copies">
-          <span>{ar ? 'عدد النسخ' : 'Copies'}</span>
-          <button type="button" className="dv-icon" disabled={copies <= 1} onClick={() => setCopies(c => c - 1)} aria-label={ar ? 'نسخة أقل' : 'Fewer copies'}><Minus size={18} /></button>
-          <output aria-live="polite">{copies}</output>
-          <button type="button" className="dv-icon" disabled={copies >= MAX_COPIES} onClick={() => setCopies(c => c + 1)} aria-label={ar ? 'نسخة زيادة' : 'More copies'}><Plus size={18} /></button>
-        </div>
+        {joined ? (
+          <div className="dv-copies">{ar ? `هيطلع ${sheets.length} ورقة: العميل وبعده المطبخ` : `${sheets.length} sheets: customer, then kitchen`}</div>
+        ) : (
+          <div className="dv-copies">
+            <span>{ar ? 'عدد النسخ' : 'Copies'}</span>
+            <button type="button" className="dv-icon" disabled={copies <= 1} onClick={() => setCopies(c => c - 1)} aria-label={ar ? 'نسخة أقل' : 'Fewer copies'}><Minus size={18} /></button>
+            <output aria-live="polite">{copies}</output>
+            <button type="button" className="dv-icon" disabled={copies >= MAX_COPIES} onClick={() => setCopies(c => c + 1)} aria-label={ar ? 'نسخة زيادة' : 'More copies'}><Plus size={18} /></button>
+          </div>
+        )}
 
         <footer className="dv-actions">
           <button type="button" className="is-main" disabled={!pdf} onClick={print}><Printer size={20} /> {ar ? 'طباعة' : 'Print'}</button>
@@ -161,12 +171,17 @@ const PdfViewer: React.FC<{ source: DocumentSource; onClose: () => void }> = ({ 
 
       {createPortal(
         <div id="print-pages" aria-hidden="true">
-          <style>{`@media print { @page { size: ${thermal && total ? `${rollMm}mm ${Math.ceil(pages[0].height / pages[0].width * rollMm) + 1}mm` : 'A4'}; margin: 0; } }`}</style>
-          {Array.from({ length: copies }, (_, copy) => pages.map(p => <img key={`${copy}-${p.url}`} src={p.url} alt="" />))}
+          {/* Each roll page is as long as what is on it, so each gets a named page size of its own. */}
+          <style>{`@media print { @page { size: ${sheets[0]?.rollMm ? `${sheets[0].rollMm}mm ${lengthMm(sheets[0])}mm` : 'A4'}; margin: 0; }
+            ${sheets.map((p, i) => (p.rollMm ? `@page sheet${i} { size: ${p.rollMm}mm ${lengthMm(p)}mm; margin: 0; } #print-pages img[data-sheet="${i}"] { page: sheet${i}; }` : '')).join(' ')} }`}</style>
+          {sheets.map((p, i) => <img key={i} data-sheet={i} src={p.url} alt="" />)}
         </div>, document.body)}
     </>
   );
 };
+
+/** The page is the roll's width; its length follows the picture. */
+const lengthMm = (p: RenderedPage) => Math.ceil(p.height / p.width * p.rollMm!) + 1;
 
 const fileIcon = (name: string) => (/\.xlsx$/.test(name) ? FileSpreadsheet : /\.json$/.test(name) ? FileJson : FileText);
 const fileSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);

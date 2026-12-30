@@ -345,11 +345,16 @@ export function buildKitchenTicket({ slip, settings, currency, language }: { sli
 
 export const printKitchenTicket = (options: Parameters<typeof buildKitchenTicket>[0]) => openDocument(buildKitchenTicket(options));
 
-/** After a sale: whatever the owner set to print by itself, the receipt first. */
-export function autoPrintSale(options: InvoiceOptions, cooked: boolean) {
+/**
+ * After a sale: whatever the owner set to print by itself, as one job for one printer, the customer's
+ * receipt and then the kitchen's ticket. `slip` is what still has to be cooked, if anything.
+ */
+export function autoPrintSale(options: InvoiceOptions, slip: KitchenSlip | null) {
   const { receipt, kitchen } = normalizePrinting(options.settings.printing);
-  if (receipt.auto) openDocument({ ...buildReceipt(options), autoPrint: true });
-  if (cooked && kitchen.auto) openDocument({ ...buildKitchenTicket({ ...options, slip: orderSlip(options.order) }), autoPrint: true });
+  const customer = receipt.auto ? buildReceipt(options) : null;
+  const cook = slip && kitchen.auto ? buildKitchenTicket({ ...options, slip }) : null;
+  if (customer && cook) openDocument({ ...customer, then: cook, autoPrint: true });
+  else if (customer ?? cook) openDocument({ ...(customer ?? cook)!, autoPrint: true });
 }
 
 /** After items are sent to a table. */

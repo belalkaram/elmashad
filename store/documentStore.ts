@@ -12,6 +12,8 @@ export interface DocumentSource {
   copies?: number;
   /** Open the print window as soon as the pages are ready. */
   autoPrint?: boolean;
+  /** Printed in the same job, on pages of its own: the kitchen ticket after the customer's receipt. */
+  then?: DocumentSource;
 }
 
 export interface ReadyFile { name: string; blob: Blob; note?: string }

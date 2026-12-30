@@ -6,7 +6,15 @@ import { rollPage } from '../core/printing.mjs';
 import type { DocumentSource } from '../store/documentStore';
 import { DOCUMENT_CSS } from './documentStyles';
 
-export interface RenderedPage { url: string; width: number; height: number }
+export interface RenderedPage {
+  url: string;
+  width: number;
+  height: number;
+  /** Which document of the job it belongs to, and that document's copies and roll. */
+  part: number;
+  copies: number;
+  rollMm?: number;
+}
 export interface RenderedDocument { pages: RenderedPage[]; pdf: Blob }
 
 /** CSS pixels at 96 per inch. A receipt is one page, as long as it needs to be, on the roll it was made for. */
@@ -92,7 +100,24 @@ async function drawPage(page: HTMLElement, width: number, height: number, scale:
   return { jpeg, ...size };
 }
 
+type PdfPage = Parameters<typeof imagesToPdf>[0][number];
+
+/** Draws the document and whatever is printed with it: one picture per page, one PDF of them all. */
 export async function renderDocument(source: DocumentSource, onPage: (pages: RenderedPage[]) => void, signal: AbortSignal): Promise<RenderedDocument> {
+  const pages: RenderedPage[] = [];
+  const files: PdfPage[] = [];
+  try {
+    for (let next: DocumentSource | undefined = source, part = 0; next; next = next.then, part++) {
+      await renderPart(next, part, pages, files, onPage, signal);
+    }
+    return { pages, pdf: new Blob([imagesToPdf(files, source.title)], { type: 'application/pdf' }) };
+  } catch (err) {
+    pages.forEach(p => URL.revokeObjectURL(p.url));
+    throw err;
+  }
+}
+
+async function renderPart(source: DocumentSource, part: number, pages: RenderedPage[], files: PdfPage[], onPage: (pages: RenderedPage[]) => void, signal: AbortSignal) {
   const paper = paperOf(source);
   const inner = paper.width - paper.padding * 2;
   const [css, logoUrl] = await within(Promise.all([loadCss(), source.paper === 'a4' || source.html.includes('class="logo"') ? loadLogo() : '']), 'fonts');
@@ -106,7 +131,6 @@ export async function renderDocument(source: DocumentSource, onPage: (pages: Ren
   const loaded = new Promise(resolve => { frame.onload = resolve; });
   frame.srcdoc = `<!DOCTYPE html><html><head><style>${css}</style></head><body style="margin:0"><div class="page ${source.paper}" style="width:${paper.width}px;padding:${paper.padding}px"><div class="doc" style="width:${inner}px">${source.html}</div></div></body></html>`;
   document.body.appendChild(frame);
-  const pages: RenderedPage[] = [];
   try {
     await within(loaded, 'layout');
     const doc = frame.contentDocument!;
@@ -145,7 +169,8 @@ export async function renderDocument(source: DocumentSource, onPage: (pages: Ren
     const total = measured.reduce((sum, m) => sum + m.height, 0);
     // Phones refuse canvases taller than 16384 pixels.
     const scale = source.paper === 'thermal' ? Math.min(3, 16000 / (total + 30)) : layout.length > 8 ? 2 : 2.5;
-    const files: { jpeg: Uint8Array<ArrayBuffer>; pxWidth: number; pxHeight: number; height: number }[] = [];
+    // PDF points per CSS pixel. A roll page is printed across the whole roll, whatever width it was laid out at.
+    const points = source.paper === 'thermal' && source.roll ? (source.roll.widthMm * 72 / 25.4) / paper.width : 0.75;
     for (const [n, indexes] of layout.entries()) {
       if (signal.aborted) throw new DOMException('closed', 'AbortError');
       const page = doc.createElement('div');
@@ -178,18 +203,14 @@ export async function renderDocument(source: DocumentSource, onPage: (pages: Ren
         page.appendChild(footer);
       }
       const drawn = await drawPage(page, paper.width, height, scale, css, logoUrl);
-      files.push({ ...drawn, height });
-      pages.push({ url: URL.createObjectURL(new Blob([drawn.jpeg], { type: 'image/jpeg' })), width: paper.width, height });
+      files.push({ ...drawn, width: paper.width * points, height: height * points });
+      pages.push({
+        url: URL.createObjectURL(new Blob([drawn.jpeg], { type: 'image/jpeg' })), width: paper.width, height,
+        part, copies: source.copies ?? 1, rollMm: source.paper === 'thermal' ? source.roll?.widthMm ?? 80 : undefined,
+      });
       onPage([...pages]);
     }
 
-    // PDF points per CSS pixel. A roll page is printed across the whole roll, whatever width it was laid out at.
-    const points = source.paper === 'thermal' && source.roll ? (source.roll.widthMm * 72 / 25.4) / paper.width : 0.75;
-    const bytes = imagesToPdf(files.map(f => ({ ...f, width: paper.width * points, height: f.height * points })), source.title);
-    return { pages, pdf: new Blob([bytes], { type: 'application/pdf' }) };
-  } catch (err) {
-    pages.forEach(p => URL.revokeObjectURL(p.url));
-    throw err;
   } finally {
     frame.remove();
   }

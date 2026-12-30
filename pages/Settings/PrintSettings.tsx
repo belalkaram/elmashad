@@ -132,6 +132,7 @@ const PrintSettings: React.FC = () => {
               <label className={label} htmlFor="print-margin">{t(`الهامش الجانبي: ${paper.margin}mm (زوّده لو الطابعة بتقص الأطراف)`, `Side margin: ${paper.margin}mm (raise it if edges are cut off)`)}</label>
               <input id="print-margin" type="range" min={0} max={8} step={1} value={paper.margin} onChange={e => set({ margin: Number(e.target.value) })} className="w-full accent-primary" />
             </div>
+            <p className="text-xs font-bold text-secondary">{t('لو الاتنين بيطبعوا تلقائي، بيطلعوا بعد البيع في أمر طباعة واحد: إيصال العميل وبعده ورقة المطبخ.', 'When both print automatically, a sale is one print job: the receipt, then the kitchen ticket.')}</p>
             <label className="flex items-center gap-3 text-sm font-black text-textPrimary min-h-[44px]">
               <input type="checkbox" className="w-5 h-5 accent-primary" checked={paper.auto} onChange={e => set({ auto: e.target.checked })} />
               {kind === 'receipt'
