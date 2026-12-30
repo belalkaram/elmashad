@@ -24,7 +24,7 @@ import {
   ArrowLeftRight, Combine, Send, SplitSquareHorizontal, Menu as MenuIcon, Sun, Moon, LogOut, Globe, Delete, Utensils,
   Coffee, CupSoda, Pizza, Sandwich, CakeSlice, Salad, Beef, Map as MapIcon, Gift
 } from 'lucide-react';
-import { autoPrintKitchen, autoPrintSale, orderSlip, printKitchenTicket, printTaxInvoiceA4, printThermalReceipt } from '../utils/printService';
+import { autoPrintKitchen, autoPrintSale, orderSlip, printKitchenTicket, printTaxInvoiceA4, printThermalReceipt, type KitchenSlip } from '../utils/printService';
 import { api } from '../services/api';
 import { allocateOrderIdentity, getOrderDisplayNumber } from '../services/deviceIdentity';
 import { calculateLineTotal, calculateLineUnitPrice, convertCustomerOrderToCartItems } from '../features/pos/pricing.mjs';
@@ -506,12 +506,13 @@ const POS: React.FC = () => {
 
   /** The kitchen's paper for the items that have just gone onto a table. */
   const printSent = (table: Table) => {
+    const slip = sentSlip(table);
+    if (slip) autoPrintKitchen({ slip, settings, currency, language });
+  };
+
+  const sentSlip = (table: Table): KitchenSlip | null => {
     const batch = table.tab?.batches.at(-1);
-    if (!batch) return;
-    autoPrintKitchen({
-      slip: { tableName: table.name, cashier: user || undefined, createdAt: batch.sentAt, items: batch.lines },
-      settings, currency, language,
-    });
+    return batch ? { tableName: table.name, cashier: user || undefined, createdAt: batch.sentAt, items: batch.lines } : null;
   };
 
   /** The table with the unsent cart on it, so nothing is lost when the bill moves or is split. */
@@ -553,13 +554,15 @@ const POS: React.FC = () => {
     checkoutLockRef.current = true;
     setIsSubmittingOrder(true);
     try {
+      // Items put on the table on the way: printed with the receipt, or alone if the payment stops half way.
+      let unsent: Table | null = null;
       await withTable(true, async current => {
         const hadNewCart = cart.length > 0;
         let table = withCart(current);
         if (!table) return;
         if (hadNewCart) {
           table = await saveTableNow(table);
-          printSent(table);
+          unsent = table;
           clearCart();
         }
         const after = removeFromTab(table, taken);
@@ -592,8 +595,9 @@ const POS: React.FC = () => {
         setTableModal(null);
         setLastOrder(saved);
         setShowSuccessModal(true);
-        autoPrintSale({ order: saved, settings, currency, language }, false);
-      });
+        autoPrintSale({ order: saved, settings, currency, language }, unsent && sentSlip(unsent));
+        unsent = null;
+      }).finally(() => { if (unsent) printSent(unsent); });
     } catch (err: any) {
       if (err?.code === 'PRICE_CHANGED') void refreshData();
       if (err?.code === 'TABLE_CHANGED') void refreshTables();
@@ -664,18 +668,19 @@ const POS: React.FC = () => {
           clearCart();
           setLastOrder(res.order);
           setShowSuccessModal(true);
-          autoPrintSale({ order: res.order, settings, currency, language }, true);
+          autoPrintSale({ order: res.order, settings, currency, language }, orderSlip(res.order));
         }
         return;
       }
 
+      let unsent: Table | null = null;
       await withTable(true, async current => {
         let table = current;
         if (cart.length > 0 && hasTab(current)) {
           const merged = withCart(current);
           if (!merged) return;
           table = await saveTableNow(merged);
-          printSent(table);
+          unsent = table;
         }
         const cooking = kitchenOn && table.tab?.batches.some(b => b.status === 'pending' || b.status === 'preparing');
         if (cooking && !await confirmAsync(ar ? 'فيه أصناف لسه ما خلصتش في المطبخ وهتختفي من شاشته. تقفل الحساب؟' : 'Some items are not ready yet and will leave the kitchen screen. Close the bill?')) return;
@@ -685,9 +690,11 @@ const POS: React.FC = () => {
         clearCart();
         setLastOrder(res.order);
         setShowSuccessModal(true);
-        // A table with a bill of its own was already cooked round by round.
-        autoPrintSale({ order: res.order, settings, currency, language }, !hasTab(table));
-      });
+        // A table with a bill of its own was cooked round by round: only what was just added is new.
+        const slip = !hasTab(table) ? orderSlip(res.order) : unsent && sentSlip(unsent);
+        autoPrintSale({ order: res.order, settings, currency, language }, slip);
+        unsent = null;
+      }).finally(() => { if (unsent) printSent(unsent); });
     } catch (err: any) {
       if (err?.code === 'PRICE_CHANGED') void refreshData();
       if (err?.code === 'TABLE_CHANGED') void refreshTables();

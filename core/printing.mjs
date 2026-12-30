@@ -7,14 +7,14 @@ export const MAX_COPIES = 5;
 
 export const PRINT_DEFAULTS = {
   receipt: {
-    width: 80, margin: 3, textSize: 'normal', copies: 1, auto: false,
+    width: 80, margin: 3, textSize: 'normal', copies: 1, auto: true,
     logo: false, shopName: true, branch: true, address: true, phone: true, taxId: true,
     dateTime: true, orderType: true, cashier: true, customer: true,
     unitPrice: true, addons: true, payment: true,
     header: '', footer: 'شكراً لزيارتكم',
   },
   kitchen: {
-    width: 80, margin: 3, textSize: 'normal', copies: 1, auto: false,
+    width: 80, margin: 3, textSize: 'normal', copies: 1, auto: true,
     orderType: true, table: true, cashier: true, dateTime: true, customer: false,
     addons: true, notes: true, prices: false,
     header: 'المطبخ', footer: '',
