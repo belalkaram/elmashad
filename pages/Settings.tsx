@@ -1,4 +1,4 @@
-import { SelectField } from '../components/ui/filters/SelectField';
+import { Link } from 'react-router-dom';
 import { confirmAsync } from '../store/confirmStore';
 
 import React, { useState, useEffect } from 'react';
@@ -246,12 +246,8 @@ const Settings: React.FC = () => {
                         <h3 className="text-lg font-black text-textPrimary flex items-center gap-3">
                             <Printer className="text-primary" /> خيارات الطباعة
                         </h3>
-                        <div className="space-y-4">
-                            <SelectField value={formData.printFormat} onChange={(v: string) => handleChange({ target: { name: 'printFormat', value: v } } as React.ChangeEvent<HTMLSelectElement>)} className="w-full">
-                                <option value="thermal">{t('thermal')}</option>
-                                <option value="a4">{t('a4')}</option>
-                            </SelectField>
-                        </div>
+                        <p className="text-xs text-secondary font-bold">عدد النسخ ومقاس الورق وشكل إيصال العميل وورقة المطبخ.</p>
+                        <Link to="/settings/printing" className="block text-center py-4 bg-primary/10 text-primary border border-primary/30 rounded-2xl font-black text-xs">فتح إعدادات الطباعة</Link>
                     </div>
                 </div>
             </div>

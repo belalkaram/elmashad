@@ -2,17 +2,21 @@
 import cairoArabic from '@fontsource-variable/cairo/files/cairo-arabic-wght-normal.woff2?url';
 import cairoLatin from '@fontsource-variable/cairo/files/cairo-latin-wght-normal.woff2?url';
 import { imagesToPdf, paginate } from '../core/pdf.mjs';
+import { rollPage } from '../core/printing.mjs';
 import type { DocumentSource } from '../store/documentStore';
 import { DOCUMENT_CSS } from './documentStyles';
 
 export interface RenderedPage { url: string; width: number; height: number }
 export interface RenderedDocument { pages: RenderedPage[]; pdf: Blob }
 
-/** CSS pixels at 96 per inch. A receipt is one page, as long as it needs to be. */
+/** CSS pixels at 96 per inch. A receipt is one page, as long as it needs to be, on the roll it was made for. */
 const PAPER = {
   a4: { width: 794, height: 1122, padding: 38, footer: 30 },
   thermal: { width: 302, height: Infinity, padding: 13, footer: 0 },
 };
+const paperOf = (source: DocumentSource) => (source.paper === 'thermal' && source.roll
+  ? { ...PAPER.thermal, ...rollPage(source.roll) }
+  : PAPER[source.paper]);
 const fontCss = (arabic: string, latin: string) => `
 @font-face { font-family: Cairo; font-weight: 200 1000; src: url(${arabic}) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
 @font-face { font-family: Cairo; font-weight: 200 1000; src: url(${latin}) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }`;
@@ -89,9 +93,9 @@ async function drawPage(page: HTMLElement, width: number, height: number, scale:
 }
 
 export async function renderDocument(source: DocumentSource, onPage: (pages: RenderedPage[]) => void, signal: AbortSignal): Promise<RenderedDocument> {
-  const paper = PAPER[source.paper];
+  const paper = paperOf(source);
   const inner = paper.width - paper.padding * 2;
-  const [css, logoUrl] = await within(Promise.all([loadCss(), source.paper === 'a4' ? loadLogo() : '']), 'fonts');
+  const [css, logoUrl] = await within(Promise.all([loadCss(), source.paper === 'a4' || source.html.includes('class="logo"') ? loadLogo() : '']), 'fonts');
 
   // Laid out in a frame of its own: the app's styles stay out, and without allow-scripts nothing in it can run.
   const frame = document.createElement('iframe');
@@ -100,7 +104,7 @@ export async function renderDocument(source: DocumentSource, onPage: (pages: Ren
   frame.tabIndex = -1;
   frame.style.cssText = `position:fixed;left:-10000px;top:0;width:${paper.width}px;height:1200px;border:0;visibility:hidden`;
   const loaded = new Promise(resolve => { frame.onload = resolve; });
-  frame.srcdoc = `<!DOCTYPE html><html><head><style>${css}</style></head><body style="margin:0"><div class="page ${source.paper}" style="width:${paper.width}px"><div class="doc" style="width:${inner}px">${source.html}</div></div></body></html>`;
+  frame.srcdoc = `<!DOCTYPE html><html><head><style>${css}</style></head><body style="margin:0"><div class="page ${source.paper}" style="width:${paper.width}px;padding:${paper.padding}px"><div class="doc" style="width:${inner}px">${source.html}</div></div></body></html>`;
   document.body.appendChild(frame);
   const pages: RenderedPage[] = [];
   try {
@@ -166,7 +170,7 @@ export async function renderDocument(source: DocumentSource, onPage: (pages: Ren
       const height = Number.isFinite(paper.height)
         ? paper.height
         : Math.ceil(total) + paper.padding * 2;
-      page.style.cssText = `width:${paper.width}px;height:${height}px`;
+      page.style.cssText = `width:${paper.width}px;height:${height}px;padding:${paper.padding}px`;
       if (paper.footer) {
         const footer = doc.createElement('div');
         footer.className = 'footer';
@@ -179,7 +183,9 @@ export async function renderDocument(source: DocumentSource, onPage: (pages: Ren
       onPage([...pages]);
     }
 
-    const bytes = imagesToPdf(files.map(f => ({ ...f, width: paper.width * 0.75, height: f.height * 0.75 })), source.title);
+    // PDF points per CSS pixel. A roll page is printed across the whole roll, whatever width it was laid out at.
+    const points = source.paper === 'thermal' && source.roll ? (source.roll.widthMm * 72 / 25.4) / paper.width : 0.75;
+    const bytes = imagesToPdf(files.map(f => ({ ...f, width: paper.width * points, height: f.height * points })), source.title);
     return { pages, pdf: new Blob([bytes], { type: 'application/pdf' }) };
   } catch (err) {
     pages.forEach(p => URL.revokeObjectURL(p.url));

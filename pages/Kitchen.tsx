@@ -5,7 +5,7 @@ import { useData } from '../context/DataContext';
 import { useLanguage } from '../context/LanguageContext';
 import { 
     Clock, CheckCircle2, Flame, ListOrdered, 
-    Volume2, VolumeX, Maximize2, Minimize2, AlertTriangle, RotateCcw
+    Volume2, VolumeX, Maximize2, Minimize2, AlertTriangle, RotateCcw, Printer
 } from 'lucide-react';
 import { Order } from '../types';
 import { orderTypeLabel } from '../utils/orderType';
@@ -13,6 +13,7 @@ import { setBatchStatus } from '../features/pos/tableTabs';
 import { api } from '../services/api';
 import { EmptyState } from '../components/ui/Atoms';
 import { getOrderDisplayNumber } from '../services/deviceIdentity';
+import { orderSlip, printKitchenTicket } from '../utils/printService';
 
 const NEW_ORDER_SOUND = "https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3";
 
@@ -20,12 +21,14 @@ const KitchenTicket = React.memo(({
     order, 
     onUpdateStatus, 
     tables, 
-    isCompact 
+    isCompact,
+    onPrint 
 }: { 
     order: Order, 
     onUpdateStatus: (id: string, s: Order['status']) => void, 
     tables: any[],
-    isCompact: boolean
+    isCompact: boolean,
+    onPrint: (order: Order) => void
 }) => {
     const [elapsed, setElapsed] = useState(0);
 
@@ -69,8 +72,13 @@ const KitchenTicket = React.memo(({
                             {order.type === 'customer' ? (order.customerName || 'عميل') : orderTypeLabel(order)}
                         </p>
                     </div>
-                    <div className={`px-1.5 py-0.5 rounded-lg text-[9px] font-black flex items-center gap-1 text-white shadow-sm ${getBadgeColor()}`}>
-                        <Clock size={8} /> {elapsed} د
+                    <div className="flex items-center gap-1">
+                        <div className={`px-1.5 py-0.5 rounded-lg text-[9px] font-black flex items-center gap-1 text-white shadow-sm ${getBadgeColor()}`}>
+                            <Clock size={8} /> {elapsed} د
+                        </div>
+                        <button type="button" onClick={() => onPrint(order)} aria-label="طباعة ورقة المطبخ" title="طباعة" className="p-1.5 rounded-lg border border-cardAccent text-textPrimary">
+                            <Printer size={12} />
+                        </button>
                     </div>
                 </div>
 
@@ -109,7 +117,8 @@ const KitchenTicket = React.memo(({
 });
 
 const Kitchen: React.FC = () => {
-    const { orders, tables, updateTable, refreshTables, categories } = useData();
+    const { orders, tables, updateTable, refreshTables, categories, settings } = useData();
+    const { language } = useLanguage();
     const [stationFilter, setStationFilter] = useState('all');
     const [prevOrdersCount, setPrevOrdersCount] = useState(0);
     const [isMuted, setIsMuted] = useState(false);
@@ -126,6 +135,11 @@ const Kitchen: React.FC = () => {
             .filter(o => o.status !== 'completed' && o.status !== 'cancelled' && o.status !== 'served')
             .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
     }, [orders, tables]);
+
+    const handlePrint = (order: any) => printKitchenTicket({
+        slip: order.tableBatch ? { tableName: order.tableName, createdAt: order.createdAt, items: order.items } : orderSlip(order),
+        settings, currency: language === 'ar' ? settings.currencyAr : settings.currencyEn, language,
+    });
 
     useEffect(() => {
         const interval = setInterval(() => void refreshTables(), 5000);
@@ -216,7 +230,7 @@ const Kitchen: React.FC = () => {
                 <div className="flex-1 overflow-y-auto custom-scrollbar pb-4">
                     <div className="grid gap-3 grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-7 2xl:grid-cols-8">
                         {activeOrders.map(order => (
-                            <KitchenTicket key={order.id} order={order} onUpdateStatus={handleStatus} tables={tables} isCompact={isCompact} />
+                            <KitchenTicket key={order.id} order={order} onUpdateStatus={handleStatus} tables={tables} isCompact={isCompact} onPrint={handlePrint} />
                         ))}
                     </div>
                 </div>

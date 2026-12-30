@@ -146,6 +146,8 @@ export interface AppSettings {
   defaultCompactView?: boolean;
   adminUsername?: string;
   adminPassword?: string;
+  /** Paper, copies and layout of the receipt and kitchen ticket (core/printing.mjs). */
+  printing?: import('./core/printing.mjs').PrintSettings;
 }
 
 export interface Notification {

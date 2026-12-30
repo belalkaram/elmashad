@@ -19,6 +19,9 @@
 .dark .dv-state { color: #F5EFDD; }
 .dv-retry { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 20px; border-radius: 14px; background: #2F5D3A; color: #FFFFFF; font-weight: 900; }
 
+.dv-copies { flex: none; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px 12px; background: #FFFBF2; border-top: 1px solid #E2D4B5; font-size: 14px; font-weight: 900; }
+.dv-copies output { min-width: 28px; text-align: center; font-size: 18px; }
+
 .dv-actions { flex: none; display: flex; justify-content: center; gap: 10px; }
 .dv > .dv-actions { padding: 12px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); background: #FFFBF2; border-top: 1px solid #E2D4B5; }
 .dv-actions button { flex: 1; max-width: 220px; min-height: 50px; padding: 0 10px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 14px; border: 1px solid #E2D4B5; background: #F5EDDC; color: #1D2A1F; font-size: 14px; font-weight: 900; white-space: nowrap; }

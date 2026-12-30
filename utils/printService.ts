@@ -3,8 +3,9 @@
 //
 // A document is a list of blocks: a page can end between two blocks or between two rows of a
 // `table.data`, never inside one. Styles are in utils/documentStyles.ts.
-import { AppSettings, Order } from '../types';
-import { openDocument } from '../store/documentStore';
+import { AppSettings, CartItem, Order } from '../types';
+import { openDocument, type DocumentSource } from '../store/documentStore';
+import { normalizePrinting, TEXT_SIZES, type PaperSettings } from '../core/printing.mjs';
 import { orderTypeLabel, paymentMethodLabel } from './orderType';
 import { getOrderDisplayNumber } from '../services/deviceIdentity';
 import type { ExcelColumn, ExcelValue, SummaryLine } from './excel';
@@ -197,6 +198,7 @@ const adjustments = (order: Order, settings: AppSettings): [string, number][] =>
 };
 
 export function printTaxInvoiceA4({ order, settings, currency, language }: InvoiceOptions) {
+  const { copies } = normalizePrinting(settings.printing).a4;
   const number = getOrderDisplayNumber(order);
   const { received, remaining, method } = payment(order);
   const title = order.tax > 0 ? 'فاتورة ضريبية' : 'فاتورة';
@@ -204,6 +206,7 @@ export function printTaxInvoiceA4({ order, settings, currency, language }: Invoi
     title: `${title} #${number}`,
     fileName: `فاتورة ${number}`,
     paper: 'a4',
+    copies,
     html: `
       ${letterhead(settings, title, `#${number}`)}
       ${facts([
@@ -235,31 +238,43 @@ export function printTaxInvoiceA4({ order, settings, currency, language }: Invoi
   });
 }
 
-export function printThermalReceipt({ order, settings, currency, language }: InvoiceOptions) {
+/** The roll, copies and auto printing the owner chose for one kind of print. */
+const onRoll = (paper: PaperSettings) => ({
+  paper: 'thermal' as const,
+  roll: { widthMm: paper.width, marginMm: paper.margin, textScale: TEXT_SIZES[paper.textSize] },
+  copies: paper.copies,
+});
+
+const row = (label: string, value: string, cls = '') => `<div${cls ? ` class="${cls}"` : ''}><span>${esc(label)}</span><span>${value}</span></div>`;
+
+export function buildReceipt({ order, settings, currency, language }: InvoiceOptions): DocumentSource {
+  const show = normalizePrinting(settings.printing).receipt;
   const number = getOrderDisplayNumber(order);
   const { received, remaining, method } = payment(order);
-  const row = (label: string, value: string, cls = '') => `<div${cls ? ` class="${cls}"` : ''}><span>${esc(label)}</span><span>${value}</span></div>`;
-  openDocument({
+  const lines = [show.branch && settings.branchNameAr, show.address && settings.addressAr].filter(Boolean);
+  return {
     title: `إيصال #${number}`,
     fileName: `إيصال ${number}`,
-    paper: 'thermal',
+    ...onRoll(show),
     html: `
       <div class="r-head">
-        <h1>${esc(settings.restaurantNameAr)}</h1>
-        ${[settings.branchNameAr, settings.addressAr].filter(Boolean).map(line => `<p>${esc(line)}</p>`).join('')}
-        ${settings.phone ? `<p>هاتف: ${ltr(settings.phone)}</p>` : ''}
-        ${settings.taxId ? `<p>الرقم الضريبي: ${ltr(settings.taxId)}</p>` : ''}
+        ${show.logo ? '<div class="r-logo"><img class="logo" alt=""></div>' : ''}
+        ${show.shopName ? `<h1>${esc(settings.restaurantNameAr)}</h1>` : ''}
+        ${lines.map(line => `<p>${esc(line)}</p>`).join('')}
+        ${show.phone && settings.phone ? `<p>هاتف: ${ltr(settings.phone)}</p>` : ''}
+        ${show.taxId && settings.taxId ? `<p>الرقم الضريبي: ${ltr(settings.taxId)}</p>` : ''}
+        ${show.header ? `<p class="r-note">${esc(show.header)}</p>` : ''}
       </div>
       <div class="r-number"><small>${order.callNumber ? 'رقم النداء' : 'رقم الفاتورة'}</small>${ltr(`#${order.callNumber || number}`)}</div>
       <div class="r-rows">
         ${order.callNumber ? row('رقم الفاتورة', ltr(`#${number}`)) : ''}
-        ${row('التاريخ', `${day(order.createdAt)} ${time(order.createdAt)}`)}
-        ${row('نوع الطلب', esc(orderTypeLabel(order)), 'wrap')}
-        ${row('الكاشير', esc(order.performedBy?.name || '-'), 'wrap')}
-        ${order.customerName ? row('العميل', esc(order.customerName), 'wrap') : ''}
+        ${show.dateTime ? row('التاريخ', `${day(order.createdAt)} ${time(order.createdAt)}`, 'wrap') : ''}
+        ${show.orderType ? row('نوع الطلب', esc(orderTypeLabel(order)), 'wrap') : ''}
+        ${show.cashier ? row('الكاشير', esc(order.performedBy?.name || '-'), 'wrap') : ''}
+        ${show.customer && order.customerName ? row('العميل', esc(order.customerName), 'wrap') : ''}
       </div>
       <div class="r-rows r-items">
-        ${order.items.map((item: any) => `<div><span>${itemName(item, language).replace('<br>', '')}<small>${ltr(`${plain(item.quantity)} × ${money(item.totalItemPrice)}`)}</small></span><span>${ltr(money(item.totalItemPrice * item.quantity))}</span></div>`).join('')}
+        ${order.items.map((item: any) => `<div><span>${itemName(show.addons ? item : { ...item, selectedAddons: [] }, language).replace('<br>', '')}<small>${show.unitPrice ? ltr(`${plain(item.quantity)} × ${money(item.totalItemPrice)}`) : ltr(`× ${plain(item.quantity)}`)}</small></span><span>${ltr(money(item.totalItemPrice * item.quantity))}</span></div>`).join('')}
       </div>
       <div class="r-rows">
         ${row('المجموع', ltr(money(order.subtotal)))}
@@ -267,11 +282,78 @@ export function printThermalReceipt({ order, settings, currency, language }: Inv
       </div>
       <div class="r-total"><span>الإجمالي</span><span>${amount(order.total, currency)}</span></div>
       <div class="r-rows" style="border-top:0">
-        ${row('طريقة الدفع', esc(method))}
-        ${row('المستلم', ltr(money(received)))}
-        ${row('المتبقي', ltr(money(remaining)))}
+        ${show.payment ? row('طريقة الدفع', esc(method)) + row('المستلم', ltr(money(received))) + row('المتبقي', ltr(money(remaining))) : ''}
         ${Number(order.pointsEarned || 0) > 0 ? row('نقاط مكتسبة', ltr(`+${order.pointsEarned}`)) : ''}
       </div>
-      <div class="r-foot">شكراً لزيارتكم</div>`,
-  });
+      ${show.footer ? `<div class="r-foot">${esc(show.footer)}</div>` : ''}`,
+  };
+}
+
+export const printThermalReceipt = (options: InvoiceOptions) => openDocument(buildReceipt(options));
+
+// ── Kitchen ──────────────────────────────────────────────
+
+/** What the kitchen needs about one round of cooking: a counter order or a table's new items. */
+export interface KitchenSlip {
+  /** Call or order number. A table round may have none. */
+  number?: string | number;
+  tableName?: string;
+  typeLabel?: string;
+  customerName?: string;
+  cashier?: string;
+  createdAt: string;
+  items: CartItem[];
+}
+
+export const orderSlip = (order: Order): KitchenSlip => ({
+  number: order.callNumber || getOrderDisplayNumber(order),
+  tableName: order.tableName,
+  typeLabel: orderTypeLabel(order),
+  customerName: order.customerName,
+  cashier: order.performedBy?.name,
+  createdAt: order.createdAt,
+  items: order.items,
+});
+
+export function buildKitchenTicket({ slip, settings, currency, language }: { slip: KitchenSlip; settings: AppSettings; currency: string; language: string }): DocumentSource {
+  const show = normalizePrinting(settings.printing).kitchen;
+  const table = show.table && slip.tableName ? String(slip.tableName) : '';
+  const big = slip.number !== undefined ? `#${slip.number}` : table;
+  const item = (line: any) => {
+    const [name, extras] = itemName(show.addons ? line : { ...line, selectedAddons: [] }, language).split('<br>');
+    return `<div class="k-item"><b>${ltr(`${plain(line.quantity)}×`)}</b><div>${name}${extras ?? ''}${show.notes && line.notes ? `<small class="k-note">${esc(line.notes)}</small>` : ''}${show.prices ? `<small>${amount(line.totalItemPrice * line.quantity, currency)}</small>` : ''}</div></div>`;
+  };
+  return {
+    title: `طلب المطبخ ${big}`.trim(),
+    fileName: `مطبخ ${slip.number ?? slip.tableName ?? ''}`.trim(),
+    ...onRoll(show),
+    html: `
+      ${show.header ? `<div class="k-title">${esc(show.header)}</div>` : ''}
+      ${big ? `<div class="k-number">${slip.number !== undefined ? ltr(big) : esc(big)}</div>` : ''}
+      <div class="r-rows">
+        ${table && slip.number !== undefined ? row('الطاولة', esc(table), 'wrap') : ''}
+        ${show.orderType && slip.typeLabel ? row('نوع الطلب', esc(slip.typeLabel), 'wrap') : ''}
+        ${show.customer && slip.customerName ? row('العميل', esc(slip.customerName), 'wrap') : ''}
+        ${show.cashier && slip.cashier ? row('الكاشير', esc(slip.cashier), 'wrap') : ''}
+        ${show.dateTime ? row('الوقت', time(slip.createdAt)) : ''}
+      </div>
+      ${slip.items.map(item).join('')}
+      <div class="k-count">عدد القطع: ${ltr(plain(slip.items.reduce((sum, line) => sum + line.quantity, 0)))}</div>
+      ${show.footer ? `<div class="r-foot">${esc(show.footer)}</div>` : ''}`,
+  };
+}
+
+export const printKitchenTicket = (options: Parameters<typeof buildKitchenTicket>[0]) => openDocument(buildKitchenTicket(options));
+
+/** After a sale: whatever the owner set to print by itself, the receipt first. */
+export function autoPrintSale(options: InvoiceOptions, cooked: boolean) {
+  const { receipt, kitchen } = normalizePrinting(options.settings.printing);
+  if (receipt.auto) openDocument({ ...buildReceipt(options), autoPrint: true });
+  if (cooked && kitchen.auto) openDocument({ ...buildKitchenTicket({ ...options, slip: orderSlip(options.order) }), autoPrint: true });
+}
+
+/** After items are sent to a table. */
+export function autoPrintKitchen(options: Parameters<typeof buildKitchenTicket>[0]) {
+  if (!normalizePrinting(options.settings.printing).kitchen.auto) return;
+  openDocument({ ...buildKitchenTicket(options), autoPrint: true });
 }

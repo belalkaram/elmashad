@@ -1,4 +1,4 @@
-/** Everything that goes on paper: A4 documents and 80mm receipts (see utils/printService.ts for the content). */
+/** Everything that goes on paper: A4 documents, receipts and kitchen tickets (see utils/printService.ts for the content). */
 export const DOCUMENT_CSS = `
 .page, .page * { box-sizing: border-box; margin: 0; padding: 0; }
 .page { display: flex; flex-direction: column; direction: rtl; text-align: right; background: #FFFFFF; color: #1D2A1F; font-family: Cairo, Tahoma, sans-serif; font-size: 12px; line-height: 1.5; overflow: hidden; }
@@ -42,7 +42,7 @@ table.data small { color: #6A6B4B; font-size: 11px; }
 .signatures { display: flex; justify-content: space-between; gap: 40px; margin-top: 12px; padding-top: 44px; }
 .signatures span { flex: 1; padding-top: 6px; border-top: 1px solid #1D2A1F; text-align: center; font-size: 11px; font-weight: 700; }
 
-/* 80mm receipt: thermal printers only print black, so weight and lines do the work of colour */
+/* Rolls (58 to 80mm): thermal printers only print black, so weight and lines do the work of colour */
 .page.thermal { padding: 13px; color: #000000; font-size: 13px; font-weight: 700; line-height: 1.45; }
 .thermal .r-head { padding-bottom: 8px; text-align: center; border-bottom: 2px dashed #000000; }
 .thermal .r-head h1 { font-size: 21px; font-weight: 900; line-height: 1.3; }
@@ -53,9 +53,24 @@ table.data small { color: #6A6B4B; font-size: 11px; }
 .thermal .r-rows div { display: flex; justify-content: space-between; gap: 10px; padding: 1px 0; }
 .thermal .r-rows div > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .thermal .r-rows div > :last-child { flex: none; font-variant-numeric: tabular-nums; }
-.thermal .r-rows .wrap > :last-child { flex: 0 1 auto; text-align: left; }
+.thermal .r-rows .wrap > :first-child { flex: none; }
+.thermal .r-rows .wrap > :last-child { flex: 0 1 auto; min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .thermal .r-items div { padding: 3px 0; font-weight: 800; }
 .thermal .r-items small { display: block; font-size: 11px; font-weight: 600; }
 .thermal .r-total { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 0; border-top: 2px solid #000000; border-bottom: 2px solid #000000; font-size: 20px; font-weight: 900; }
-.thermal .r-foot { padding-top: 9px; text-align: center; font-size: 13px; font-weight: 900; }
+.thermal .r-foot { padding-top: 9px; text-align: center; font-size: 13px; font-weight: 900; white-space: pre-line; }
+.thermal .r-logo { text-align: center; }
+.thermal .r-logo .logo { display: inline-block; margin-bottom: 4px; filter: grayscale(1); }
+.thermal .r-note { white-space: pre-line; }
+.thermal .r-head h1, .thermal .r-head p, .thermal .r-foot, .thermal .r-number { overflow-wrap: anywhere; }
+
+/* Kitchen ticket: read from a step away */
+.thermal .k-title { text-align: center; font-size: 17px; font-weight: 900; border-bottom: 2px solid #000000; padding-bottom: 4px; }
+.thermal .k-number { padding: 6px 0; text-align: center; font-size: 34px; font-weight: 900; line-height: 1.25; overflow-wrap: anywhere; }
+.thermal .k-item { display: flex; gap: 10px; padding: 6px 0; border-top: 1px dashed #000000; font-size: 18px; font-weight: 900; line-height: 1.35; }
+.thermal .k-item > b { flex: none; min-width: 34px; font-size: 20px; font-weight: 900; }
+.thermal .k-item > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.thermal .k-item small { display: block; font-size: 14px; font-weight: 700; }
+.thermal .k-item .k-note { margin-top: 2px; padding: 1px 5px; border: 2px solid #000000; }
+.thermal .k-count { padding-top: 6px; border-top: 2px solid #000000; text-align: center; font-size: 14px; font-weight: 900; }
 `;

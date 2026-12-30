@@ -61,7 +61,7 @@ export const PERMISSION_CATALOG = [
   { id: 'treasury', labelAr: 'الخزينة', labelEn: 'Treasury', groupAr: 'المالية والموظفين', groupEn: 'Finance & Staff', actions: ['view', 'create', 'update', 'delete'], pages: ['treasury'], scoped: false, fields: [] },
   { id: 'employees', labelAr: 'الموظفون والحضور والسلف', labelEn: 'Employees & Loans', groupAr: 'المالية والموظفين', groupEn: 'Finance & Staff', actions: ['view', 'create', 'update', 'delete'], pages: ['employees'], scoped: false, fields: [] },
   { id: 'users', labelAr: 'المستخدمون والأدوار', labelEn: 'Users & Roles', groupAr: 'النظام', groupEn: 'System', actions: ['view', 'create', 'update', 'delete', 'manage'], pages: ['users'], scoped: false, fields: [] },
-  { id: 'settings', labelAr: 'إعدادات النظام', labelEn: 'System Settings', groupAr: 'النظام', groupEn: 'System', actions: ['view', 'update'], pages: ['system-settings'], scoped: false, fields: [] },
+  { id: 'settings', labelAr: 'إعدادات النظام', labelEn: 'System Settings', groupAr: 'النظام', groupEn: 'System', actions: ['view', 'update'], pages: ['system-settings', 'print-settings'], scoped: false, fields: [] },
   { id: 'audit_log', labelAr: 'سجل المراقبة', labelEn: 'Audit Logs', groupAr: 'النظام', groupEn: 'System', actions: ['view', 'export'], pages: ['audit'], scoped: false, fields: [] },
 ];
 
