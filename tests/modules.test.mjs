@@ -11,7 +11,7 @@ test('defaults match the original fixed sidebar', () => {
   const paths = buildNav({}, 'admin').flatMap(g => g.items.map(i => i.path));
   assert.deepEqual(paths, [
     '/', '/pos', '/tables', '/pos/shifts', '/pos/reports', '/menu', '/categories', '/customers', '/suppliers', '/invoices/sales',
-    '/inventory', '/inventory/movement', '/inventory/shortage', '/gaming/playstation', '/gaming/billiard', '/settings/system', '/settings/users', '/settings/notifications', '/settings/audit',
+    '/inventory', '/inventory/movement', '/inventory/shortage', '/gaming/playstation', '/gaming/billiard', '/settings/system', '/settings/printing', '/settings/users', '/settings/notifications', '/settings/audit',
   ]);
   const cashier = buildNav({}, 'cashier').flatMap(g => g.items.map(i => i.path)).sort();
   assert.deepEqual(cashier, ['/gaming/billiard', '/gaming/playstation', '/inventory', '/invoices/sales', '/pos', '/settings/notifications', '/tables']);

@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, FileJson, FileSpreadsheet, FileText, Loader2, Printer, RotateCw, Share2, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Download, FileJson, FileSpreadsheet, FileText, Loader2, Minus, Plus, Printer, RotateCw, Share2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useDocumentStore, type DocumentSource, type ReadyFile } from '../store/documentStore';
 import { notify } from '../store/toastStore';
 import { canShareFile, cleanFileName, saveFile, shareFile } from '../utils/files';
+import { clampCopies, MAX_COPIES } from '../core/printing.mjs';
 import type { RenderedPage } from '../utils/documentRender';
 import './documentViewer.css';
 
@@ -13,14 +14,16 @@ const useBackToClose = (onClose: () => void) => {
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
-    if (!window.history.state?.overlay) window.history.pushState({ ...window.history.state, overlay: true }, '');
-    const onBack = () => close.current();
+    const push = () => { if (!window.history.state?.overlay) window.history.pushState({ ...window.history.state, overlay: true }, ''); };
+    push();
+    // Another document may be waiting: then the screen stays covered and back closes that one next.
+    const onBack = () => { close.current(); if (useDocumentStore.getState().document) push(); };
     window.addEventListener('popstate', onBack);
     return () => window.removeEventListener('popstate', onBack);
   }, []);
   return useCallback(() => {
     close.current();
-    if (window.history.state?.overlay) window.history.back();
+    if (!useDocumentStore.getState().document && window.history.state?.overlay) window.history.back();
   }, []);
 };
 
@@ -57,6 +60,8 @@ const PdfViewer: React.FC<{ source: DocumentSource; onClose: () => void }> = ({ 
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [zoomed, setZoomed] = useState(false);
+  const [copies, setCopies] = useState(() => clampCopies(source.copies));
+  const printed = useRef<DocumentSource | null>(null);
   useDialog(box, onClose);
 
   useEffect(() => {
@@ -93,11 +98,25 @@ const PdfViewer: React.FC<{ source: DocumentSource; onClose: () => void }> = ({ 
   const print = useCallback(() => {
     try { window.print(); } catch { notify.error(ar ? 'الجهاز ده مش بيدعم الطباعة من هنا. استخدم «مشاركة».' : 'Printing is not supported here. Use Share.'); }
   }, [ar]);
+
+  // Once per document, after the pictures that will reach the paper have loaded.
+  useEffect(() => {
+    if (!source.autoPrint || !pdf || printed.current === source) return;
+    const timer = window.setInterval(() => {
+      const images = [...document.querySelectorAll<HTMLImageElement>('#print-pages img')];
+      if (!images.length || !images.every(img => img.complete)) return;
+      window.clearInterval(timer);
+      printed.current = source;
+      print();
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [source, pdf, print]);
   const share = async () => {
     if (pdf && !await shareFile(pdf)) notify.error(ar ? 'تعذرت المشاركة. استخدم «تحميل».' : 'Could not share. Use Download.');
   };
 
   const thermal = source.paper === 'thermal';
+  const rollMm = source.roll?.widthMm ?? 80;
   const total = pages.length;
   return (
     <>
@@ -126,6 +145,13 @@ const PdfViewer: React.FC<{ source: DocumentSource; onClose: () => void }> = ({ 
           ))}
         </div>
 
+        <div className="dv-copies">
+          <span>{ar ? 'عدد النسخ' : 'Copies'}</span>
+          <button type="button" className="dv-icon" disabled={copies <= 1} onClick={() => setCopies(c => c - 1)} aria-label={ar ? 'نسخة أقل' : 'Fewer copies'}><Minus size={18} /></button>
+          <output aria-live="polite">{copies}</output>
+          <button type="button" className="dv-icon" disabled={copies >= MAX_COPIES} onClick={() => setCopies(c => c + 1)} aria-label={ar ? 'نسخة زيادة' : 'More copies'}><Plus size={18} /></button>
+        </div>
+
         <footer className="dv-actions">
           <button type="button" className="is-main" disabled={!pdf} onClick={print}><Printer size={20} /> {ar ? 'طباعة' : 'Print'}</button>
           <button type="button" disabled={!pdf} onClick={() => pdf && void saveFile(pdf, pdf.name)}><Download size={20} /> {ar ? 'تحميل' : 'Download'}</button>
@@ -135,8 +161,8 @@ const PdfViewer: React.FC<{ source: DocumentSource; onClose: () => void }> = ({ 
 
       {createPortal(
         <div id="print-pages" aria-hidden="true">
-          <style>{`@media print { @page { size: ${thermal && total ? `80mm ${Math.ceil(pages[0].height / pages[0].width * 80) + 1}mm` : 'A4'}; margin: 0; } }`}</style>
-          {pages.map(p => <img key={p.url} src={p.url} alt="" />)}
+          <style>{`@media print { @page { size: ${thermal && total ? `${rollMm}mm ${Math.ceil(pages[0].height / pages[0].width * rollMm) + 1}mm` : 'A4'}; margin: 0; } }`}</style>
+          {Array.from({ length: copies }, (_, copy) => pages.map(p => <img key={`${copy}-${p.url}`} src={p.url} alt="" />))}
         </div>, document.body)}
     </>
   );
@@ -174,10 +200,15 @@ const FileCard: React.FC<{ file: ReadyFile; onClose: () => void }> = ({ file, on
   );
 };
 
+/** A key of its own for each document: copies, zoom and auto printing start again for the next in line. */
+const keys = new WeakMap<DocumentSource, number>();
+let lastKey = 0;
+const keyOf = (source: DocumentSource) => keys.get(source) ?? (keys.set(source, ++lastKey), lastKey);
+
 const Overlay: React.FC = () => {
   const { document: source, file, close } = useDocumentStore();
   const onClose = useBackToClose(close);
-  if (source) return <PdfViewer source={source} onClose={onClose} />;
+  if (source) return <PdfViewer key={keyOf(source)} source={source} onClose={onClose} />;
   return file && <FileCard file={file} onClose={onClose} />;
 };
 

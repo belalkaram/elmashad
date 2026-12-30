@@ -24,7 +24,7 @@ import {
   ArrowLeftRight, Combine, Send, SplitSquareHorizontal, Menu as MenuIcon, Sun, Moon, LogOut, Globe, Delete, Utensils,
   Coffee, CupSoda, Pizza, Sandwich, CakeSlice, Salad, Beef, Map as MapIcon, Gift
 } from 'lucide-react';
-import { printTaxInvoiceA4, printThermalReceipt } from '../utils/printService';
+import { autoPrintKitchen, autoPrintSale, orderSlip, printKitchenTicket, printTaxInvoiceA4, printThermalReceipt } from '../utils/printService';
 import { api } from '../services/api';
 import { allocateOrderIdentity, getOrderDisplayNumber } from '../services/deviceIdentity';
 import { calculateLineTotal, calculateLineUnitPrice, convertCustomerOrderToCartItems } from '../features/pos/pricing.mjs';
@@ -498,10 +498,21 @@ const POS: React.FC = () => {
     const r = sendToTable(table, cart, new Date().toISOString(), newBatchId());
     if (r.ok === false) { tabError(r.error); return; }
     updateTable(r.value);
+    printSent(r.value);
     clearCart();
     setMobileView('items');
     addToast(ar ? `اتضافت الأصناف على ${table.name}` : `Added to ${table.name}`, 'success');
   });
+
+  /** The kitchen's paper for the items that have just gone onto a table. */
+  const printSent = (table: Table) => {
+    const batch = table.tab?.batches.at(-1);
+    if (!batch) return;
+    autoPrintKitchen({
+      slip: { tableName: table.name, cashier: user || undefined, createdAt: batch.sentAt, items: batch.lines },
+      settings, currency, language,
+    });
+  };
 
   /** The table with the unsent cart on it, so nothing is lost when the bill moves or is split. */
   const withCart = (table: Table): Table | null => {
@@ -518,6 +529,7 @@ const POS: React.FC = () => {
     const r = tableModal === 'merge' ? mergeTabs(table, other) : transferTab(table, other);
     if (r.ok === false) { tabError(r.error); return; }
     r.value.forEach(updateTable);
+    if (cart.length > 0) printSent(table);
     clearCart();
     setTableModal(null);
     if (tableModal === 'merge') {
@@ -547,6 +559,7 @@ const POS: React.FC = () => {
         if (!table) return;
         if (hadNewCart) {
           table = await saveTableNow(table);
+          printSent(table);
           clearCart();
         }
         const after = removeFromTab(table, taken);
@@ -579,6 +592,7 @@ const POS: React.FC = () => {
         setTableModal(null);
         setLastOrder(saved);
         setShowSuccessModal(true);
+        autoPrintSale({ order: saved, settings, currency, language }, false);
       });
     } catch (err: any) {
       if (err?.code === 'PRICE_CHANGED') void refreshData();
@@ -650,6 +664,7 @@ const POS: React.FC = () => {
           clearCart();
           setLastOrder(res.order);
           setShowSuccessModal(true);
+          autoPrintSale({ order: res.order, settings, currency, language }, true);
         }
         return;
       }
@@ -660,6 +675,7 @@ const POS: React.FC = () => {
           const merged = withCart(current);
           if (!merged) return;
           table = await saveTableNow(merged);
+          printSent(table);
         }
         const cooking = kitchenOn && table.tab?.batches.some(b => b.status === 'pending' || b.status === 'preparing');
         if (cooking && !await confirmAsync(ar ? 'فيه أصناف لسه ما خلصتش في المطبخ وهتختفي من شاشته. تقفل الحساب؟' : 'Some items are not ready yet and will leave the kitchen screen. Close the bill?')) return;
@@ -669,6 +685,8 @@ const POS: React.FC = () => {
         clearCart();
         setLastOrder(res.order);
         setShowSuccessModal(true);
+        // A table with a bill of its own was already cooked round by round.
+        autoPrintSale({ order: res.order, settings, currency, language }, !hasTab(table));
       });
     } catch (err: any) {
       if (err?.code === 'PRICE_CHANGED') void refreshData();
@@ -1488,6 +1506,10 @@ const POS: React.FC = () => {
               <button onClick={() => handlePrintOrder(lastOrder, 'a4')}
                 className="flex flex-col items-center justify-center py-3 bg-accentBlue text-background rounded-2xl font-black text-[10px] gap-1">
                 <FileText size={16} /> فاتورة PDF
+              </button>
+              <button onClick={() => printKitchenTicket({ slip: orderSlip(lastOrder), settings, currency, language })}
+                className="col-span-3 order-last flex items-center justify-center py-3 bg-cardAccent text-textPrimary rounded-2xl font-black text-[11px] gap-2">
+                <FileText size={16} /> ورقة المطبخ
               </button>
               <button onClick={resetPOS}
                 className="flex flex-col items-center justify-center py-3 bg-cardAccent text-textPrimary rounded-2xl font-black text-[10px] gap-1 border border-cardAccent">
