@@ -10,17 +10,17 @@ const on = key => ({ key, enabled: true });
 test('defaults match the original fixed sidebar', () => {
   const paths = buildNav({}, 'admin').flatMap(g => g.items.map(i => i.path));
   assert.deepEqual(paths, [
-    '/', '/pos', '/tables', '/pos/shifts', '/pos/reports', '/menu', '/categories', '/customers', '/suppliers', '/invoices/sales',
+    '/', '/pos', '/tables', '/pos/shifts', '/pos/reports', '/menu-qr', '/menu', '/categories', '/customers', '/suppliers', '/invoices/sales',
     '/inventory', '/inventory/movement', '/inventory/shortage', '/gaming/playstation', '/gaming/billiard', '/settings/system', '/settings/printing', '/settings/users', '/settings/notifications', '/settings/audit',
   ]);
   const cashier = buildNav({}, 'cashier').flatMap(g => g.items.map(i => i.path)).sort();
-  assert.deepEqual(cashier, ['/gaming/billiard', '/gaming/playstation', '/inventory', '/invoices/sales', '/pos', '/settings/notifications', '/tables']);
+  assert.deepEqual(cashier, ['/gaming/billiard', '/gaming/playstation', '/inventory', '/invoices/sales', '/menu-qr', '/pos', '/settings/notifications', '/tables']);
 });
 
 test('closing POS cascades to tables and QR ordering', () => {
   const a = analyzeChanges({}, [off('module:pos')]);
   assert.ok(a.ok);
-  assert.deepEqual(a.cascades.map(c => c.key).sort(), ['page:qr', 'page:tables']);
+  assert.deepEqual(a.cascades.map(c => c.key).sort(), ['page:menu-qr', 'page:qr', 'page:tables']);
   assert.ok(!a.next.has('module:tables'));
 });
 

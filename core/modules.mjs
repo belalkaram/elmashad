@@ -72,6 +72,10 @@ export const MODULES = [
         { target: 'page:pos', kind: 'hard', impactAr: 'منيو الـ QR مربوط بأصناف شاشة البيع', impactEn: 'The QR menu mirrors the sales screen items' },
         { target: 'page:tables', kind: 'soft', impactAr: 'العميل هيختار من الطاولات المسجلة قبل كده فقط', impactEn: 'Customers can only pick tables that already exist' },
       ],
+    }, {
+      // The screen inside the system that shows and prints the link to the page above.
+      id: 'menu-qr', path: '/menu-qr', group: 'pos-group', labelAr: 'منيو العملاء (QR)', labelEn: 'Customer menu (QR)', icon: 'QrCode', cashier: true,
+      dependsOn: [{ target: 'page:qr', kind: 'hard', impactAr: 'الشاشة دي بتعرض لينك صفحة المنيو', impactEn: 'This screen shows the link to the menu page' }],
     }],
     caps: [
       { id: 'qr.ordering', pageId: 'qr', labelAr: 'الطلب من الموبايل بالـ QR', labelEn: 'Ordering from the QR menu', optional: true },

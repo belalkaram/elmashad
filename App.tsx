@@ -65,6 +65,7 @@ import StockShortage from './pages/Inventory/StockShortage';
 import Settings from './pages/Settings';
 import SystemSettings from './pages/Settings/SystemSettings';
 import PrintSettings from './pages/Settings/PrintSettings';
+import MenuQr from './pages/MenuQr';
 import NotificationSettings from './pages/Settings/NotificationSettings';
 import UserManagement from './pages/Settings/UserManagement';
 import Shifts from './pages/Shifts';
@@ -109,6 +110,7 @@ const SCREENS: Record<string, React.ComponentType> = {
   employees: Employees,
   'system-settings': SystemSettings,
   'print-settings': PrintSettings,
+  'menu-qr': MenuQr,
   users: UserManagement,
   notifications: NotificationSettings,
   audit: AuditLogs,

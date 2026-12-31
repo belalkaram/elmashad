@@ -64,6 +64,18 @@ table.data small { color: #6A6B4B; font-size: 11px; }
 .thermal .r-note { white-space: pre-line; }
 .thermal .r-head h1, .thermal .r-head p, .thermal .r-foot, .thermal .r-number { overflow-wrap: anywhere; }
 
+/* Menu QR card */
+.qr-card { text-align: center; }
+.qr-card h1 { font-size: 24px; font-weight: 900; overflow-wrap: anywhere; }
+.qr-card .qr-code { width: 100%; max-width: 440px; margin: 12px auto; }
+.qr-card .qr-code svg { display: block; width: 100%; height: auto; }
+.qr-card .qr-call { font-size: 18px; font-weight: 900; }
+.qr-card .qr-link { font-size: 11px; overflow-wrap: anywhere; }
+.a4 .qr-card { padding-top: 80px; }
+.a4 .qr-card h1 { font-size: 40px; }
+.a4 .qr-card .qr-call { font-size: 28px; }
+.a4 .qr-card .qr-link { font-size: 15px; }
+
 /* Kitchen ticket: read from a step away */
 .thermal .k-title { text-align: center; font-size: 17px; font-weight: 900; border-bottom: 2px solid #000000; padding-bottom: 4px; }
 .thermal .k-number { padding: 6px 0; text-align: center; font-size: 34px; font-weight: 900; line-height: 1.25; overflow-wrap: anywhere; }

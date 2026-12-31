@@ -291,6 +291,24 @@ export function buildReceipt({ order, settings, currency, language }: InvoiceOpt
 
 export const printThermalReceipt = (options: InvoiceOptions) => openDocument(buildReceipt(options));
 
+// ── Menu QR ──────────────────────────────────────────────
+
+/** A card for a table or the counter. `svg` is the code as drawn by the app, so nothing has to load. */
+export function printMenuQr({ settings, link, svg, paper }: { settings: AppSettings; link: string; svg: string; paper: 'a4' | 'thermal' }) {
+  openDocument({
+    title: 'كود المنيو',
+    fileName: 'كود المنيو QR',
+    ...(paper === 'a4' ? { paper } : { ...onRoll(normalizePrinting(settings.printing).receipt), copies: 1 }),
+    html: `
+      <div class="qr-card">
+        <h1>${esc(settings.restaurantNameAr)}</h1>
+        <div class="qr-code">${svg}</div>
+        <p class="qr-call">صوّر الكود وشوف المنيو</p>
+        <p class="qr-link">${ltr(link)}</p>
+      </div>`,
+  });
+}
+
 // ── Kitchen ──────────────────────────────────────────────
 
 /** What the kitchen needs about one round of cooking: a counter order or a table's new items. */
